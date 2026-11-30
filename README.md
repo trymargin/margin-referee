@@ -14,13 +14,25 @@ promptfoo results file, a Braintrust, LangSmith or Langfuse dataset export, or J
 change on them: a new model, a new system prompt, a changed tool list, or the same model on another
 endpoint. It runs what you use today and the candidate, grades both with each case's own check, and
 answers holds up, got worse, or too close to call when there are too few cases to tell. `check` gives
-the same verdict on two experiments you already scored (Braintrust, LangSmith, Inspect or MLflow),
+the same verdict on two experiments you already scored (Braintrust, LangSmith, Inspect, MLflow,
+promptfoo or DeepEval),
 and runs nothing. `noise` shows how often your own "it scored 3 points higher" rule fires between
 two runs of the same system. What the change does to
 cost is one line of the answer. No account, no backend, no telemetry.
 
 Published on PyPI (https://pypi.org/project/margin-referee/) and GitHub
 (https://github.com/trymargin/margin-referee).
+
+## What is free and what Margin charges for
+
+Free, MIT, and runs on your machine: this CLI, the verdict math (the same code the hosted product
+runs, pinned by parity tests), and the receipt format
+(https://trymargin.io/verdict-receipt/v1), including `verify`.
+
+Paid, on the hosted product: receipts signed with Margin's key, scheduled drift checks that alert
+only on a proven drop, the history of every verdict and what teams reported after shipping, the
+opt-in pooled outcomes report, and replays run on Margin's side. Prices are at
+https://trymargin.io/pricing.
 
 The JSON keeps a `decision` field for scripts (`ship`, `ship_if_worth_the_cost`, `do_not_ship`,
 `not_enough_evidence`); `answer` says the same in the words used everywhere else: holds up (at a
@@ -64,6 +76,8 @@ variance before taking the one-sided 95% bound. The verdict then carries `rerun_
 runs per side and the size in points, and the receipt says so. With one run per side nothing about
 the verdict changes. It still does not cover anything that was the same in every run, such as a
 grader that is wrong the same way each time, and the estimate from two or three runs is rough.
+It is a margin that widens the bound by the spread the runs showed, not a calibrated coverage
+guarantee for the strict all-runs-pass statistic.
 
 ## What `replay` also does
 
@@ -122,8 +136,8 @@ Three more guards work during the run:
 Every verdict carries a `preflight` block: `size`, `smoke`, `budget`, `estimate_usd`,
 `balance_usd` and the `max_tokens` the run ended up using.
 
-Exit codes for `replay`: 0 holds up (and costs no more), 1 got worse, too close to call, or
-holds up at a higher cost, 2 no case can be graded, 3 refused before spend.
+Exit codes for `replay`: 0 holds up, 1 got worse, 2 too close to call or no case can be graded,
+3 refused before spend (see [Exit codes](#exit-codes)).
 
 ### Per-case results: `--cases-out`
 
@@ -285,10 +299,9 @@ line, such as `2 of 3 caller models: ship; not: google/gemini-2.5-flash`.
 - Every verdict is held to all the models in the run. Three models are three tries at the same
   change, so each verdict carries `candidates_tried: 3` and needs more cases than one model
   alone would. Earlier tool lists tried against a model on these cases are added on top.
-- Exit codes: 0 when every model's answer is holds up, 1 when any model's is not (got worse or too close to call), 3 when a
-  model was refused before spend and none said no, 2 when no case can be graded. With
-  `--models` the exit code follows `decision`. A tool change on the same model costs the same,
-  so the single-model exit code, which also asks for a lower cost, would never be 0.
+- Exit codes: 0 when every model's answer is holds up, 1 when any model's is got worse, else 3
+  when a model was refused before spend, else 2 when any is too close to call (or no case can be
+  graded).
 - `--receipt out.json` writes one unsigned receipt per model, named `out.<model>.json`.
 
 `--models` needs `--candidate-tools` or `--candidate-system`, and it runs on OpenRouter. For a
@@ -308,7 +321,8 @@ BRAINTRUST_API_KEY=... margin-referee check bt:<baseline id> bt:<candidate id> -
 A pass is the named score at or above `--threshold` (default 1.0, full credit only). Pass
 `--candidates N` when several models were tried on the same cases. A case one experiment lacks
 stops it holding up. With no `metrics.estimated_cost` in the exports, it says whether quality
-held but claims no saving. Exit code 0 means it holds up.
+held but claims no saving. Exit code 0 means it holds up (with or without a saving), 1 got worse,
+2 too close to call, 3 an input it refused.
 
 The same command covers a change the referee cannot make itself: a new version of your agent
 framework, harness or SDK. Run your suite once on each version, write one JSON line per case
@@ -318,6 +332,141 @@ with the same `input` on both sides and the score under `scores`, and compare th
 {"input": {"task": "refund-17"}, "scores": {"correct": 1}, "metrics": {"estimated_cost": 0.004}}
 margin-referee check before_upgrade.jsonl after_upgrade.jsonl --scorer correct
 ```
+
+### The bar, and `--max-drop`
+
+By default the candidate must keep 97% of the baseline's pass rate. That is a share, not a fixed
+number of points: against a baseline that passes 92% of cases it allows a drop of 2.76 points,
+and against one that passes 60% it allows 1.8. Two identical runs that both pass 92 of 100 cases
+are too close to call at that bar, because 100 cases cannot rule out a drop of 3 points and the
+bar allows 2.76. The output says so, and says how many cases would settle it:
+
+```
+Why too close to call: 100 cases are too few for this bar. At the rates seen here, about 109 cases would read holds up (9 more)
+Bar: the candidate keeps at least 97% of the baseline's pass rate; here a drop of at most 2.76 points
+TOO CLOSE TO CALL: the quality bound is 3.0% behind, the bar allows 2.8%. Passed 92 -> 92 of 100; 0 lost, 0 fixed
+```
+
+What drop is acceptable is a business call, and it differs by task: giving up 5 points for a
+model that costs a fifth as much may be fine for one and not for another. `--max-drop POINTS` on `check`
+and `replay` sets it: the largest drop in pass rate your team accepts, in points, whatever the
+baseline's rate. The same two runs at `--max-drop 5`:
+
+```
+Bar: the candidate's pass rate falls at most 5 points below the baseline's (a bar the team set)
+HOLDS UP: the candidate held the pass rate at the bar and costs less per case. Passed 92 -> 92 of 100; 0 lost, 0 fixed
+```
+
+- It takes 0 to 20 points. Below 0, above 20, or exactly 0 (a bar no finite suite can meet) is
+  refused with a message, and nothing is read.
+- The case floor follows the bar: 100 cases at the default, 60 at 5 points, 300 at 1 point, read
+  off the same bound. `replay` refuses a suite too small for the bar you set before it spends.
+- The bar is in the JSON (`bar`, and `quality_gap.bar_allows_points`), on the `Bar:` line, and
+  in the receipt: `decisionRule.maxDropPoints` with `setBy: "--max-drop"` and `bar: null`. A
+  loose bar is visible to whoever verifies the receipt; a default receipt keeps `bar: 0.97`.
+- It does not combine with `--judge-false-pass-rate`. Holding a drop in points on true pass rates
+  needs the judge's false-fail rate as well, which nothing here measures, so the pair is refused.
+- Set the bar before you look at the result. A bar loosened until the answer turns into holds up
+  measures how far you were willing to move it, not the change.
+
+### Too close to call says what to do next
+
+A too close to call carries `next`, one plain step, and `changed_cases`, the cases that passed
+before and fail now and the reverse; both are printed above the answer line. The step is picked
+in this order: fix the cases that got no gradable answer (`raise --max-tokens` only when the
+output limit cut answers off), then fix the flaky cases when the gap is smaller than the run-to-run
+flips, then add about N more cases. It ends by saying that keeping what you use today is the safe
+default when the switch is optional.
+
+When it is not optional, because the model you use is being retired, pass `--forced` to `replay` or
+`check`. The step then says what to do before the deadline: review the changed cases, run any
+other replacements and prefer the one with the smallest worst-case drop, and ship with a way to
+roll back. `--forced` changes the advice only, never the answer or the exit code.
+
+## Judging two promptfoo runs
+
+promptfoo shows each provider's pass rate side by side and leaves the call to you. `check --source
+promptfoo` reads the file `promptfoo eval -o results.json` writes and gives the verdict. A case
+passes when promptfoo's own `success` is true (every assertion passed) on every repeat; an errored
+test is unanswered, never a fail; `cost` is read when promptfoo recorded it. Cases pair by test
+description, else by test index.
+
+Both providers in one results file, the usual way to compare models in promptfoo:
+
+```
+margin-referee check results.json --source promptfoo \
+    --baseline-provider openai:gpt-4.1 --candidate-provider openai:gpt-4.1-mini
+```
+
+Or one file per run:
+
+```
+margin-referee check before.json after.json --source promptfoo
+```
+
+A provider is named by its label, else its id. A file holding several providers needs the side's
+provider named; the error lists the ones in the file. `--scorer` and `--rules` are refused here:
+the pass comes from promptfoo's own assertions, and release rules are not read from promptfoo
+output yet. A test that appears twice for one provider and run (two prompts in one file, or a
+description used twice) is refused: compare one prompt at a time. `examples/promptfoo/results.json`
+holds the two identical 92-of-100 runs used in the bar section above.
+
+OpenAI's Evals dashboard and API shut down on 2026-11-30 and point their users to promptfoo. For
+a team making that move, this is the command that turns promptfoo's two columns into an answer.
+
+## Judging two DeepEval test runs
+
+Ran `deepeval test run` (or `evaluate()`) on the model you use today and on the candidate?
+`check --source deepeval` reads both saved runs and gives the verdict:
+
+```
+margin-referee check baseline.json candidate.json --source deepeval
+margin-referee check baseline.json candidate.json --source deepeval --scorer "Answer Relevancy"
+```
+
+A run is the JSON DeepEval saves (field names from `deepeval` 4.3.6's own source): the
+`test_run_<timestamp>.json` it writes to `DisplayConfig(results_folder=...)` or
+`DEEPEVAL_RESULTS_FOLDER`, `.deepeval/.latest_run_full.json`, `.deepeval/.latest_test_run.json`
+(the same run under `testRunData`), or `evaluate()`'s `test_results` dumped as JSON.
+
+- A case passes on DeepEval's own `success` for the metric `--scorer` names (DeepEval sets it
+  against the metric's threshold). Without `--scorer`, every metric must pass, and both runs
+  must carry the same metrics.
+- A metric that errored, recorded no `success`, or was skipped (DeepEval leaves a skipped metric
+  out of `metricsData`) leaves the case unanswered, never a fail. A determined fail on any
+  required metric is a fail.
+- Cases pair by `input`, else by test case `name` when inputs repeat. When both repeat, the run
+  is refused: two cases with one id cannot be paired. So is a metric no case carries, by name.
+- The cost per case is `tokenCost`, the cost of the call under test, when you recorded it.
+  `evaluationCost` is what the judge cost and is not read as a saving.
+- `--rules` are checked on each case's `actualOutput`. Conversational test cases are not read
+  yet.
+
+`examples/deepeval/` holds two runs of a support bot on 64 questions, scored with
+`Answer Relevancy` and `Correctness [GEval]`; one candidate case has an errored GEval judge.
+Every metric: too close to call (exit 2), because that case is unanswered. `--scorer "Answer
+Relevancy" --max-drop 5`: holds up and cheaper (exit 0). `--scorer Faithfulness`: refused, the
+runs carry no such metric (exit 3).
+
+## Exit codes
+
+Every verdict command exits by the answer it prints, so CI can branch on the code:
+
+| code | answer |
+|---|---|
+| 0 | holds up, with or without a cost saving (a holds up at a higher cost per case is 0 too) |
+| 1 | got worse |
+| 2 | too close to call or not enough evidence (`replay`: also no case can be graded) |
+| 3 | nothing was judged: a replay refused before spend, or an input refused (a metric no case carries, duplicate case ids, a flag pair that does not fit), with the reason on stderr |
+
+This is `replay`, `check`, `hurdle` and `ontology-sql`. A usage error argparse catches before
+anything is read (a missing required flag) exits 2, as every Python CLI does. Whether the change also saves money is in
+the JSON, never in the code: `promoted` is true only when it holds up and costs less per case,
+and `cost` says `cheaper`, `same`, `dearer`, `unknown` or `not_recorded`. Through 0.1.12 the code
+followed `promoted`, so a run with no cost data could print HOLDS UP and exit 1; it no longer can.
+The other commands keep their own codes: `fit` and `draft-tool-cases` 0 ready, 2 not yet;
+`audit` 0 nothing found, 1 issues, 2 a file could not be read; `judge` 0 comparable, 1 moved, 2 cannot tell; `noise` 0
+report, 2 nothing to compare; `verify` 0 verified, 1 not, 2 cannot be checked.
 
 ## Testing the eval itself: a new judge, rubric or parser
 
@@ -634,7 +783,8 @@ assumptions, and the plan spells them out:
 
 - the observed pass rates, the share of cases where the two sides disagree, and the losses and
   wins;
-- the bar (the candidate keeps 97% of the baseline's pass rate), 95% one-sided;
+- the bar (the candidate keeps 97% of the baseline's pass rate, or the drop set with
+  `--max-drop`), 95% one-sided;
 - the candidates tried and the Bonferroni correction for them (the z and the floor it moves);
 - that cases are independent (with declared groups it says more may be needed), and that the
   observed rates stay the same as the suite grows.

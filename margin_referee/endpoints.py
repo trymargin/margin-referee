@@ -17,7 +17,6 @@ address (no DNS rebinding), and redirects and proxies are not followed.
 from __future__ import annotations
 
 import http.client
-import ipaddress
 import json
 import re
 import socket
@@ -29,6 +28,8 @@ import urllib.request
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Optional
+
+from margin_referee import netguard
 
 KINDS = ("openrouter", "openai_compatible", "azure_openai", "vertex_ai", "bedrock")
 OPENROUTER = "https://openrouter.ai/api/v1/chat/completions"
@@ -78,17 +79,15 @@ def _secret(d: dict, key: str) -> str:
 
 
 def _public_ip(host: str, port: int) -> str:
-    """One address for ``host``, after checking that EVERY address it resolves to is public."""
+    """One address for ``host``, after checking that EVERY address it resolves to is public
+    (the shared :mod:`margin_referee.netguard` rule, with its DNS timeout)."""
     try:
-        addrs = sorted({a[4][0] for a in socket.getaddrinfo(host, port)})
+        addrs = netguard.addresses(host, port)
     except OSError:
         raise EndpointError(f"candidate_endpoint.base_url: {host} does not resolve")
-    for a in addrs:
-        ip = ipaddress.ip_address(a.split("%")[0])
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved \
-                or ip.is_multicast or ip.is_unspecified:
-            raise EndpointError("candidate_endpoint.base_url resolves to a private address, "
-                                "which Margin will not call")
+    if not addrs or not all(netguard.is_global(a) for a in addrs):
+        raise EndpointError("candidate_endpoint.base_url resolves to a private address, "
+                            "which Margin will not call")
     return addrs[0]
 
 
@@ -216,7 +215,7 @@ def _post(url: str, headers: dict, body: dict, timeout: float = TIMEOUT_S) -> di
         with _OPENER.open(req, timeout=budget) as r:
             return json.loads(_read_before(r, end))
     except urllib.error.HTTPError as e:  # the endpoint's answer, never our request headers
-        raise RuntimeError(f"HTTP {e.code} from the endpoint: {_reason(e.read())}") from None
+        raise RuntimeError(f"HTTP {e.code} from the endpoint: {_reason(e.read(65536))}") from None
 
 
 def _bedrock_body(messages: list, max_tokens: int, temperature: float) -> dict:

@@ -334,7 +334,7 @@ def test_a_loss_in_one_difficulty_is_read_on_its_own(tmp_path):
 def test_the_command_prints_the_verdict_and_json(tmp_path, capsys):
     root = write_run(tmp_path, [control_row(i, i < 100) for i in range(160)],
                      [treatment_row(i, i < 140) for i in range(160)])
-    assert cli.main(["ontology-sql", root, "--price-in", "5", "--price-out", "25"]) == 1
+    assert cli.main(["ontology-sql", root, "--price-in", "5", "--price-out", "25"]) == 0
     text = capsys.readouterr().out
     assert text.startswith("ship_if_worth_the_cost: a proven gain: the candidate won 40, lost 0")
     assert "control 2700 in / 500 out, treatment 38000 in / 5700 out (13.66x)" in text
@@ -349,9 +349,10 @@ def test_the_command_prints_the_verdict_and_json(tmp_path, capsys):
     assert "cached input at the cached rate" in text
     out = tmp_path / "receipt.json"
     assert cli.main(["ontology-sql", root, "--candidate-arm", "ontology", "--json",
-                     "--receipt", str(out)]) == 1
+                     "--receipt", str(out)]) == 0  # a proven gain; no cost data, no saving
     v = json.loads(capsys.readouterr().out)
     assert v["candidate"] == "ontology" and v["cost"] == "not_recorded" and out.exists()
+    assert v["decision"] == "ship_if_worth_the_cost" and not v["promoted"]
     assert cli.main(["ontology-sql", str(tmp_path / "empty")]) == 2
     with pytest.raises(SystemExit):
         cli.main(["ontology-sql", root, "--price-in", "5"])

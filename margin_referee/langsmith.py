@@ -267,7 +267,8 @@ def run_outputs(data: dict) -> list:
 
 def compare(baseline: dict, candidate: dict, *, key: str, threshold: float = 1.0,
             candidates: int = 1, critical: tuple = (), stopped: str = "",
-            rules=None, judge_false_pass_rate: float = 0.0) -> dict:
+            rules=None, judge_false_pass_rate: float = 0.0,
+            max_drop=None) -> dict:
     """The verdict on two experiments (each ``{"runs", "feedback", "examples"}``). ``rules`` are
     release rules, checked on each root run's ``outputs`` when the export carries them."""
     b, b_why, b_n = cases(baseline, key, threshold)
@@ -279,6 +280,7 @@ def compare(baseline: dict, candidate: dict, *, key: str, threshold: float = 1.0
         b, c, reasons={"baseline": b_why, "candidate": c_why},
         candidates_tried=candidates, critical=critical, stopped=stopped,
         rules=rules, rule_fails=fails, judge_false_pass_rate=judge_false_pass_rate,
+        max_drop=max_drop,
         cost_missing="not_recorded" if nothing else "unknown",
         cost_missing_why=("the runs carry no total_cost" if nothing
                           else "some runs carry no total_cost"),

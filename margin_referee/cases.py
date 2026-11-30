@@ -638,7 +638,8 @@ def _usd(x: float) -> str:
     return f"${whole}.{frac.ljust(2, '0')}"
 
 
-def size_refusal(n: int, floor: int, groups: Optional[int] = None, candidates: int = 1) -> str:
+def size_refusal(n: int, floor: int, groups: Optional[int] = None, candidates: int = 1,
+                 max_drop: Optional[float] = None) -> str:
     """Why ``n`` gradable cases cannot end in ship ('' when they can). ``floor`` is the gate's
     own ``cases_needed`` for the candidates tried (:func:`margin_referee.stats.reach`: a perfect
     result on ``u`` independent units holds exactly when ``u >= floor``). ``groups`` is the
@@ -647,7 +648,7 @@ def size_refusal(n: int, floor: int, groups: Optional[int] = None, candidates: i
     u = n if groups is None else groups
     if u >= floor:
         return ""
-    need, why = stats.needed_words(u, candidates)
+    need, why = stats.needed_words(u, candidates, max_drop=max_drop)
     if u != n:
         return (f"{n} gradable case(s) in {u} declared group(s) cannot prove this change: the "
                 f"gate counts groups; {why}, so even a candidate that passed every case would "
@@ -673,7 +674,7 @@ def smoke_refusal(unanswered: list, stopped: str, max_tokens: int) -> str:
 def checked_run(run: Callable, cases: list, *, cap_usd: float, floor: int,
                 anyway: bool = False, balance: Optional[Callable] = None,
                 show_balance: bool = True, max_tokens: int = 8192,
-                candidates: int = 1):
+                candidates: int = 1, max_drop: Optional[float] = None):
     """Can this replay reach a verdict? Asked before the full run is paid for (2026-11-27,
     after five paid runs in one week ended ``not_enough_evidence`` for a reason knowable first).
 
@@ -699,7 +700,7 @@ def checked_run(run: Callable, cases: list, *, cap_usd: float, floor: int,
             pf[stage], res.refused = "refused", why
         pf["max_tokens"], res.preflight = max(max_tokens, res.max_tokens), pf
         return res
-    small = size_refusal(n, floor, units(cases), candidates)
+    small = size_refusal(n, floor, units(cases), candidates, max_drop)
     if small and not anyway:
         return done(run([], cap_usd=cap_usd, max_tokens=max_tokens), "size", small)
     if small:

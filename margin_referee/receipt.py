@@ -77,6 +77,22 @@ def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_
     verdict does not carry is null, never a default."""
     gap = v.get("quality_gap") or {}
     rerun = v.get("rerun_variance")
+    rule = {
+        "metric": "pass rate on the same cases, candidate against baseline",
+        "bar": PARITY_BAR,
+        "direction": "the candidate must hold at least the bar's share of the "
+                     "baseline's pass rate, shown by a one-sided 95% bound; the bar "
+                     "stays fixed and the confidence the bound is taken at rises with "
+                     "each candidate tried (Bonferroni)",
+    }
+    drop = (v.get("bar") or {}).get("max_drop_points")
+    if drop is not None:  # a bar the team set (--max-drop): a reader verifying this sees it
+        rule.update(bar=None, maxDropPoints=drop, setBy="--max-drop",
+                    direction=f"the candidate's pass rate may fall at most {drop:g} points below "
+                              "the baseline's, shown by a one-sided 95% bound; this bar was set "
+                              f"by the team, not the default ({PARITY_BAR:.0%} of the "
+                              "baseline's pass rate); the confidence rises with each candidate "
+                              "tried (Bonferroni)")
     return {
         "_type": STATEMENT_TYPE,
         "subject": [{"name": "baseline", "digest": {"sha256": _sha256(baseline)}},
@@ -86,14 +102,7 @@ def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_
             "verdictId": verdict_id,
             "decision": v.get("decision"),
             "why": v.get("why"),
-            "decisionRule": {
-                "metric": "pass rate on the same cases, candidate against baseline",
-                "bar": PARITY_BAR,
-                "direction": "the candidate must hold at least the bar's share of the "
-                             "baseline's pass rate, shown by a one-sided 95% bound; the bar "
-                             "stays fixed and the confidence the bound is taken at rises with "
-                             "each candidate tried (Bonferroni)",
-            },
+            "decisionRule": rule,
             "setups": {"baseline": baseline, "candidate": candidate},
             "paired": {
                 "cases": v.get("cases"), "won": v.get("won"), "lost": v.get("lost"),
@@ -117,6 +126,11 @@ def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_
             **({"rerunVariance": {"included": bool(rerun.get("included")),
                                   "runsPerSide": rerun.get("runs_per_side"),
                                   "sdPoints": rerun.get("sd_points")}} if rerun else {}),
+            # Present only when the issuer meters the project and its cases left steps out
+            # (MAR-2339): the verdict says nothing about these steps.
+            **({"notCovered": {"steps": list(v["uncovered_steps"]),
+                               "note": v.get("coverage_note")}}
+               if v.get("uncovered_steps") else {}),
         },
     }
 

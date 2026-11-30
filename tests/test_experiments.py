@@ -101,7 +101,8 @@ def test_cli_exit_code_is_the_verdict(tmp_path, capsys):
     bad.write_text("\n".join(json.dumps(e) for e in CHEAP[:40]))
     assert cli.main(["check", str(b), str(c), "--scorer", "correct"]) == 0
     assert json.loads(capsys.readouterr().out)["promoted"]
-    assert cli.main(["check", str(b), str(bad), "--scorer", "correct"]) == 1
+    assert cli.main(["check", str(b), str(bad), "--scorer", "correct"]) == 2  # 80 missing
+    assert json.loads(capsys.readouterr().out)["decision"] == "not_enough_evidence"
 
 
 def test_cli_holds_the_bar_on_true_rates_given_a_judge_false_pass_rate(tmp_path, capsys):
@@ -111,6 +112,6 @@ def test_cli_holds_the_bar_on_true_rates_given_a_judge_false_pass_rate(tmp_path,
     b.write_text("\n".join(json.dumps(e) for e in BASE))
     c.write_text("\n".join(json.dumps(e) for e in CHEAP))
     assert cli.main(["check", str(b), str(c), "--scorer", "correct",
-                     "--judge-false-pass-rate", "0.5"]) == 1
+                     "--judge-false-pass-rate", "0.5"]) == 2
     v = json.loads(capsys.readouterr().out)
     assert v["judge_false_pass_rate"] == 0.5 and v["decision"] == "not_enough_evidence"

@@ -85,6 +85,8 @@ class Result:
     human: Optional[bool] = None
     #: The row's segment label (as a case file reads it), when it carries one.
     segment: str = ""
+    #: The run's cost in USD, when the row records one (promptfoo ``cost``).
+    cost: Optional[float] = None
 
 
 def _bool(v) -> Optional[bool]:
@@ -160,7 +162,11 @@ def read_results(text: str, *, scorer: Optional[str] = None, threshold: float = 
                         else prov or "")
             err = str(r.get("error") or "") if r.get("failureReason") in (2, None) else ""
             passed = None if err else _bool(r.get("success"))
-            out.append(Result(case, passed, model, str(r.get("repeatIndex", "")), err))
+            cost = r.get("cost")
+            cost = float(cost) if isinstance(cost, (int, float)) and not isinstance(
+                cost, bool) and math.isfinite(cost) and cost >= 0 else None
+            out.append(Result(case, passed, model, str(r.get("repeatIndex", "")), err,
+                              cost=cost))
         return out
     if isinstance(doc, dict):
         doc = doc.get("events", [doc])

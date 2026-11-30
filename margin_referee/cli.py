@@ -17,9 +17,13 @@ better" rule fires between them, next to the referee's verdict on the same pairs
 
 A replay that cannot reach a verdict is refused before the full run is paid for: too few cases
 (``--anyway`` runs it as a check that can only find a loss), a smoke case that errors, or an
-estimate over the cap or the key's balance. Exit codes for ``replay``: 0 holds up (and costs no
-more), 1 got worse, too close to call, or holds up at a higher cost, 2 no case can be
-graded, 3 refused before spend.
+estimate over the cap or the key's balance.
+
+Exit codes for every verdict (``replay``, ``check``, ``hurdle``, ``ontology-sql``) follow the
+answer: 0 holds up (with or without a cost saving, and at a higher cost too), 1 got worse, 2 too
+close to call or not enough evidence (``replay``: also no case can be graded), 3 nothing was
+judged (a replay refused before spend, or an input refused). A cost saving is in the JSON
+(``promoted``), never in the code.
 
 ``replay`` and ``check`` take ``--rules rules.json``: release rules declared before the
 comparison (empty output, an invalid JSON schema, a refusal phrase, a broken tool call, a case
@@ -40,6 +44,7 @@ import pathlib
 import sys
 
 from margin_referee import cases as cases_mod
+from margin_referee import decide as decide_mod
 from margin_referee import endpoints, replay, stats
 
 
@@ -199,6 +204,18 @@ def _rules(a):
 ANSWER = {"ship": "holds up", "ship_if_worth_the_cost": "holds up, at a higher cost per case",
           "do_not_ship": "got worse", "not_enough_evidence": "too close to call"}
 
+# The exit code follows the answer a person reads, never ``promoted`` (which also asks for a lower
+# cost, so a run with no cost data could print HOLDS UP and exit 1). Anything else is unclear: 2.
+EXIT = {"ship": 0, "ship_if_worth_the_cost": 0, "do_not_ship": 1, "not_enough_evidence": 2,
+        cases_mod.REFUSED: 3}
+
+
+def _exit(v: dict) -> int:
+    return EXIT.get(v.get("decision"), 2)
+
+
+VERDICT_COMMANDS = ("replay", "check", "hurdle", "ontology-sql")
+
 
 def _plain(v: dict) -> str:
     """One line a person reads first: the answer, why, the counts, the spend, the losses."""
@@ -215,6 +232,72 @@ def _plain(v: dict) -> str:
     if v.get("worse_cases"):
         line += ". Lost: " + ", ".join(map(str, v["worse_cases"]))
     return line
+
+
+def _max_drop(a):
+    """``--max-drop POINTS`` as a pass-rate fraction (5 -> 0.05); None for the default bar."""
+    pts = getattr(a, "max_drop", None)
+    if pts is None:
+        return None
+    if pts < 0 or pts > 100 * stats.MAX_DROP_LIMIT:
+        raise SystemExit(f"--max-drop takes 0 to {100 * stats.MAX_DROP_LIMIT:g} points, got "
+                         f"{pts:g}: it is the largest pass-rate drop your team accepts")
+    if pts == 0:
+        raise SystemExit("--max-drop 0 can never be met: a finite suite always leaves some doubt, "
+                         "so nothing could read holds up. Give the smallest drop you accept, "
+                         "such as 0.5")
+    if getattr(a, "judge_false_pass_rate", 0.0):
+        raise SystemExit("--max-drop cannot be combined with --judge-false-pass-rate: a drop in "
+                         "points on true pass rates needs the judge's false-fail rate too, which "
+                         "is not measured. Drop one of them")
+    return pts / 100
+
+
+def _bar(v: dict, max_drop) -> dict:
+    """The bar the verdict was read against, in the JSON and (via ``receipt``) the receipt."""
+    v["bar"] = {"max_drop_points": None if max_drop is None else round(100 * max_drop, 4),
+                "set_by": "default" if max_drop is None else "--max-drop",
+                "says": decide_mod.bar_words(max_drop)}
+    return v
+
+
+def _size_line(v: dict) -> str:
+    """Why a too-close answer is too close, when the reason is the suite's size at this bar: how
+    many cases at these rates would read holds up. Empty for any other reason."""
+    plan, settle = v.get("plan") or {}, v.get("settle") or {}
+    if v.get("decision") != "not_enough_evidence" or v.get("unanswered") or \
+            (settle.get("gap_vs_noise") or {}).get("gap_smaller_than_noise"):
+        return ""
+    n, hold = v.get("cases"), plan.get("cases_to_hold")
+    if not n or hold is None or hold <= n:
+        return ""
+    return (f"Why too close to call: {n} cases are too few for this bar. At the rates seen here, "
+            f"about {hold} cases would read holds up ({hold - n} more)\n")
+
+
+def _next_block(v: dict) -> str:
+    """What to do about a too-close answer, and the cases that changed. Printed before the answer
+    line, so the answer stays the last line."""
+    if not v.get("next"):
+        return ""
+    text = "Next: " + v["next"] + "\n"
+    for key, label in (("old_pass_new_fail", "passed before, fails now"),
+                       ("old_fail_new_pass", "failed before, passes now")):
+        if v["changed_cases"][key]:
+            text += f"  {label}: " + ", ".join(v["changed_cases"][key][:20]) + "\n"
+    return text
+
+
+def _report(v: dict) -> None:
+    bar = v.get("bar")
+    allows = (v.get("quality_gap") or {}).get("bar_allows_points")
+    bar_line = ""
+    if bar:
+        here = allows is not None and bar["max_drop_points"] is None
+        bar_line = (f"Bar: {bar['says']}"
+                    + (f"; here a drop of at most {abs(allows):g} points" if here else "") + "\n")
+    # the answer stays the last line, and Next stays the first
+    print(_next_block(v) + _size_line(v) + bar_line + _plain(v), file=sys.stderr)
 
 
 def _judge(a) -> int:
@@ -243,6 +326,7 @@ def _judge(a) -> int:
 
 def _replay(a) -> int:
     a.rules_obj = _rules(a)
+    a.max_drop_frac = _max_drop(a)
     text = pathlib.Path(a.file).read_text()
     parsed = cases_mod.parse(text)
     if not parsed.cases:
@@ -267,7 +351,7 @@ def _replay(a) -> int:
                               _endpoint(a.candidate_endpoint, a.candidate), change, tools,
                               a.cap, 0, a.receipt, a.cases_out)
         print(json.dumps(v, indent=1))
-        print(_plain(v), file=sys.stderr)
+        _report(v)
         return code
     models = list(dict.fromkeys(m.strip() for m in a.models.split(",") if m.strip()))
     if not models or not change:
@@ -287,10 +371,7 @@ def _replay(a) -> int:
         code, v = _replay_one(a, parsed, ep, ep, change, tools, a.cap / len(models),
                               len(models) - 1, rc, co)
         verdicts.append({"model": m, **v})
-        # The question here is "can this change ship to callers on this model", so the gate's
-        # own decision answers it. ``promoted`` also asks for a lower cost, which a tool or
-        # prompt change on the same model does not have.
-        codes.append(3 if code == 3 else 0 if v["decision"] == "ship" else 1)
+        codes.append(code)  # the answer's code, as for one model
         print(f"{m}: {ANSWER.get(v['decision'], v['decision'])}", file=sys.stderr)
     ok = [m for m, c in zip(models, codes) if c == 0]
     summary = (f"{len(ok)} of {len(models)} caller models: holds up"
@@ -300,7 +381,7 @@ def _replay(a) -> int:
                  "any other change already tried against that model on these cases")
     print(json.dumps({"verdicts": verdicts, "summary": summary}, indent=1))
     print(summary, file=sys.stderr)
-    # one model that says no decides it; a refusal outranks a ship
+    # one model that says no decides it; then a refusal, then too close, then a ship
     return 1 if 1 in codes else max(codes)
 
 
@@ -312,9 +393,10 @@ def _replay_one(a, parsed, base, cand, change: str, tools, cap: float, others: i
     tried, which raises the bar and never lowers it."""
     prompt, label = a.candidate_system, cand.label + change
     tried = replay.record_and_count(parsed.cases, base.label, label, record=False) + others
-    floor = stats.gate_floor(tried)
+    md = a.max_drop_frac
+    floor = stats.gate_floor(tried, stats.bar_threshold(md))
     if a.anyway or not cases_mod.size_refusal(len(parsed.cases), floor,
-                                              cases_mod.units(parsed.cases), tried):
+                                              cases_mod.units(parsed.cases), tried, md):
         # counted before the run: an early stop is corrected for every candidate tried
         replay.record_and_count(parsed.cases, base.label, label)
     base_chat, cand_chat = endpoints.chat_for(base), endpoints.chat_for(cand)
@@ -322,20 +404,22 @@ def _replay_one(a, parsed, base, cand, change: str, tools, cap: float, others: i
         lambda cs, **kw: replay.run(cs, base_chat, cand_chat, candidate_system=prompt,
                                     repeats=a.repeats, early_stop=not a.no_early_stop,
                                     candidates=tried, candidate_tools=tools,
-                                    rules=a.rules_obj, **kw),
+                                    rules=a.rules_obj, max_drop=md, **kw),
         parsed.cases, cap_usd=cap, floor=floor, anyway=a.anyway, max_tokens=a.max_tokens,
-        candidates=tried,
+        candidates=tried, max_drop=md,
         balance=lambda: endpoints.credit_left(base, cand))
     v = replay.verdict(res, tried, {c.id: c.segment for c in parsed.cases},
                        tuple(a.critical or ()), {c.id: c.weight for c in parsed.cases},
-                       {c.id: c.group for c in parsed.cases if c.group}, rules=a.rules_obj)
+                       {c.id: c.group for c in parsed.cases if c.group}, rules=a.rules_obj,
+                       forced=a.forced, max_drop=md)
     v.update(answer=ANSWER.get(v["decision"], v["decision"]))
+    _bar(v, md)
     v.update(baseline=base.label, candidate=label, ungraded=len(parsed.ungraded),
              baseline_endpoint=endpoints.describe(base),
              candidate_endpoint=endpoints.describe(cand))
     if res.refused:  # the reason first; no receipt, because nothing was judged
         print(f"refused before spend: {res.refused}", file=sys.stderr)
-        return 3, v
+        return _exit(v), v  # 3: the decision is refused_before_spend
     if cases_out:
         pathlib.Path(cases_out).write_text("".join(
             json.dumps(r) + "\n" for r in replay.case_rows(res, parsed.cases, base.label, label)))
@@ -343,7 +427,7 @@ def _replay_one(a, parsed, base, cand, change: str, tools, cap: float, others: i
     _write_receipt(a, v, base.label, label, hashlib.sha256(
         " ".join(sorted(replay.case_fps(parsed.cases))).encode()).hexdigest()[:16],
         path=receipt_path)
-    return (0 if v["promoted"] else 1), v
+    return _exit(v), v
 
 
 def _draft_tool_cases(a) -> int:
@@ -380,11 +464,45 @@ def _draft_tool_cases(a) -> int:
 
 
 def _check(a) -> int:
-    from margin_referee import experiments, inspect_log, langsmith, mlflow_eval
+    from margin_referee import deepeval_run, experiments, inspect_log, langsmith, mlflow_eval
+    md = _max_drop(a)
+    pf = a.source == "promptfoo"
+    if pf and (a.scorer or a.rules):
+        raise SystemExit("--source promptfoo reads pass or fail from promptfoo's own success "
+                         "field and checks no release rules: drop "
+                         + ("--scorer" if a.scorer else "--rules"))
+    if not pf and (a.baseline_provider or a.candidate_provider):
+        raise SystemExit("--baseline-provider and --candidate-provider pick rows from promptfoo "
+                         "results: use them with --source promptfoo")
+    if not pf and a.source != "deepeval" and not a.scorer:
+        raise SystemExit("check needs --scorer: the score that decides pass or fail")
+    if a.candidate is None:
+        if not pf:
+            raise SystemExit("check needs two experiments: the baseline's and the candidate's")
+        a.candidate = a.baseline  # one promptfoo file holding both providers
+    if pf and a.candidate == a.baseline and not (a.baseline_provider and a.candidate_provider):
+        raise SystemExit("one promptfoo file for both sides: name each side's provider with "
+                         "--baseline-provider and --candidate-provider")
     kw = dict(threshold=a.threshold, candidates=a.candidates, critical=tuple(a.critical or ()),
               rules=_rules(a),  # before either experiment is read
-              judge_false_pass_rate=a.judge_false_pass_rate)
-    if a.source in ("inspect", "mlflow"):
+              judge_false_pass_rate=a.judge_false_pass_rate, max_drop=md)
+    if pf:
+        try:
+            v = experiments.promptfoo_compare(
+                pathlib.Path(a.baseline).read_text(), pathlib.Path(a.candidate).read_text(),
+                baseline_provider=a.baseline_provider, candidate_provider=a.candidate_provider,
+                candidates=a.candidates, critical=kw["critical"],
+                judge_false_pass_rate=a.judge_false_pass_rate, max_drop=md)
+        except (ValueError, OSError) as exc:
+            raise SystemExit(f"promptfoo: {exc}")
+    elif a.source == "deepeval":
+        try:
+            v = deepeval_run.compare(deepeval_run.load(a.baseline),
+                                     deepeval_run.load(a.candidate), scorer=a.scorer,
+                                     **{k: x for k, x in kw.items() if k != "threshold"})
+        except (ValueError, OSError) as exc:
+            raise SystemExit(f"deepeval: {exc}")
+    elif a.source in ("inspect", "mlflow"):
         mod = inspect_log if a.source == "inspect" else mlflow_eval
         try:
             sides = [mod.load(x) for x in (a.baseline, a.candidate)]
@@ -399,12 +517,19 @@ def _check(a) -> int:
         v = experiments.compare(replay.side_events(experiments.load(a.baseline), "baseline"),
                                 replay.side_events(experiments.load(a.candidate), "candidate"),
                                 scorer=a.scorer, **kw)
-    v.update(baseline=a.baseline, candidate=a.candidate,
+    base, cand = a.baseline, a.candidate
+    if pf and a.baseline_provider:
+        base, cand = (f"{a.baseline}#{a.baseline_provider}",
+                      f"{a.candidate}#{a.candidate_provider or ''}")
+    v.update(baseline=base, candidate=cand,
              answer=ANSWER.get(v["decision"], v["decision"]))
+    _bar(v, md)
+    if a.forced and v.get("next"):  # the forced advice does not depend on the reason
+        v["next"] = decide_mod.FORCED_NEXT
     print(json.dumps(v, indent=1))
-    print(_plain(v), file=sys.stderr)
-    _write_receipt(a, v, a.baseline, a.candidate)
-    return 0 if v["promoted"] else 1
+    _report(v)
+    _write_receipt(a, v, base, cand)
+    return _exit(v)
 
 
 def _noise_line(p: dict) -> str:
@@ -475,7 +600,7 @@ def _hurdle(a) -> int:
                        candidates=a.candidates)
     print(json.dumps(v, indent=1))
     _write_receipt(a, v, a.baseline, a.candidate)
-    return 0 if v["promoted"] else 1
+    return _exit(v)
 
 
 def _ontology_sql(a) -> int:
@@ -520,7 +645,7 @@ def _ontology_sql(a) -> int:
             *(f"  {s['segment']}: {s['cases']} questions, won {s['won']}, lost {s['lost']}"
               + (", worse" if s["worse"] else "") for s in v["segments"])]))
     _write_receipt(a, v, a.baseline_arm, a.candidate_arm)
-    return 0 if v["promoted"] else 1
+    return _exit(v)
 
 
 def main(argv=None) -> int:
@@ -565,10 +690,11 @@ def main(argv=None) -> int:
     u.add_argument("--threshold", type=float, default=1.0)
     u.add_argument("--run-suffix", metavar="SEP")
     r = sub.add_parser("replay", help="run both models on the cases and get the verdict",
-                       epilog="exit codes: 0 holds up (and costs no more), 1 got worse, too close "
-                              "to call or holds up at a higher cost, 2 no case can be "
-                              "graded, 3 refused before spend (too few cases, a smoke case "
-                              "that errors, or an estimate over the cap or the key's balance)")
+                       epilog="exit codes: 0 holds up (with or without a cost saving), 1 got "
+                              "worse, 2 too close to call, not enough evidence or no case can "
+                              "be graded, 3 refused before spend (too few cases, a smoke case "
+                              "that errors, or an estimate over the cap or the key's balance) or "
+                              "an input refused")
     r.add_argument("file")
     r.add_argument("--baseline", default="")
     r.add_argument("--candidate", default="")
@@ -598,6 +724,9 @@ def main(argv=None) -> int:
     r.add_argument("--max-tokens", type=int, default=8192,
                    help="the output limit per call (a case's own wins); a cut-off answer is "
                         "retried once at double, up to 32768")
+    r.add_argument("--forced", action="store_true",
+                   help="the current model is being retired or removed, so staying is not an "
+                        "option; changes the advice printed for a too-close answer")
     r.add_argument("--no-early-stop", action="store_true",
                    help="run every case even once the answer is already got worse")
     d = sub.add_parser("draft-tool-cases", help="draft tool-call cases from a log of real "
@@ -618,19 +747,40 @@ def main(argv=None) -> int:
                    help="how many caller models or tool lists you plan to try on these cases")
     c = sub.add_parser("check", help="a second opinion on two experiments you already scored "
                        "(Braintrust export or bt:<experiment id>; LangSmith export or "
-                       "ls:<experiment id or name>; Inspect logs; MLflow results tables); runs "
-                       "nothing, spends nothing")
+                       "ls:<experiment id or name>; Inspect logs; MLflow results tables; "
+                       "promptfoo results; DeepEval test runs); runs nothing, spends nothing",
+                       epilog="exit codes: 0 holds up (with or without a cost saving), 1 got "
+                              "worse, 2 too close to call or not enough evidence, 3 the input "
+                              "was refused (nothing judged)")
     c.add_argument("baseline", help="the current model's experiment")
-    c.add_argument("candidate", help="the candidate's experiment")
-    c.add_argument("--scorer", "--key", required=True, dest="scorer",
-                   help="the score (LangSmith: the feedback key) that decides pass or fail")
+    c.add_argument("candidate", nargs="?",
+                   help="the candidate's experiment (with --source promptfoo it may be left out "
+                        "when the baseline file holds both providers)")
+    c.add_argument("--scorer", "--key", dest="scorer",
+                   help="the score (LangSmith: the feedback key; DeepEval: the metric name) "
+                        "that decides pass or fail; required except with --source promptfoo "
+                        "and deepeval (DeepEval without it: every metric must pass)")
     c.add_argument("--threshold", type=float, default=1.0, help="a pass is a score >= this")
-    c.add_argument("--source", choices=("braintrust", "langsmith", "inspect", "mlflow"),
+    c.add_argument("--source", choices=("braintrust", "langsmith", "inspect", "mlflow",
+                                        "promptfoo", "deepeval"),
                    default="braintrust",
                    help="what an exported FILE holds (ls: and bt: say so themselves): inspect "
                         "is an Inspect .eval or .json log; mlflow is a results table "
                         "(mlflow.genai.evaluate result_df or search_traces as JSON, or "
-                        "mlflow.evaluate's eval_results_table.json)")
+                        "mlflow.evaluate's eval_results_table.json); promptfoo is the file "
+                        "promptfoo eval -o results.json writes (a case passes on promptfoo's "
+                        "own success); deepeval is a saved test run (test_run_*.json, or "
+                        ".deepeval/.latest_test_run.json; a case passes on DeepEval's own "
+                        "metric success)")
+    c.add_argument("--baseline-provider", metavar="ID",
+                   help="promptfoo: the baseline's provider label or id, when its file holds "
+                        "several providers")
+    c.add_argument("--candidate-provider", metavar="ID",
+                   help="promptfoo: the candidate's provider label or id, when its file holds "
+                        "several providers")
+    c.add_argument("--forced", action="store_true",
+                   help="the current model is being retired or removed, so staying is not an "
+                        "option; changes the advice printed for a too-close answer")
     c.add_argument("--candidates", type=int, default=1,
                    help="how many models were tried on these cases (Loop often tries several)")
     c.add_argument("--critical", action="append", metavar="SEGMENT",
@@ -678,7 +828,9 @@ def main(argv=None) -> int:
     n.add_argument("--splits", type=int, default=20, help="how many halvings (default 20)")
     n.add_argument("--json", action="store_true", help="print the whole report as JSON")
     h = sub.add_parser("hurdle", help="the verdict on a Hurdle suite you already ran "
-                       "(baseline vs a condition, or one model vs another); runs nothing")
+                       "(baseline vs a condition, or one model vs another); runs nothing",
+                       epilog="exit codes: 0 holds up, 1 got worse, 2 too close to call or "
+                              "nothing to compare, 3 the input was refused")
     h.add_argument("root", help="Hurdle's result store, usually .hurdle")
     h.add_argument("--compare", choices=("condition", "model"), required=True)
     h.add_argument("--baseline", required=True, help="the condition id or model you have now")
@@ -686,7 +838,9 @@ def main(argv=None) -> int:
     h.add_argument("--candidates", type=int, default=1,
                    help="how many conditions or models were tried on these tasks")
     o = sub.add_parser("ontology-sql", help="the verdict on an NVIDIA ontology-sql-eval run you "
-                       "already made (schema-only control vs the ontology arm); runs nothing")
+                       "already made (schema-only control vs the ontology arm); runs nothing",
+                       epilog="exit codes: 0 holds up, 1 got worse, 2 too close to call or "
+                              "nothing to compare, 3 the input was refused")
     o.add_argument("run_dir", help="the run's output folder, usually runs or your --run-dir")
     o.add_argument("--baseline-arm", default="control",
                    help="the arm you have now: a folder under the run dir, or a rollout file")
@@ -706,6 +860,11 @@ def main(argv=None) -> int:
                    help="how many setups were tried on these questions")
     o.add_argument("--json", action="store_true", help="print the whole verdict as JSON")
     for p in (r, c):
+        p.add_argument("--max-drop", type=float, metavar="POINTS",
+                       help="the largest pass-rate drop your team accepts, in points (0 to 20; "
+                            "5 means the candidate may pass up to 5 points fewer cases). "
+                            "Default: the candidate keeps 97%% of the baseline's pass rate. The "
+                            "bar used is printed and written into the receipt")
         p.add_argument("--rules", metavar="RULES.json",
                        help="release rules set before the comparison: a rule the candidate "
                             "breaks where the baseline did not blocks the ship whatever the "
@@ -721,10 +880,26 @@ def main(argv=None) -> int:
     key.add_argument("--key", help="the issuer's Ed25519 public key, base64")
     key.add_argument("--key-url", help="an https URL publishing it as JSON {public_key}")
     a = ap.parse_args(argv)
-    return {"fit": _fit, "audit": _audit, "replay": _replay,
-            "draft-tool-cases": _draft_tool_cases,
-            "check": _check, "judge": _judge, "noise": _noise, "hurdle": _hurdle,
-            "ontology-sql": _ontology_sql, "verify": _verify}[a.cmd](a)
+    try:
+        return {"fit": _fit, "audit": _audit, "replay": _replay,
+                "draft-tool-cases": _draft_tool_cases,
+                "check": _check, "judge": _judge, "noise": _noise, "hurdle": _hurdle,
+                "ontology-sql": _ontology_sql, "verify": _verify}[a.cmd](a)
+    except SystemExit as exc:
+        # A verdict command that refuses its input (a missing metric, duplicate case ids, a bad
+        # flag pair) judged nothing: 3, never 1, which CI reads as got worse.
+        if a.cmd in VERDICT_COMMANDS and isinstance(exc.code, str):
+            print(exc.code, file=sys.stderr)
+            exc.code = 3
+        raise
+    except (TypeError, KeyError, AttributeError, IndexError) as exc:
+        # A file shaped wrongly enough to break a reader (a list where a name belongs) judged
+        # nothing either. Without this a traceback exited 1, which CI reads as got worse.
+        if a.cmd not in VERDICT_COMMANDS:
+            raise
+        print(f"{a.cmd}: could not read the input ({type(exc).__name__}: {exc}); nothing "
+              "was judged", file=sys.stderr)
+        return 3
 
 
 if __name__ == "__main__":

@@ -197,7 +197,8 @@ def judge(b: dict, c: dict, *, reasons: Optional[dict] = None, cost_missing: str
 
 def compare(baseline: list[dict], candidate: list[dict], *, scorer: str, threshold: float = 1.0,
             candidates: int = 1, critical: tuple = (), stopped: str = "",
-            rules=None, judge_false_pass_rate: float = 0.0) -> dict:
+            rules=None, judge_false_pass_rate: float = 0.0,
+            max_drop=None) -> dict:
     """``stopped`` says why the read is incomplete (an export cut short), if it is. ``rules``
     are release rules (:mod:`margin_referee.rules`), checked on each root span's ``output``."""
     b, b_unscored = cases(baseline, scorer, threshold)
@@ -209,6 +210,7 @@ def compare(baseline: list[dict], candidate: list[dict], *, scorer: str, thresho
                                for side in (baseline, candidate)))
     v = judge(b, c, candidates_tried=candidates, critical=critical, stopped=stopped,
               rules=rules, rule_fails=fails, judge_false_pass_rate=judge_false_pass_rate,
+              max_drop=max_drop,
               cost_missing_why="the exports carry no estimated_cost",
               seg_of={**segments(baseline), **segments(candidate)},
               group_of={**groups(baseline), **groups(candidate)})
@@ -248,3 +250,61 @@ def _demo() -> None:
 
 if __name__ == "__main__":
     _demo()
+
+
+def promptfoo_side(text: str, provider: Optional[str], name: str) -> tuple:
+    """One side of a promptfoo comparison: ``({case: (passed 0/1, cost or None)}, {case: why it
+    is unanswered})`` from a promptfoo results file (``promptfoo eval -o results.json``), read by
+    the same reader ``fit --results`` and ``noise`` use. A case passes when promptfoo's own
+    ``success`` is true on every repeat. ``provider`` picks one provider's rows (its label, else
+    its id) from a file that holds several; it is required then. ``name`` labels the errors."""
+    from margin_referee import checkup
+    rows = checkup.read_results(text)
+    if not rows:
+        raise ValueError(f"{name} holds no promptfoo results (expected promptfoo eval -o "
+                         "results.json output)")
+    models = sorted({r.model for r in rows})
+    if provider is None and len(models) > 1:
+        raise ValueError(f"{name} holds {len(models)} providers ({', '.join(models)}): name the "
+                         "one for this side with --baseline-provider / --candidate-provider")
+    if provider is not None:
+        rows = [r for r in rows if r.model == provider]
+        if not rows:
+            raise ValueError(f"{name} has no rows for provider {provider!r}; its providers "
+                             f"are: {', '.join(models)}")
+    per: dict = {}
+    seen: set = set()
+    for r in rows:
+        if (r.case, r.run) in seen:
+            raise ValueError(f"test {r.case!r} appears twice in {name} for one provider and run: "
+                             "give each promptfoo test its own description, and compare one "
+                             "prompt at a time")
+        seen.add((r.case, r.run))
+        if r.passed is None:
+            outcome = r.error or "promptfoo recorded no success"
+        else:
+            outcome = 1.0 if r.passed else 0.0
+        per.setdefault(r.case, []).append((outcome, r.cost))
+    return combine(per)
+
+
+def promptfoo_compare(baseline_text: str, candidate_text: str, *,
+                      baseline_provider: Optional[str] = None,
+                      candidate_provider: Optional[str] = None, candidates: int = 1,
+                      critical: tuple = (), judge_false_pass_rate: float = 0.0,
+                      max_drop=None) -> dict:
+    """The verdict on promptfoo results: two files, or one file holding both providers (pass the
+    same text twice and name each provider). Cases pair by test description, else by test
+    index."""
+    b, b_why = promptfoo_side(baseline_text, baseline_provider, "the baseline file")
+    c, c_why = promptfoo_side(candidate_text, candidate_provider, "the candidate file")
+    priced = [x[1] is not None for side in (b, c) for x in side.values()]
+    v = judge(b, c, reasons={"baseline": b_why, "candidate": c_why}, candidates_tried=candidates,
+              critical=critical, judge_false_pass_rate=judge_false_pass_rate,
+              max_drop=max_drop, cost_missing="unknown" if any(priced) else "not_recorded",
+              cost_missing_why=("some results carry no cost" if any(priced)
+                                else "the results carry no cost"))
+    v.update(source="promptfoo", spend_usd=0.0,
+             unscored={"baseline": len(b_why), "candidate": len(c_why)},
+             providers={"baseline": baseline_provider, "candidate": candidate_provider})
+    return v

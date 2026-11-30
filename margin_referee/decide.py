@@ -89,6 +89,27 @@ class Evidence:
     #: grader's (:func:`margin_referee.stats.bound_from_counts`). 0: a check that cannot pass a
     #: wrong answer, or a judge nobody measured (the verdict says which).
     judge_false_pass_rate: float = 0.0
+    #: The model being used today is being retired or removed, so staying on it is not an option.
+    #: It only changes the advice in ``next``, never the verdict.
+    forced: bool = False
+    #: The team's own bar: the largest pass-rate drop it accepts, in pass-rate units (0.05 is 5
+    #: points). None is the default bar, 97% of the baseline's pass rate
+    #: (:func:`margin_referee.stats.bound_from_counts`).
+    max_drop: Optional[float] = None
+
+    def floor(self, k: int) -> int:
+        """The gate's case floor for ``k`` candidates at this evidence's bar."""
+        return stats.gate_floor(k, stats.bar_threshold(self.max_drop))
+
+
+def bar_words(max_drop: Optional[float]) -> str:
+    """The bar in words, as the plan's assumptions and the CLI print it."""
+    if max_drop is None:
+        return (f"the candidate keeps at least {stats.PARITY_THRESHOLD:.0%} of the baseline's "
+                "pass rate")
+    pts = 100 * max_drop
+    return (f"the candidate's pass rate falls at most {pts:g} point{'' if pts == 1 else 's'} "
+            "below the baseline's (a bar the team set)")
 
 
 #: A segment is judged on its own only with at least this many paired cases.
@@ -249,7 +270,7 @@ def _why(ev: Evidence, pb, quality: str, cost_word: str, units: int, k: int,
         return (f"{len(ev.unanswered)} case(s) got no gradable answer{_top_reason(ev.unanswered)}"
                 if ev.unanswered else ev.stopped) + ", so the comparison is incomplete"
     if quality != "holds":
-        need = stats.gate_floor(k)
+        need = ev.floor(k)
         noun = "cases" if units == n else "groups of cases"
         if units < need and k == 1:
             return f"{units} {noun} are too few to prove a switch: it needs about {need}"
@@ -279,15 +300,14 @@ def plan_terms(ev: Evidence, v: dict, k: int, units: int) -> dict:
     as the suite grows, and a suite of new cases may not behave like these."""
     n, bp, cp = len(ev.pairs), v["baseline_passed"], v["candidate_passed"]
     lost, won = v["lost"], v["won"]
-    z, floor = stats.family_z(k), stats.gate_floor(k)
+    z, floor = stats.family_z(k), ev.floor(k)
     assume = {
-        "bar": f"the candidate keeps at least {stats.PARITY_THRESHOLD:.0%} of the baseline's "
-               "pass rate",
+        "bar": bar_words(ev.max_drop),
         "confidence": "95%, one-sided",
         "candidates_tried": k, "z": round(z, 3),
         "family_correction": ("none: one candidate tried" if k == 1 else
                               f"Bonferroni over {k} candidates: z {stats.EVIDENCE_Z} becomes "
-                              f"{z:.3f}, and the floor {stats.gate_floor(1)} becomes {floor}"),
+                              f"{z:.3f}, and the floor {ev.floor(1)} becomes {floor}"),
         "cases_needed_at_least": floor,
         "rates": "the observed pass and disagreement rates stay the same as the suite grows",
         "independence": ("cases are treated as independent" if units == n else
@@ -310,7 +330,7 @@ def plan_terms(ev: Evidence, v: dict, k: int, units: int) -> dict:
     assume.update(cases=n, baseline_pass_rate=round(bp / n, 4),
                   candidate_pass_rate=round(cp / n, 4),
                   discordant_rate=round((lost + won) / n, 4), lost=lost, won=won)
-    r = stats.reach(n, bp, lost, won, candidates=k, limit=PLAN_LIMIT)
+    r = stats.reach(n, bp, lost, won, candidates=k, limit=PLAN_LIMIT, max_drop=ev.max_drop)
     out["cases_to_hold"], out["cases_to_show_worse"] = r.settles_at, r.worse_at
     if r.holds:
         said = (f"at the observed rates the {n} cases are enough to show it holds at the bar"
@@ -378,7 +398,45 @@ def explain_terms(ev: Evidence, v: dict) -> dict:
                 "gap_smaller_than_noise": gap < max(flips.values()),
                 "note": "noise here is the share of cases whose result flipped between repeats"}
         out["settle"] = settle
+        out["changed_cases"] = {
+            "old_pass_new_fail": [str(c) for c, b, k in ev.pairs if b >= 1 > k],
+            "old_fail_new_pass": [str(c) for c, b, k in ev.pairs if k >= 1 > b]}
+        out["next"] = next_step(ev, {**v, **out})
     return out
+
+
+FORCED_NEXT = ("You have to move anyway. This result does not show the candidate is worse. "
+               "Before the deadline: (1) review the cases that changed, listed in "
+               "changed_cases; (2) if you have other replacements, run them too and prefer the "
+               "one with the smallest worst-case drop; (3) ship with a way to roll back, and "
+               "re-check on live traffic after the switch.")
+OPTIONAL_NEXT = (" Nothing here shows the change is better or worse. If the switch is optional, "
+                 "keeping what you use today is the safe default.")
+
+
+def next_step(ev: Evidence, v: dict) -> str:
+    """What to do about a too-close-to-call answer, in plain words. The reason is picked in this
+    order: cases with no gradable answer, then run-to-run noise, then size."""
+    if v["unanswered"]:
+        fix = ("raise --max-tokens" if v.get("capped_failures")
+               else "rerun the cases that errored or were skipped in your eval run")
+        reason = (f"{v['unanswered']} cases got no gradable answer. Fix those ({fix}) and "
+                  "re-run before reading the result.")
+    elif (v["settle"].get("gap_vs_noise") or {}).get("gap_smaller_than_noise"):
+        flaky = sorted({c for s in ("baseline", "candidate")
+                        for c in v["reliability"][s]["flipped_cases"]})
+        reason = ("Your grader or the model gives different answers on the same case between "
+                  "runs. Fix the flaky cases first"
+                  + (f" ({', '.join(flaky)})" if flaky else "")
+                  + ", or run more repeats; adding cases will not settle it.")
+    else:
+        st = v["settle"]
+        need = next((x for x in (st["cases_to_hold"], st["cases_to_show_worse"]) if x), None)
+        reason = (f"Add about {max(need - st['cases_now'], 1)} more cases, then run it again. "
+                  "Until then, there is no evidence either way." if need else
+                  "More cases like these will not settle it: the gap is too close to what the "
+                  "bar allows. Add cases that tell the two models apart, then run it again.")
+    return FORCED_NEXT if ev.forced else reason + OPTIONAL_NEXT
 
 
 def decide(ev: Evidence) -> dict:
@@ -393,13 +451,13 @@ def decide(ev: Evidence) -> dict:
         rr = stats.rerun_variance(ev.runs, (c for c, _, _ in ps)) if ev.runs else None
         return stats.bound_over(ps, z=stats.family_z(family), group_of=ev.group_of,
                                 judge_false_pass=ev.judge_false_pass_rate,
-                                rerun_var=rr["var"] if rr else 0.0)
+                                rerun_var=rr["var"] if rr else 0.0, max_drop=ev.max_drop)
     pb = bound(ev.pairs, k * looks) if n else None
     units = pb.groups if pb else 0
     complete = not ev.unanswered and not ev.stopped
     cost = ev.cost if n else None
     filled = filled_bound(ev.pairs, len(ev.unanswered), ev.stopped, lambda ps: bound(ps, k * looks))
-    terms = decision_terms(pb, complete, cost or {}, units, stats.gate_floor(k), ev.pairs, filled)
+    terms = decision_terms(pb, complete, cost or {}, units, ev.floor(k), ev.pairs, filled)
     if cost is None and n:
         terms["cost"] = ev.cost_missing
     v = {**terms, "cases": n,
@@ -407,7 +465,7 @@ def decide(ev: Evidence) -> dict:
          "candidate_passed": int(sum(c for _, _, c in ev.pairs)),
          "baseline_cost_per_case": cost["baseline"] if cost else None,
          "candidate_cost_per_case": cost["candidate"] if cost else None,
-         "candidates_tried": k, "cases_needed": stats.gate_floor(k),
+         "candidates_tried": k, "cases_needed": ev.floor(k),
          "lost": pb.baseline_only if pb else 0, "won": pb.candidate_only if pb else 0,
          "why": _why(ev, pb, terms["quality"], terms["cost"], units, k, complete),
          "unanswered": len(ev.unanswered),
@@ -440,7 +498,7 @@ def decide(ev: Evidence) -> dict:
                     "variance; the rerun part does not shrink as cases are added"}
     v = apply_segments(v, segment_terms(ev.pairs, ev.seg_of or {},
                                         lambda ps, kk: bound(ps, kk * looks), k, complete,
-                                        ev.critical, stats.gate_floor,
+                                        ev.critical, ev.floor,
                                         [str(u[0]) for u in ev.unanswered]
                                         if ev.unanswered and not ev.stopped else None))
     v = apply_extras(v, early, k, reliability_terms(ev.runs, repeats),

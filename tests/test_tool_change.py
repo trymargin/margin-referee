@@ -106,7 +106,7 @@ def test_the_cli_replays_the_committed_example_with_its_candidate_tools(monkeypa
     assert (v["cases"], v["baseline_passed"], v["candidate_passed"]) == (3, 0, 3)
     assert "+tools:" in v["candidate"] and "+tools:" not in v["baseline"]
     # three cases show the format and prove nothing
-    assert v["decision"] == "not_enough_evidence" and code == 1
+    assert v["decision"] == "not_enough_evidence" and code == 2
 
 
 def test_a_candidate_tools_file_that_is_not_a_tool_list_is_refused(tmp_path, monkeypatch):

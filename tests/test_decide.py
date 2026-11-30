@@ -139,3 +139,13 @@ def test_a_noisy_judge_holds_the_bar_on_true_pass_rates():
     assert v["decision"] == "not_enough_evidence" and v["judge_false_pass_rate"] == 0.2
     with pytest.raises(ValueError):
         stats.bound_from_counts(10, 10, 0, 0, judge_false_pass=1.0)
+
+
+def test_next_step_names_max_tokens_only_when_the_output_limit_cut_answers():
+    from margin_referee.decide import next_step
+    from types import SimpleNamespace
+    ev, base = SimpleNamespace(forced=False), {"unanswered": 2, "settle": {}}
+    capped = next_step(ev, {**base, "capped_failures": ["c1", "c2"]})
+    errored = next_step(ev, {**base, "capped_failures": []})
+    assert "--max-tokens" in capped
+    assert "--max-tokens" not in errored and "errored or were skipped" in errored

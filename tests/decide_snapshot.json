@@ -93,10 +93,21 @@
   "capped_failures": [],
   "cases": 30,
   "cases_needed": 147,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c0",
+    "c1",
+    "c2",
+    "c3",
+    "c4"
+   ],
+   "old_pass_new_fail": []
+  },
   "cost": "dearer",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 0,
+  "next": "Add about 117 more cases, then run it again. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -298,10 +309,56 @@
   "capped_failures": [],
   "cases": 1000,
   "cases_needed": 147,
+  "changed_cases": {
+   "old_fail_new_pass": [],
+   "old_pass_new_fail": [
+    "c0",
+    "c1",
+    "c2",
+    "c3",
+    "c4",
+    "c5",
+    "c6",
+    "c7",
+    "c8",
+    "c9",
+    "c10",
+    "c11",
+    "c12",
+    "c13",
+    "c14",
+    "c15",
+    "c16",
+    "c17",
+    "c18",
+    "c19",
+    "c20",
+    "c21",
+    "c22",
+    "c23",
+    "c24",
+    "c25",
+    "c26",
+    "c27",
+    "c28",
+    "c29",
+    "c30",
+    "c31",
+    "c32",
+    "c33",
+    "c34",
+    "c35",
+    "c36",
+    "c37",
+    "c38",
+    "c39"
+   ]
+  },
   "cost": "cheaper",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 40,
+  "next": "Add about 825 more cases, then run it again. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -392,10 +449,17 @@
   "capped_failures": [],
   "cases": 250,
   "cases_needed": 100,
+  "changed_cases": {
+   "old_fail_new_pass": [],
+   "old_pass_new_fail": [
+    "c0"
+   ]
+  },
   "cost": "unknown",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 1,
+  "next": "Add about 1 more cases, then run it again. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -683,10 +747,33 @@
   "capped_failures": [],
   "cases": 120,
   "cases_needed": 100,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c12",
+    "c13",
+    "c14",
+    "c15"
+   ],
+   "old_pass_new_fail": [
+    "c0",
+    "c1",
+    "c2",
+    "c3",
+    "c4",
+    "c5",
+    "c6",
+    "c7",
+    "c8",
+    "c9",
+    "c10",
+    "c11"
+   ]
+  },
   "cost": "dearer",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 12,
+  "next": "Add about 150 more cases, then run it again. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -762,10 +849,62 @@
   "capped_failures": [],
   "cases": 400,
   "cases_needed": 100,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c40",
+    "c41",
+    "c42",
+    "c43",
+    "c44"
+   ],
+   "old_pass_new_fail": [
+    "c0",
+    "c1",
+    "c2",
+    "c3",
+    "c4",
+    "c5",
+    "c6",
+    "c7",
+    "c8",
+    "c9",
+    "c10",
+    "c11",
+    "c12",
+    "c13",
+    "c14",
+    "c15",
+    "c16",
+    "c17",
+    "c18",
+    "c19",
+    "c20",
+    "c21",
+    "c22",
+    "c23",
+    "c24",
+    "c25",
+    "c26",
+    "c27",
+    "c28",
+    "c29",
+    "c30",
+    "c31",
+    "c32",
+    "c33",
+    "c34",
+    "c35",
+    "c36",
+    "c37",
+    "c38",
+    "c39"
+   ]
+  },
   "cost": "unknown",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 40,
+  "next": "Add about 1 more cases, then run it again. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -841,10 +980,25 @@
   "capped_failures": [],
   "cases": 1000,
   "cases_needed": 147,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c2",
+    "c3",
+    "c4",
+    "c5",
+    "c6",
+    "c7"
+   ],
+   "old_pass_new_fail": [
+    "c0",
+    "c1"
+   ]
+  },
   "cost": "cheaper",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 2,
+  "next": "2 cases got no gradable answer. Fix those (rerun the cases that errored or were skipped in your eval run) and re-run before reading the result. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -917,10 +1071,24 @@
   "capped_failures": [],
   "cases": 30,
   "cases_needed": 100,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c2",
+    "c3",
+    "c4",
+    "c5",
+    "c6"
+   ],
+   "old_pass_new_fail": [
+    "c0",
+    "c1"
+   ]
+  },
   "cost": "unknown",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 2,
+  "next": "Add about 70 more cases, then run it again. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -1003,10 +1171,58 @@
   "capped_failures": [],
   "cases": 1000,
   "cases_needed": 147,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c40"
+   ],
+   "old_pass_new_fail": [
+    "c0",
+    "c1",
+    "c2",
+    "c3",
+    "c4",
+    "c5",
+    "c6",
+    "c7",
+    "c8",
+    "c9",
+    "c10",
+    "c11",
+    "c12",
+    "c13",
+    "c14",
+    "c15",
+    "c16",
+    "c17",
+    "c18",
+    "c19",
+    "c20",
+    "c21",
+    "c22",
+    "c23",
+    "c24",
+    "c25",
+    "c26",
+    "c27",
+    "c28",
+    "c29",
+    "c30",
+    "c31",
+    "c32",
+    "c33",
+    "c34",
+    "c35",
+    "c36",
+    "c37",
+    "c38",
+    "c39"
+   ]
+  },
   "cost": "cheaper",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 40,
+  "next": "2 cases got no gradable answer. Fix those (rerun the cases that errored or were skipped in your eval run) and re-run before reading the result. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -1156,10 +1372,23 @@
   "capped_failures": [],
   "cases": 95,
   "cases_needed": 100,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c1",
+    "c2",
+    "c3",
+    "c4",
+    "c5"
+   ],
+   "old_pass_new_fail": [
+    "c0"
+   ]
+  },
   "cost": "cheaper",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 1,
+  "next": "2 cases got no gradable answer. Fix those (rerun the cases that errored or were skipped in your eval run) and re-run before reading the result. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -1231,10 +1460,24 @@
   "capped_failures": [],
   "cases": 95,
   "cases_needed": 100,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c4",
+    "c5",
+    "c6"
+   ],
+   "old_pass_new_fail": [
+    "c0",
+    "c1",
+    "c2",
+    "c3"
+   ]
+  },
   "cost": "unknown",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 4,
+  "next": "Add about 570 more cases, then run it again. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -1388,10 +1631,19 @@
   "capped_failures": [],
   "cases": 30,
   "cases_needed": 147,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c1"
+   ],
+   "old_pass_new_fail": [
+    "c0"
+   ]
+  },
   "cost": "cheaper",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 1,
+  "next": "Add about 390 more cases, then run it again. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -1532,10 +1784,17 @@
   "capped_failures": [],
   "cases": 120,
   "cases_needed": 100,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c0"
+   ],
+   "old_pass_new_fail": []
+  },
   "cost": "dearer",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 0,
+  "next": "Add about 1 more cases, then run it again. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -1694,10 +1953,20 @@
   "capped_failures": [],
   "cases": 250,
   "cases_needed": 100,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c0",
+    "c1",
+    "c2",
+    "c3"
+   ],
+   "old_pass_new_fail": []
+  },
   "cost": "dearer",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 0,
+  "next": "2 cases got no gradable answer. Fix those (rerun the cases that errored or were skipped in your eval run) and re-run before reading the result. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -1767,10 +2036,21 @@
   "capped_failures": [],
   "cases": 30,
   "cases_needed": 147,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c0",
+    "c1",
+    "c2",
+    "c3",
+    "c4"
+   ],
+   "old_pass_new_fail": []
+  },
   "cost": "dearer",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 0,
+  "next": "Add about 117 more cases, then run it again. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -1835,10 +2115,23 @@
   "capped_failures": [],
   "cases": 30,
   "cases_needed": 100,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c4",
+    "c5"
+   ],
+   "old_pass_new_fail": [
+    "c0",
+    "c1",
+    "c2",
+    "c3"
+   ]
+  },
   "cost": "dearer",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 4,
+  "next": "2 cases got no gradable answer. Fix those (rerun the cases that errored or were skipped in your eval run) and re-run before reading the result. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -1931,10 +2224,23 @@
   "capped_failures": [],
   "cases": 120,
   "cases_needed": 147,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c2",
+    "c3",
+    "c4",
+    "c5"
+   ],
+   "old_pass_new_fail": [
+    "c0",
+    "c1"
+   ]
+  },
   "cost": "cheaper",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 2,
+  "next": "2 cases got no gradable answer. Fix those (rerun the cases that errored or were skipped in your eval run) and re-run before reading the result. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -2007,10 +2313,27 @@
   "capped_failures": [],
   "cases": 400,
   "cases_needed": 147,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c4",
+    "c5",
+    "c6",
+    "c7",
+    "c8",
+    "c9"
+   ],
+   "old_pass_new_fail": [
+    "c0",
+    "c1",
+    "c2",
+    "c3"
+   ]
+  },
   "cost": "unknown",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 4,
+  "next": "2 cases got no gradable answer. Fix those (rerun the cases that errored or were skipped in your eval run) and re-run before reading the result. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -2085,10 +2408,22 @@
   "capped_failures": [],
   "cases": 30,
   "cases_needed": 147,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c0",
+    "c1",
+    "c2",
+    "c3",
+    "c4",
+    "c5"
+   ],
+   "old_pass_new_fail": []
+  },
   "cost": "dearer",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 0,
+  "next": "2 cases got no gradable answer. Fix those (rerun the cases that errored or were skipped in your eval run) and re-run before reading the result. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -2158,10 +2493,19 @@
   "capped_failures": [],
   "cases": 30,
   "cases_needed": 100,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c0",
+    "c1",
+    "c2"
+   ],
+   "old_pass_new_fail": []
+  },
   "cost": "unknown",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 0,
+  "next": "2 cases got no gradable answer. Fix those (rerun the cases that errored or were skipped in your eval run) and re-run before reading the result. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -2246,10 +2590,22 @@
   "capped_failures": [],
   "cases": 95,
   "cases_needed": 100,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c0",
+    "c1",
+    "c2",
+    "c3",
+    "c4",
+    "c5"
+   ],
+   "old_pass_new_fail": []
+  },
   "cost": "cheaper",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 0,
+  "next": "2 cases got no gradable answer. Fix those (rerun the cases that errored or were skipped in your eval run) and re-run before reading the result. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -2319,10 +2675,22 @@
   "capped_failures": [],
   "cases": 400,
   "cases_needed": 147,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c0",
+    "c1",
+    "c2",
+    "c3",
+    "c4",
+    "c5"
+   ],
+   "old_pass_new_fail": []
+  },
   "cost": "dearer",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 0,
+  "next": "Add about 1 more cases, then run it again. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -2450,10 +2818,21 @@
   "capped_failures": [],
   "cases": 250,
   "cases_needed": 100,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c0",
+    "c1",
+    "c2",
+    "c3",
+    "c4"
+   ],
+   "old_pass_new_fail": []
+  },
   "cost": "unknown",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 0,
+  "next": "Add about 1 more cases, then run it again. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -2536,10 +2915,15 @@
   "capped_failures": [],
   "cases": 120,
   "cases_needed": 100,
+  "changed_cases": {
+   "old_fail_new_pass": [],
+   "old_pass_new_fail": []
+  },
   "cost": "dearer",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 0,
+  "next": "2 cases got no gradable answer. Fix those (rerun the cases that errored or were skipped in your eval run) and re-run before reading the result. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -2609,10 +2993,27 @@
   "capped_failures": [],
   "cases": 1000,
   "cases_needed": 100,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c4",
+    "c5",
+    "c6",
+    "c7",
+    "c8",
+    "c9"
+   ],
+   "old_pass_new_fail": [
+    "c0",
+    "c1",
+    "c2",
+    "c3"
+   ]
+  },
   "cost": "dearer",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 4,
+  "next": "2 cases got no gradable answer. Fix those (rerun the cases that errored or were skipped in your eval run) and re-run before reading the result. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -2978,10 +3379,24 @@
   "capped_failures": [],
   "cases": 30,
   "cases_needed": 100,
+  "changed_cases": {
+   "old_fail_new_pass": [
+    "c2",
+    "c3",
+    "c4",
+    "c5",
+    "c6"
+   ],
+   "old_pass_new_fail": [
+    "c0",
+    "c1"
+   ]
+  },
   "cost": "cheaper",
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 2,
+  "next": "Add about 70 more cases, then run it again. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",

@@ -37,6 +37,23 @@ DEFAULT_BASELINE_RATE = 0.9
 #: An all-agreeing panel is held by the rule-of-three floor, so the size floors (100, 125, 147,
 #: 163) do not move. Do not remove it to make a panel pass.
 CONTINUITY = 0.5
+#: The largest bar a team may set with ``max_drop`` (``--max-drop``), in pass-rate units: a
+#: 20-point drop. Past it the comparison no longer asks "did quality hold".
+MAX_DROP_LIMIT = 0.20
+
+
+def bar_threshold(max_drop: Optional[float] = None) -> float:
+    """The share-of-baseline threshold the size floors are read at. With no ``max_drop`` it is
+    the default bar (0.97). With one it is ``1 - max_drop``: against a baseline that passes
+    every case, where the floors are measured, a drop of ``max_drop`` and a share of
+    ``1 - max_drop`` are the same bar."""
+    return PARITY_THRESHOLD if max_drop is None else 1.0 - max_drop
+
+
+def check_max_drop(max_drop: Optional[float]) -> None:
+    """``ValueError`` unless ``max_drop`` is None or in (0, MAX_DROP_LIMIT]."""
+    if max_drop is not None and not 0.0 < max_drop <= MAX_DROP_LIMIT:
+        raise ValueError(f"max_drop must be in (0, {MAX_DROP_LIMIT}], got {max_drop}")
 
 
 def family_z(candidates: int, base_z: float = EVIDENCE_Z) -> float:
@@ -90,7 +107,8 @@ def bound_from_counts(paired: int, baseline_passes: float, lost: int, won: int, 
                       sum_sq: Optional[float] = None,
                       net: Optional[float] = None,
                       judge_false_pass: float = 0.0,
-                      rerun_var: float = 0.0) -> Optional[Paired]:
+                      rerun_var: float = 0.0,
+                      max_drop: Optional[float] = None) -> Optional[Paired]:
     """The paired bound from the numbers it depends on: cases paired, the baseline's passes on
     them, cases the candidate lost (baseline better) and won (candidate better). None when nothing
     is paired: no evidence, no claim. Every caller with pairs, rows or bare counts ends here, so
@@ -129,9 +147,21 @@ def bound_from_counts(paired: int, baseline_passes: float, lost: int, won: int, 
     (a judge, a rubric, a harness or a sampler that drifts between runs drifts the same way on
     every case, and a larger suite averages none of it away). The two are independent, so they
     add under the root: ``z * sqrt(var / paired**2 + rerun_var)``. 0 (the default) is exactly the
-    case-only bound, to the last bit."""
+    case-only bound, to the last bit.
+
+    A team's own bar (``max_drop``). None is the default bar: the candidate keeps ``threshold``
+    of the baseline's pass rate. A number is the largest drop the team accepts, in pass-rate
+    units (0.05 is 5 points), whatever the baseline's rate: ``margin`` is ``max_drop`` and the
+    case floor is read at ``1 - max_drop``. It is not combined with ``judge_false_pass``: an
+    absolute bar on true rates needs the judge's false-fail rate too, which is not measured."""
     if paired <= 0:
         return None
+    check_max_drop(max_drop)
+    if max_drop is not None:
+        if judge_false_pass:
+            raise ValueError("max_drop cannot be combined with judge_false_pass: an absolute "
+                             "bar on true pass rates needs the judge's false-fail rate too")
+        threshold = bar_threshold(max_drop)
     discordant = lost + won
     units = paired if groups is None else groups
     var = discordant if sum_sq is None else sum_sq
@@ -145,7 +175,8 @@ def bound_from_counts(paired: int, baseline_passes: float, lost: int, won: int, 
     lower = shortfall - max(spread, _ZERO_EVENT_BOUND / units)
     if not 0.0 <= judge_false_pass < 1.0:
         raise ValueError(f"judge_false_pass must be in [0, 1), got {judge_false_pass}")
-    margin = max(0.0, baseline_passes / paired - judge_false_pass) * (1.0 - threshold)
+    margin = (max_drop if max_drop is not None else
+              max(0.0, baseline_passes / paired - judge_false_pass) * (1.0 - threshold))
     upper = shortfall + half
     return Paired(paired, paired - discordant, lost, won, shortfall, upper, margin,
                   units >= trials_needed(threshold, z) and upper <= margin, units, lower)
@@ -155,7 +186,8 @@ def paired_bound(pairs: Iterable[tuple[float, float]], *, threshold: float = PAR
                  z: float = EVIDENCE_Z,
                  groups: Optional[Sequence[Optional[str]]] = None,
                  judge_false_pass: float = 0.0,
-                 rerun_var: float = 0.0) -> Optional[Paired]:
+                 rerun_var: float = 0.0,
+                 max_drop: Optional[float] = None) -> Optional[Paired]:
     """``pairs`` is one ``(baseline_score, candidate_score)`` per case, each in [0, 1]. None when
     there are no pairs: no evidence, no claim. ``groups`` is each pair's declared group, in the
     same order (None or "" for a case with no group, which is then a group of its own). A group
@@ -177,17 +209,19 @@ def paired_bound(pairs: Iterable[tuple[float, float]], *, threshold: float = PAR
         # 0/1 scores: net is lost - won and sum_sq the discordant count, McNemar's terms exactly
         return bound_from_counts(n, baseline_passes, lost, won, threshold=threshold, z=z,
                                  sum_sq=sum_sq, net=net, judge_false_pass=judge_false_pass,
-                                 rerun_var=rerun_var)
+                                 rerun_var=rerun_var, max_drop=max_drop)
     return bound_from_counts(n, baseline_passes, lost, won, threshold=threshold, z=z,
                              groups=len(sums), sum_sq=sum_sq, net=net,
-                             judge_false_pass=judge_false_pass, rerun_var=rerun_var)
+                             judge_false_pass=judge_false_pass, rerun_var=rerun_var,
+                             max_drop=max_drop)
 
 
 def bound_over(cases: Iterable[tuple[str, float, float]], *, z: float = EVIDENCE_Z,
                group_of: Optional[dict] = None,
                threshold: float = PARITY_THRESHOLD,
                judge_false_pass: float = 0.0,
-               rerun_var: float = 0.0) -> Optional[Paired]:
+               rerun_var: float = 0.0,
+               max_drop: Optional[float] = None) -> Optional[Paired]:
     """:func:`paired_bound` on ``(case id, baseline score, candidate score)`` triples, taken over
     the groups ``group_of`` declares (``{case id: group}``); a case it does not name is its own
     group, and with no groups at all this is exactly the ungrouped bound."""
@@ -195,7 +229,8 @@ def bound_over(cases: Iterable[tuple[str, float, float]], *, z: float = EVIDENCE
     groups = [(group_of or {}).get(cid) or None for cid, _, _ in cases]
     return paired_bound([(b, c) for _, b, c in cases], threshold=threshold, z=z,
                         groups=groups if any(groups) else None,
-                        judge_false_pass=judge_false_pass, rerun_var=rerun_var)
+                        judge_false_pass=judge_false_pass, rerun_var=rerun_var,
+                        max_drop=max_drop)
 
 
 def rerun_variance(runs: dict, case_ids: Iterable[str]) -> Optional[dict]:
@@ -209,10 +244,12 @@ def rerun_variance(runs: dict, case_ids: Iterable[str]) -> Optional[dict]:
     ``k`` runs the sample variance ``s^2 = sum_j (p_j - mean p)^2 / (k - 1)`` is therefore an
     unbiased estimate of the variance of ONE run's pass rate from rerun alone. The two sides are
     run separately, so the gap's rerun variance is the sum ``s_baseline^2 + s_candidate^2``
-    (no covariance term). It is the variance of a single run's gap, not of the k-run mean:
-    the verdict's own statistic is strict (a case passes only if all k runs did), whose rerun
-    spread is not measured by k runs, so the single-run figure is kept whole, the cautious
-    choice. It is not divided by the number of cases: see :func:`bound_from_counts`.
+    (no covariance term, so runs that share conditions across sides are treated as independent).
+    It is the variance of a single run's gap, not of the k-run mean: the verdict's own statistic
+    is strict (a case passes only if all k runs did), whose rerun spread k runs do not measure.
+    So this is a heuristic margin that widens the bound by the spread the runs showed, NOT a
+    calibrated coverage guarantee for the strict statistic. It is not divided by the number of
+    cases: see :func:`bound_from_counts`.
 
     Runs are cut to the fewest any case has, so every p_j covers the same runs. ``k`` and each
     side's variance are returned with the total ``var``."""
@@ -240,14 +277,14 @@ def basis(pb: Optional[Paired]) -> Optional[str]:
 
 
 def losses_absorbed(n: int, baseline_rate: float = DEFAULT_BASELINE_RATE,
-                    candidates: int = 1) -> Optional[int]:
+                    candidates: int = 1, max_drop: Optional[float] = None) -> Optional[int]:
     """The most cases a candidate may lose (and win none) on an ``n``-case suite and still
     clear the bar; None when even a clean sweep cannot."""
     passes = round(n * baseline_rate)
     z = family_z(max(1, candidates))
     best = None
     for k in range(0, passes + 1):
-        pb = bound_from_counts(n, passes, k, 0, z=z)
+        pb = bound_from_counts(n, passes, k, 0, z=z, max_drop=max_drop)
         if pb is None or not pb.supported:
             break
         best = k
@@ -275,22 +312,28 @@ def first_size(ok, lo: int, hi: Optional[int] = None) -> Optional[int]:
 
 @lru_cache(maxsize=64)
 def smallest_suite(baseline_rate: float = DEFAULT_BASELINE_RATE, limit: int = 2000,
-                   candidates: int = 1) -> int:
+                   candidates: int = 1, max_drop: Optional[float] = None) -> int:
     """The fewest cases that can prove a switch at this current pass rate, with no
     disagreement (100 against a perfect current model, 111 against one passing 90%)."""
-    found = first_size(lambda n: losses_absorbed(n, baseline_rate, candidates) is not None,
-                       trials_needed(), limit)
+    found = first_size(
+        lambda n: losses_absorbed(n, baseline_rate, candidates, max_drop) is not None,
+        trials_needed(bar_threshold(max_drop)), limit)
     return limit if found is None else found
 
 
 def needed_words(units: int, candidates: int = 1, rate: float = DEFAULT_BASELINE_RATE,
-                 rate_from: str = "assumed; supply results to measure it") -> tuple:
+                 rate_from: str = "assumed; supply results to measure it",
+                 max_drop: Optional[float] = None) -> tuple:
     """``(cases needed, sentence)`` for ``units`` independent cases: the ONE statement of how many
     a switch needs, read by ``fit`` and by the replay's size refusal so they cannot disagree
     (MAR-2331). The number depends on how often the baseline passes: the gate floor (100 for one
     candidate) holds only against a baseline that passes every case, and a baseline that passes
     90% needs 111, because its misses leave less room under the bar."""
-    need, floor = smallest_suite(round(rate, 4), candidates=candidates), gate_floor(candidates)
+    need = smallest_suite(round(rate, 4), candidates=candidates, max_drop=max_drop)
+    floor = gate_floor(candidates, bar_threshold(max_drop))
+    if max_drop is not None:  # a drop in points: the baseline's misses leave the room unchanged
+        return need, (f"at the bar you set (a drop of at most {100 * max_drop:g} points) the "
+                      f"gate needs {need}")
     return need, (f"the gate needs {floor} even when the current model passes every case, and "
                   f"{need} at a {rate:.0%} pass rate ({rate_from}): the more the current model "
                   "misses, the more cases it takes")
@@ -337,13 +380,14 @@ def _proven_worse(pb: Optional[Paired]) -> bool:
 
 
 def _clears(n: float, baseline_passes: float, lost: float, won: float, z: float,
-            floor: int) -> bool:
-    pb = bound_from_counts(n, baseline_passes, lost, won, z=z)
+            floor: int, max_drop: Optional[float] = None) -> bool:
+    pb = bound_from_counts(n, baseline_passes, lost, won, z=z, max_drop=max_drop)
     return pb is not None and pb.supported and n >= floor
 
 
 def reach(n: int, baseline_passes: float, lost: float = 0, won: float = 0, *,
-          candidates: int = 1, looks: int = 1, limit: int = 2000) -> Reach:
+          candidates: int = 1, looks: int = 1, limit: int = 2000,
+          max_drop: Optional[float] = None) -> Reach:
     """Every "how many cases would it take" question asked of the gate, answered from counts.
 
     ``n`` independent units (cases, or declared groups), the baseline's passes on them, the
@@ -355,11 +399,12 @@ def reach(n: int, baseline_passes: float, lost: float = 0, won: float = 0, *,
     nothing builds a panel of fake cases. The preflight's size check is ``reach(n, n)`` (could a
     perfect result ship on this many?), and the fit check, the replay's "cases to settle" and the
     change record's sensitivity all read this one function. ``looks`` is how many times an early
-    stop looked: the bound is held to that family too, as the verdict holds it."""
+    stop looked: the bound is held to that family too, as the verdict holds it. ``max_drop`` is
+    the team's own bar (:func:`bound_from_counts`); None is the default."""
     k = max(1, candidates)
-    z, floor = family_z(k * max(1, looks)), gate_floor(k)
-    pb = bound_from_counts(n, baseline_passes, lost, won, z=z)
-    holds = _clears(n, baseline_passes, lost, won, z, floor)
+    z, floor = family_z(k * max(1, looks)), gate_floor(k, bar_threshold(max_drop))
+    pb = bound_from_counts(n, baseline_passes, lost, won, z=z, max_drop=max_drop)
+    holds = _clears(n, baseline_passes, lost, won, z, floor, max_drop)
     worse = bool(pb is not None and pb.worse)
     settles = None
     if n > 0:
@@ -370,7 +415,7 @@ def reach(n: int, baseline_passes: float, lost: float = 0, won: float = 0, *,
             # candidate: baseline passes and wins down, losses up. Rounding to nearest let a
             # loss round away and named a size the exact rates did not clear.
             return _clears(m, math.floor(rates[0] * m + 1e-9), math.ceil(rates[1] * m - 1e-9),
-                           math.floor(rates[2] * m + 1e-9), z, floor)
+                           math.floor(rates[2] * m + 1e-9), z, floor, max_drop)
         if holds:
             settles = n
         else:
@@ -384,7 +429,7 @@ def reach(n: int, baseline_passes: float, lost: float = 0, won: float = 0, *,
             b, lo, w = rates[0] * m, rates[1] * m, rates[2] * m
             if whole:  # rounded IN the candidate's favour, so a named size is a real loss
                 b, lo, w = math.ceil(b - 1e-9), math.floor(lo + 1e-9), math.ceil(w - 1e-9)
-            return _proven_worse(bound_from_counts(m, b, lo, w, z=z))
+            return _proven_worse(bound_from_counts(m, b, lo, w, z=z, max_drop=max_drop))
         # exact rates are monotone, so the one size search finds where to start; whole-number
         # rounding is not, so the answer is the first whole panel from there that is worse (n
         # itself when it is worse now: its counts are already whole)

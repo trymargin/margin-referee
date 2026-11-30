@@ -162,7 +162,8 @@ def outputs(rows: list) -> list:
 
 def compare(baseline: list, candidate: list, *, scorer: str, threshold: float = 1.0,
             candidates: int = 1, critical: tuple = (), stopped: str = "", rules=None,
-            judge_false_pass_rate: float = 0.0) -> dict:
+            judge_false_pass_rate: float = 0.0,
+            max_drop=None) -> dict:
     """The verdict on two runs' rows. ``rules`` are release rules, checked on each row's
     ``response`` (or ``outputs``)."""
     b, b_why, b_n = cases(baseline, scorer, threshold)
@@ -171,7 +172,7 @@ def compare(baseline: list, candidate: list, *, scorer: str, threshold: float = 
         *(experiments.output_fails(outputs(side), rules) for side in (baseline, candidate)))
     v = experiments.judge(
         b, c, reasons={"baseline": b_why, "candidate": c_why}, candidates_tried=candidates,
-        judge_false_pass_rate=judge_false_pass_rate,
+        judge_false_pass_rate=judge_false_pass_rate, max_drop=max_drop,
         critical=critical, stopped=stopped, rules=rules, rule_fails=fails,
         cost_missing="not_recorded", cost_missing_why="MLflow rows carry no cost",
         seg_of={**_labels(baseline, experiments.segment_of),

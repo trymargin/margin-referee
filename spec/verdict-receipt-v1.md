@@ -23,7 +23,7 @@ check it without trusting the tool that produced it.
 |---|---|
 | `decision` | `ship`, `ship_if_worth_the_cost`, `do_not_ship` or `not_enough_evidence` |
 | `why` | the reason in one sentence |
-| `decisionRule` | the metric, the bar (0.97 of the baseline's pass rate, a relative bar), the one-sided 95% bound it is shown by, and how that confidence rises with each candidate tried while the bar stays fixed |
+| `decisionRule` | the metric, the bar (0.97 of the baseline's pass rate, a relative bar), the one-sided 95% bound it is shown by, and how that confidence rises with each candidate tried while the bar stays fixed. When the team set its own bar (`--max-drop`), `bar` is null, `maxDropPoints` is the largest drop allowed in pass-rate points, `setBy` is `--max-drop`, and `direction` says so: a loose bar is visible to whoever verifies the receipt |
 | `paired` | cases compared on both sides, cases won and lost, pass counts, and the quality gap (estimate, worst case at the gate's confidence, and what the bar allows) |
 | `candidatesTried` | how many setups were tried on these cases; the bar is corrected for it |
 | `costPerCase` | each side's mean cost per case, or null when no cost was logged |
@@ -31,6 +31,7 @@ check it without trusting the tool that produced it.
 | `worseCases` | the first cases the candidate got wrong that passed before |
 | `releaseRules` | the release rules declared before the comparison: the SHA-256 of their canonical JSON, each rule's name and type, the rules that vetoed, and how many cases could not be checked; null when none were declared |
 | `rerunVariance` | present only when the verdict was taken over repeated runs: `included` (the bound adds the variance between re-runs of each side), `runsPerSide`, and `sdPoints` (the standard deviation of one run's gap from reruns, in points). Absent means the bound counts case-to-case variation only |
+| `notCovered` | present only when Margin meters the project and the verdict's cases left some of its metered steps out: `steps` (the step names) and `note`. The verdict says nothing about these steps. Absent on a self-run receipt, where no meter is read |
 | `casesDigest` | a digest of the case set when known, else null |
 | `assuranceLevel` | `run-by-margin` (Margin replayed the cases), `scored-by-customer` (Margin judged two experiments the team ran), `self-run`, or `unknown` |
 | `nonClaims` | what the receipt does not establish, inside the signed bytes |

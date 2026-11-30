@@ -28,7 +28,9 @@
         "decision": {"enum": ["ship", "ship_if_worth_the_cost", "do_not_ship", "not_enough_evidence"]},
         "why": {"type": ["string", "null"]},
         "decisionRule": {"type": "object", "required": ["metric", "bar", "direction"],
-                         "properties": {"bar": {"type": "number"}}},
+                         "properties": {"bar": {"type": ["number", "null"]},
+                                        "maxDropPoints": {"type": "number"},
+                                        "setBy": {"const": "--max-drop"}}},
         "setups": {"type": "object", "required": ["baseline", "candidate"]},
         "paired": {
           "type": "object",

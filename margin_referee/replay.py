@@ -125,7 +125,8 @@ def run(cases: list, baseline_chat: Callable, candidate_chat: Callable, *, cap_u
         workers: int = 8, repeats: int = 1, early_stop: bool = True,
         candidates: int = 1, candidate_tools: Optional[list] = None,
         seed: Optional[Result] = None, floor: Optional[int] = None,
-        rules: Optional[rules_mod.Rules] = None) -> Result:
+        rules: Optional[rules_mod.Rules] = None,
+        max_drop: Optional[float] = None) -> Result:
     """Both sides on every case until the next batch could cross ``cap_usd``.
 
     ``repeats`` runs each case that many times per side (spend scales with it; the cap prices a
@@ -140,7 +141,8 @@ def run(cases: list, baseline_chat: Callable, candidate_chat: Callable, *, cap_u
     it stops as soon as the cases that can still be answered no longer reach it. When it ends,
     each case left unanswered by a transient error, or by the output limit, is tried once more
     (``cases.retries``). ``seed`` is a result to continue from: the smoke cases, already run.
-    With ``rules``, each answer is also checked against the release rules (``rule_fails``)."""
+    With ``rules``, each answer is also checked against the release rules (``rule_fails``).
+    ``max_drop`` is the team's own bar: the early stop reads a loss against it."""
     out = seed or Result()
     out.max_tokens = max(out.max_tokens, max_tokens)
     i = start = len(out.pairs) + len(out.unanswered)
@@ -149,7 +151,8 @@ def run(cases: list, baseline_chat: Callable, candidate_chat: Callable, *, cap_u
     group_of = {c.id: c.group for c in cases if c.group}
 
     def bound(ps, family):
-        return stats.bound_over(ps, z=stats.family_z(family), group_of=group_of)
+        return stats.bound_over(ps, z=stats.family_z(family), group_of=group_of,
+                                max_drop=max_drop)
 
     def pair(case, limit=max_tokens):
         b = _side(case, "baseline", baseline_chat, None, limit, repeats, rules=rules)
@@ -242,12 +245,14 @@ def record_and_count(cases: list, baseline: str, candidate: str,
 def verdict(res: Result, candidates: int = 1, seg_of: Optional[dict] = None,
             critical: tuple = (), weight_of: Optional[dict] = None,
             group_of: Optional[dict] = None,
-            rules: Optional[rules_mod.Rules] = None) -> dict:
+            rules: Optional[rules_mod.Rules] = None, forced: bool = False,
+            max_drop: Optional[float] = None) -> dict:
     """The verdict on a replay: :func:`margin_referee.decide.decide` on what the run gathered.
     ``rules`` are the release rules the run checked its answers against."""
     return decide(evidence_of(res, candidates, seg_of=seg_of, critical=critical,
                               weight_of=weight_of, group_of=group_of, rules=rules,
-                              rule_fails=dict(res.rule_fails) if rules is not None else None))
+                              rule_fails=dict(res.rule_fails) if rules is not None else None,
+                              forced=forced, max_drop=max_drop))
 
 
 def evidence_of(res: Result, candidates: int = 1, **context) -> Evidence:

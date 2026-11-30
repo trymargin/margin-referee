@@ -15,7 +15,11 @@ or `not_enough_evidence`. No account, no backend, no telemetry.
 1. **Always run `fit` first.** It is free and calls no model:
    `margin-referee fit cases.jsonl`. If it says the cases cannot decide, report that and stop.
 2. **Two runs the team already scored:** `margin-referee check <baseline> <candidate> --scorer <name>`
-   (Braintrust by default, `--source langsmith` for LangSmith). It calls no model.
+   (Braintrust by default, `--source langsmith` for LangSmith). It calls no model. For promptfoo
+   results: `margin-referee check results.json --source promptfoo --baseline-provider <id>
+   --candidate-provider <id>` (no `--scorer`). For DeepEval test runs: `margin-referee check
+   <baseline run.json> <candidate run.json> --source deepeval [--scorer <metric name>]`
+   (without `--scorer`, every metric must pass).
 3. **Running the change:** `margin-referee replay cases.jsonl --baseline <model> --candidate <model> --cap <usd>`.
    This spends the person's own `OPENROUTER_API_KEY`. `--cap` is required; ask the person what
    cap to use and never raise it on your own. A replay that cannot reach a verdict is refused
@@ -23,17 +27,23 @@ or `not_enough_evidence`. No account, no backend, no telemetry.
 4. **A receipt someone else can check:** add `--receipt out.json`, and check one with
    `margin-referee verify out.json --key <base64 public key>`.
 
-## Exit codes (`replay`)
+## Exit codes (`replay`, `check`, `hurdle`, `ontology-sql`)
 
-`0` promote · `1` do not promote · `2` no case can be graded · `3` refused before spend.
-`draft-tool-cases`: `0` enough gradable drafts · `2` not yet. Branch on the code, not on parsing
-the text.
+`0` holds up (with or without a cost saving) · `1` got worse · `2` too close to call or not
+enough evidence (`replay`: also no case can be graded) · `3` nothing judged: refused before
+spend, or the input refused (the reason is on stderr).
+A saving is `promoted: true` in the JSON, not a code. `draft-tool-cases`: `0` enough gradable
+drafts · `2` not yet. Branch on the code, not on parsing the text.
 
 ## Report the verdict as given
 
+- `--max-drop POINTS` sets the bar. Use it only when the person names the drop their team
+  accepts, before the run; never loosen it to turn an answer into a ship. Report the bar the
+  verdict prints.
 - Quote the decision word and the cases that got worse. Do not re-judge the numbers or round a
   `not_enough_evidence` into a ship.
-- A `not_enough_evidence` is an answer, not a failure. Say how many more cases `fit` asks for.
+- A `not_enough_evidence` is an answer, not a failure. Report its `next` step and the cases in
+  `changed_cases`. Pass `--forced` only when the person says the current model is being retired.
 - Never claim a saving the verdict did not promote, and never call a receipt a certification:
   it shows who signed the record and that nobody edited it, not that the grader is right.
 - The best of several candidates looks better than it is. The 0.97 bar stays put, but the

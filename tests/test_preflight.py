@@ -235,7 +235,7 @@ def test_the_cli_exits_3_with_the_reason_first_and_records_nothing(
     assert got.err.startswith("refused before spend: 41 gradable case(s) cannot prove")
     assert json.loads(got.out)["decision"] == "refused_before_spend"
     assert base.calls == 0 and not ledger.exists() and not (tmp_path / "r.json").exists()
-    assert cli.main(argv + ["--anyway"]) == 1      # judged, and too small to promote
+    assert cli.main(argv + ["--anyway"]) == 2      # judged, and too small to call
     out = json.loads(capsys.readouterr().out)
     assert out["decision"] == "not_enough_evidence" and out["preflight"]["size"] == "overridden"
     assert base.calls == 41 and ledger.exists()

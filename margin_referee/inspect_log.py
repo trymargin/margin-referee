@@ -178,7 +178,8 @@ def outputs(log: dict) -> list:
 
 def compare(baseline: dict, candidate: dict, *, scorer: str, threshold: float = 1.0,
             candidates: int = 1, critical: tuple = (), stopped: str = "", rules=None,
-            judge_false_pass_rate: float = 0.0) -> dict:
+            judge_false_pass_rate: float = 0.0,
+            max_drop=None) -> dict:
     """The verdict on two Inspect logs. ``rules`` are release rules, checked on each sample's
     output."""
     b, b_why, b_n = cases(baseline, scorer, threshold)
@@ -192,7 +193,7 @@ def compare(baseline: dict, candidate: dict, *, scorer: str, threshold: float = 
         *(experiments.output_fails(outputs(side), rules) for side in (baseline, candidate)))
     v = experiments.judge(
         b, c, reasons={"baseline": b_why, "candidate": c_why}, candidates_tried=candidates,
-        judge_false_pass_rate=judge_false_pass_rate,
+        judge_false_pass_rate=judge_false_pass_rate, max_drop=max_drop,
         critical=critical, stopped="; ".join(notes), rules=rules, rule_fails=fails,
         cost_missing="not_recorded" if nothing else "unknown",
         cost_missing_why=("the logs carry no total_cost" if nothing

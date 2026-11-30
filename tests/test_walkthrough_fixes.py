@@ -45,7 +45,8 @@ def test_fit_and_replay_state_the_same_number_of_cases_needed(tmp_path, monkeypa
     err = capsys.readouterr().err
     assert code == 3 and base.calls == cand.calls == 0
     # the replay refuses on the floor, and quotes fit's number: 60 + Add 51 = 111
-    assert f"about {needed - 60} more" in err and "Add at least 40 more" in err and f"{needed} at a 90% pass rate" in err
+    assert f"about {needed - 60} more" in err and "Add at least 40 more" in err
+    assert f"{needed} at a 90% pass rate" in err
     assert f"the gate needs {stats.gate_floor(1)}" in err
     # the plain fit headline is on stderr, the way the verdict commands have one
     assert "block" in fit_out.err and f"{needed}" in fit_out.err
@@ -72,7 +73,7 @@ def test_a_cases_out_file_feeds_noise_and_check_as_it_is(tmp_path, monkeypatch, 
     code = cli.main(["replay", str(f), "--baseline", "base", "--candidate", "cand", "--cap", "1",
                      "--anyway", "--repeats", "2", "--no-early-stop", "--cases-out", str(out)])
     capsys.readouterr()
-    assert code == 1
+    assert code == 2  # twelve cases: too close to call
     rows = [json.loads(x) for x in out.read_text().splitlines()]
     assert len(rows) == 12 * 2 * 2  # case x side x run
     row = next(r for r in rows if r["id"] == "c3" and r["side"] == "candidate" and r["run"] == 2)
@@ -86,9 +87,9 @@ def test_a_cases_out_file_feeds_noise_and_check_as_it_is(tmp_path, monkeypatch, 
     assert [r["pass_rate"] for r in json.loads(capsys.readouterr().out)["runs"]] == [
         round(11 / 12, 4)] * 2
     # check: the same file for both sides, each reading its own rows
-    assert cli.main(["check", str(out), str(out), "--scorer", "passed"]) == 1
+    assert cli.main(["check", str(out), str(out), "--scorer", "passed"]) == 2
     v = json.loads(capsys.readouterr().out)
-    assert (v["lost"], v["won"]) == (1, 0) and v["decision"] != "ship"
+    assert (v["lost"], v["won"]) == (1, 0) and v["decision"] == "not_enough_evidence"
     assert v["cost"] != "unknown"
     # fit --results reads it too
     assert cli.main(["fit", str(f), "--results", str(out)]) in (0, 2)

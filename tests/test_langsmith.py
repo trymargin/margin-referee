@@ -279,7 +279,7 @@ def test_the_cli_reads_exported_files_and_exits_by_the_verdict(tmp_path, capsys)
     v = json.loads(capsys.readouterr().out)
     assert v["promoted"] and v["source"] == "langsmith" and v["scorer"] == "correctness"
     c.write_text(json.dumps(exp("c", [None] + [1] * (N - 1), 0.002)))
-    assert cli.main(args + ["--receipt", str(tmp_path / "r.json")]) == 1
+    assert cli.main(args + ["--receipt", str(tmp_path / "r.json")]) == 2  # one unanswered
     assert json.loads((tmp_path / "r.json").read_text())
 
 
