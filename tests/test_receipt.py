@@ -1,5 +1,6 @@
 """`--receipt` writes an unsigned receipt; `verify` checks a signed one."""
 import base64
+import hashlib
 import copy
 import json
 import sys
@@ -67,6 +68,8 @@ def test_verify_accepts_a_good_signature_and_prints_the_statement(tmp_path, caps
     assert cli.main(["verify", str(f), "--key", pub]) == 0
     shown = json.loads(capsys.readouterr().out)
     assert shown["verified"] is True and shown["statement"] == st
+    # the keyid a reader compares with the one published outside the issuer's own site
+    assert shown["keyid"] == hashlib.sha256(base64.b64decode(pub)).hexdigest()
 
 
 def test_verify_refuses_an_edited_receipt_and_does_not_print_it(tmp_path, capsys):
@@ -112,3 +115,11 @@ def test_a_file_that_is_not_a_receipt_is_refused(tmp_path, capsys):
     f.write_text(json.dumps({"decision": "ship"}))
     assert cli.main(["verify", str(f), "--key", "AAAA"]) == 1
     assert "not a receipt" in json.loads(capsys.readouterr().out)["reason"]
+
+
+def test_a_single_run_receipt_says_its_bound_is_case_to_case_only():
+    """DeepMind's TEE point (2026-11-28): rerun variance does not shrink with n. A one-run
+    receipt must say its bound leaves it out, and how to get it included."""
+    from margin_referee.receipt import CASE_ONLY_NON_CLAIM, RERUN_NON_CLAIM
+    assert "case-to-case variation only" in CASE_ONLY_NON_CLAIM and "--repeats" in CASE_ONLY_NON_CLAIM
+    assert "case-to-case variation only" not in RERUN_NON_CLAIM

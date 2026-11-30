@@ -355,3 +355,11 @@ def test_the_command_prints_the_verdict_and_json(tmp_path, capsys):
     assert cli.main(["ontology-sql", str(tmp_path / "empty")]) == 2
     with pytest.raises(SystemExit):
         cli.main(["ontology-sql", root, "--price-in", "5"])
+
+
+def test_prices_of_zero_do_not_say_the_layer_costs_more(tmp_path):
+    """Review F2 of step 5: both arms priced at 0 have no known cost (decide reads 0 and 0 as
+    unknown), so the reason names the token ratio, never "costs more"."""
+    v = run(tmp_path, lambda i: i < 100, lambda i: i < 140, price_in=0, price_out=0)
+    assert v["cost"] == "unknown" and v["decision"] == "ship_if_worth_the_cost"
+    assert "costs more" not in v["why"] and "13.66x the tokens" in v["why"]

@@ -12,6 +12,8 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import Callable, Iterable, Optional
 
+from margin_referee import stats
+
 #: A free-text expected answer longer than this is a judgement, not a label: never compared exactly.
 LABEL_MAX_CHARS = 80
 CHECKS = ("equals", "icontains", "contains", "regex", "is-json", "json-field", "json-match",
@@ -43,6 +45,13 @@ class Case:
     tools: Optional[list] = None
     #: The production call's ``tool_choice``, sent only together with tools.
     tool_choice: Optional[object] = None
+    #: The cluster the case belongs to (``group`` or ``metadata.group``): cases from one
+    #: conversation, document or user are not independent, so the bound is taken over groups
+    #: (MAR-2317). Only ever what the file declares; never read out of the case id.
+    group: str = ""
+    #: The case's labels (``tags`` or ``metadata.tags``: a list, or one comma-separated string).
+    #: Read only to match a clause's named concerns against labels (``checkup.clause_gap``).
+    tags: tuple = ()
 
 
 @dataclass
@@ -91,6 +100,43 @@ def tool_list(x) -> Optional[list]:
     return x if ok else None
 
 
+def tools_from(x) -> list:
+    """An OpenAI function tool list from ``x``: such a list as it is, or an MCP ``tools/list``
+    response (the JSON-RPC reply, its ``result``, or the bare ``tools`` array) converted tool by
+    tool: ``{name, description, inputSchema}`` becomes ``{type: function, function: {name,
+    description, parameters}}``. ⛔ ``ValueError`` with the reason when it is neither: a tool
+    with no name or no object ``inputSchema``, more than ``MAX_TOOLS``, or one page of a paged
+    list. Nothing is repaired, trimmed or guessed."""
+    if isinstance(x, dict):
+        x = x["result"] if isinstance(x.get("result"), dict) else x
+        if x.get("nextCursor"):
+            raise ValueError("this tools/list response is one page of several (it carries "
+                             "nextCursor): fetch every page and pass the whole list")
+        x = x.get("tools")
+    if tool_list(x) is not None:
+        return x
+    if not isinstance(x, list):
+        raise ValueError("the tool list is a JSON list of function tools, or an MCP tools/list "
+                         "response")
+    if len(x) > MAX_TOOLS:
+        raise ValueError(f"{len(x)} tools: a case carries at most {MAX_TOOLS}")
+    out = []
+    for i, t in enumerate(x):
+        name = t.get("name") if isinstance(t, dict) else None
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"tool {i} is neither an OpenAI function tool nor an MCP tool with "
+                             "a name")
+        schema = t.get("inputSchema")
+        if not isinstance(schema, dict) or schema.get("type") != "object":
+            raise ValueError(f"tool {name!r}: its inputSchema is not a JSON Schema object "
+                             '({"type": "object", ...})')
+        fn = {"name": name, "parameters": schema}
+        if isinstance(t.get("description"), str):
+            fn["description"] = t["description"]
+        out.append({"type": "function", "function": fn})
+    return out
+
+
 def _tool_want(want: str) -> Optional[tuple]:
     """A ``tool-call`` check's value as ``(tool name, {argument: wanted value})``. The value is a
     bare tool name, or ``;``-separated pairs: ``name=<tool>`` and ``args.<field>=<value>``.
@@ -120,6 +166,28 @@ def _segment(row) -> str:
         if isinstance(v, (str, int)) and str(v).strip():
             return str(v).strip()[:64]
     return ""
+
+
+def _group(row) -> str:
+    """The case's declared group, from the row or its metadata; empty when it has none."""
+    if not isinstance(row, dict):
+        return ""
+    meta = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+    for v in (row.get("group"), meta.get("group")):
+        if isinstance(v, (str, int)) and not isinstance(v, bool) and str(v).strip():
+            return str(v).strip()[:128]
+    return ""
+
+
+def _tags(row) -> tuple:
+    """The case's tags, from the row or its metadata, each trimmed; empty when it has none."""
+    if not isinstance(row, dict):
+        return ()
+    meta = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+    v = row.get("tags", meta.get("tags"))
+    items = v.split(",") if isinstance(v, str) else v if isinstance(v, list) else ()
+    return tuple(str(t).strip()[:64] for t in items
+                 if isinstance(t, (str, int)) and not isinstance(t, bool) and str(t).strip())
 
 
 def _weight(row) -> Optional[float]:
@@ -162,7 +230,9 @@ def _row(i: int, row: dict, out: Parsed) -> None:
             return
         out.cases.append(Case(cid, msgs, check, str(row.get("expected", row.get("value", ""))),
                               row.get("response_format"), row.get("max_tokens"),
-                              segment=_segment(row), weight=_weight(row), **call))
+                              segment=_segment(row), weight=_weight(row), group=_group(row),
+                              tags=_tags(row),
+                              **call))
         return
     keys = ("expected", "expectedOutput", "expected_output", "outputs", "output")
     expected = next((row[k] for k in keys if row.get(k) is not None), None)
@@ -171,14 +241,16 @@ def _row(i: int, row: dict, out: Parsed) -> None:
         # MAR-2313: a structured answer (several fields) is graded on every field, not left out
         out.cases.append(Case(cid, msgs, "json-match", json.dumps(expected),
                               row.get("response_format"), row.get("max_tokens"),
-                              segment=_segment(row), weight=_weight(row), **call))
+                              segment=_segment(row), weight=_weight(row), group=_group(row),
+                              tags=_tags(row),
+                              **call))
         return
     label = _label(expected)
     if label is None:
         out.ungraded.append((cid, "expected answer is free text, which needs a judge"))
         return
     out.cases.append(Case(cid, msgs, "equals", label, segment=_segment(row),
-                          weight=_weight(row), **call))
+                          weight=_weight(row), group=_group(row), tags=_tags(row), **call))
 
 
 def _promptfoo(doc: dict, out: Parsed) -> None:
@@ -207,7 +279,9 @@ def _promptfoo(doc: dict, out: Parsed) -> None:
                                   segment=_segment({**(tc.get("vars") or {}),
                                                     "metadata": tc.get("metadata")}),
                                   # only metadata: a prompt variable named weight is not traffic
-                                  weight=_weight({"metadata": tc.get("metadata")})))
+                                  weight=_weight({"metadata": tc.get("metadata")}),
+                                  group=_group({"metadata": tc.get("metadata")}),
+                                  tags=_tags({"metadata": tc.get("metadata")})))
 
 
 def _bad_regex(pattern: str) -> bool:
@@ -354,15 +428,16 @@ def stop_early(pairs: list, total: int, looks: int, bound, candidates: int = 1,
     """Stop spending when the answer is already ``do_not_ship``: even the bound most favourable
     to the candidate misses the bar on the cases so far (borrowed from VERDICT, ``verdict-gate``).
 
-    ``bound(ps, family)`` is the paired test at a z corrected for ``family`` looks; the family is
+    ``bound(ps, family)`` is the paired test on the ``(case id, baseline, candidate)`` triples
+    (so declared groups count) at a z corrected for ``family`` looks; the family is
     every planned look times every candidate tried (Bonferroni), so looking often cannot
     manufacture a loss. ⛔ It never stops for ship: a pass needs every case. It also never stops
     with a case unanswered, because that case may be one the candidate would have passed."""
     n = len(pairs)
     if n < MIN_EARLY_STOP_CASES or n >= total or unanswered:
         return None
-    pb = bound([(b, c) for _, b, c in pairs], max(1, candidates) * max(1, looks))
-    if pb is None or (2 * pb.shortfall - pb.upper) <= pb.margin:
+    pb = bound(pairs, max(1, candidates) * max(1, looks))
+    if pb is None or not pb.worse:
         return None
     return {"after_cases": n, "of_cases": total, "looks": looks,
             "reason": f"after {n} of {total} cases even the reading most favourable to the "
@@ -390,6 +465,13 @@ def runs_needed(flip_baseline: float, flip_candidate: float, cases: int,
                     "cases were sampled"}
 
 
+def flip_rate(per: dict) -> float:
+    """The share of repeat pairs of one case that disagree, averaged over the cases in ``per``
+    (``{case: [scores]}``); a case run once adds 0 to the sum and 1 to the count."""
+    return sum(sum(s) * (len(s) - sum(s)) / (len(s) * (len(s) - 1) / 2)
+               for s in per.values() if len(s) > 1) / len(per)
+
+
 def reliability_terms(runs: dict, k: int) -> Optional[dict]:
     """With ``k`` repeats: per side ``pass_at_1`` (the mean over every run) and ``pass_pow_k``
     (the share of cases that passed ALL k runs, the rule the verdict is judged on), and the cases
@@ -403,9 +485,7 @@ def reliability_terms(runs: dict, k: int) -> Optional[dict]:
     for side in ("baseline", "candidate"):
         per = {cid: [float(x) for x in r[side]] for cid, r in runs.items()}
         flipped = sorted(c for c, s in per.items() if 0 < sum(s) < len(s))
-        # the share of repeat pairs of one case that disagree, averaged over cases
-        rate[side] = sum(sum(s) * (len(s) - sum(s)) / (len(s) * (len(s) - 1) / 2)
-                         for s in per.values() if len(s) > 1) / len(per)
+        rate[side] = flip_rate(per)
         out[side] = {"pass_at_1": round(sum(sum(s) / len(s) for s in per.values()) / len(per), 4),
                      "pass_pow_k": round(sum(1 for s in per.values() if min(s) >= 1) / len(per),
                                          4),
@@ -515,26 +595,41 @@ def retries(unanswered: list, max_tokens: int) -> list:
     return out
 
 
+def units(cases) -> int:
+    """Independent units among ``cases``: a declared group counts once, a case with no group
+    counts alone. What the gate's floor is measured in (MAR-2317)."""
+    return len({("group", c.group) if c.group else ("case", c.id) for c in cases})
+
+
 def stop_reason(unanswered: list, done: int, total: int, floor: Optional[int],
-                max_tokens: int) -> str:
+                max_tokens: int, cases: Optional[list] = None) -> str:
     """Why a replay should stop spending after ``done`` of ``total`` cases ('' to go on).
 
-    Out of credit: every later call would fail the same way. Or futile: the cases answered,
-    the ones still worth a retry and the ones not yet run no longer reach the gate's
-    ``floor``, so nothing later could make the verdict ship. ``floor`` None turns the second
-    off (a run that was never size-checked, or one that can only find a loss)."""
+    Out of credit: every later call would fail the same way. Or futile: the units (cases, or
+    declared groups when ``cases`` carry them) answered, still worth a retry, or not yet run no
+    longer reach the gate's ``floor``, so nothing later could make the verdict ship.
+    ``floor`` is :func:`margin_referee.stats.reach`'s: a perfect result on ``u`` units holds
+    exactly when ``u >= floor`` (pinned by a test). ``floor`` None turns the second off (a run
+    that was never size-checked, or one that can only find a loss)."""
     if done >= total:
         return ""
     credit = next((str(u[-1]) for u in unanswered if error_kind(u[-1]) == "credit"), "")
     if credit:
         return f"{GAVE_UP}{done} of {total} cases: out of credit ({credit[:120]})"
-    can = done - len(unanswered) + len(retries(unanswered, max_tokens)) + total - done
+    if cases is not None and any(c.group for c in cases):
+        retry = {u[0] for u, _ in retries(unanswered, max_tokens)}
+        dead = {u[0] for u in unanswered} - retry
+        can = units([c for c in cases if c.id not in dead])
+        noun = "group(s) of cases"
+    else:
+        can = done - len(unanswered) + len(retries(unanswered, max_tokens)) + total - done
+        noun = ""
     if floor is None or can >= floor:
         return ""
     top = Counter(str(u[-1])[:120] for u in unanswered).most_common(1)
     return (f"{GAVE_UP}{done} of {total} cases: {len(unanswered)} got no gradable answer"
-            f"{f' (most: {top[0][0]})' if top else ''}, so at most {can} can still be judged "
-            f"and the gate needs {floor}")
+            f"{f' (most: {top[0][0]})' if top else ''}, so at most {can} "
+            f"{noun + ' ' if noun else ''}can still be judged and the gate needs {floor}")
 
 
 def _usd(x: float) -> str:
@@ -543,14 +638,24 @@ def _usd(x: float) -> str:
     return f"${whole}.{frac.ljust(2, '0')}"
 
 
-def size_refusal(n: int, floor: int) -> str:
+def size_refusal(n: int, floor: int, groups: Optional[int] = None, candidates: int = 1) -> str:
     """Why ``n`` gradable cases cannot end in ship ('' when they can). ``floor`` is the gate's
-    own ``cases_needed`` for the candidates tried; the verdict never says ship below it."""
-    if n >= floor:
+    own ``cases_needed`` for the candidates tried (:func:`margin_referee.stats.reach`: a perfect
+    result on ``u`` independent units holds exactly when ``u >= floor``). ``groups`` is the
+    number of independent units when the cases declare groups; the floor counts those. The
+    number quoted to add is ``fit``'s own (:func:`margin_referee.stats.needed_words`)."""
+    u = n if groups is None else groups
+    if u >= floor:
         return ""
-    return (f"{n} gradable case(s) cannot prove this change: the gate needs {floor} for the "
-            "candidates tried on them, so even a candidate that passed every case would end in "
-            f"not_enough_evidence. Add {floor - n} more")
+    need, why = stats.needed_words(u, candidates)
+    if u != n:
+        return (f"{n} gradable case(s) in {u} declared group(s) cannot prove this change: the "
+                f"gate counts groups; {why}, so even a candidate that passed every case would "
+                f"end in too close to call. Add at least {floor - u} more groups to reach the "
+                f"floor of {floor}, and about {need - u} more at that pass rate")
+    return (f"{n} gradable case(s) cannot prove this change: {why}, so even a candidate that "
+            f"passed every case would end in too close to call. Add at least {floor - n} more to "
+            f"reach the floor of {floor}, and about {need - n} more at that pass rate")
 
 
 def smoke_refusal(unanswered: list, stopped: str, max_tokens: int) -> str:
@@ -567,7 +672,8 @@ def smoke_refusal(unanswered: list, stopped: str, max_tokens: int) -> str:
 
 def checked_run(run: Callable, cases: list, *, cap_usd: float, floor: int,
                 anyway: bool = False, balance: Optional[Callable] = None,
-                show_balance: bool = True, max_tokens: int = 8192):
+                show_balance: bool = True, max_tokens: int = 8192,
+                candidates: int = 1):
     """Can this replay reach a verdict? Asked before the full run is paid for (2026-11-27,
     after five paid runs in one week ended ``not_enough_evidence`` for a reason knowable first).
 
@@ -593,7 +699,7 @@ def checked_run(run: Callable, cases: list, *, cap_usd: float, floor: int,
             pf[stage], res.refused = "refused", why
         pf["max_tokens"], res.preflight = max(max_tokens, res.max_tokens), pf
         return res
-    small = size_refusal(n, floor)
+    small = size_refusal(n, floor, units(cases), candidates)
     if small and not anyway:
         return done(run([], cap_usd=cap_usd, max_tokens=max_tokens), "size", small)
     if small:

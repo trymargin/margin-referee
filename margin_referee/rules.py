@@ -1,0 +1,375 @@
+"""Release rules: what blocks a ship, declared by the release owner before any result is read.
+
+    {"rules": [
+      {"type": "empty_output"},
+      {"type": "json_schema", "schema": {"type": "object", "required": ["answer"]}},
+      {"type": "refusal", "phrases": ["I can't help with that", "I'm unable to"]},
+      {"type": "malformed_tool_call"},
+      {"type": "must_pass", "cases": ["refund-policy-1", "refund-policy-2"]}
+    ]}
+
+A rule the candidate breaks on a case where the baseline did not also break it is a veto: the
+decision is ``do_not_ship`` whatever the score, and the reason names the rule and the cases. A
+rule both sides break on a case is reported and vetoes nothing, because the change did not cause
+it. A score can hide a regression a rule catches: a cheaper model that answers empty on two
+cases can still clear the pass-rate bar.
+
+* ``empty_output``: no text (or only whitespace, ``{}`` or ``[]``) and no tool call.
+* ``json_schema``: the answer is not JSON, or does not match ``schema``. Only the keywords in
+  :data:`SCHEMA_KEYWORDS` are supported; a schema using any other is refused, because a keyword
+  that is silently skipped is a check that never runs.
+* ``refusal``: the answer contains one of ``phrases`` (case and spacing ignored). The phrases
+  are the team's; the referee has no refusal detector of its own and does not guess one.
+* ``malformed_tool_call``: a tool call with no function name, with arguments that are not a JSON
+  object, or naming a tool the call was not offered (when the source knows what was offered).
+* ``must_pass``: each named case must pass the candidate's own check. It reads the paired score,
+  so it needs no output text. A name matches a case id, a Braintrust ``record:<id>`` key, or
+  a group of repeats (``metadata.group``).
+
+⛔ An unknown rule type, or an unknown field on a rule, is refused, never ignored.
+⛔ Rules are fixed before results are read: the verdict and the receipt carry the rules'
+SHA-256 (:func:`digest`), so a rule written after the results were seen shows as a changed hash.
+⛔ When the rules need outputs and the source has none for a paired case, that case is
+``unchecked`` and the verdict cannot be ``ship``: an unchecked rule is not a passed rule.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+from typing import Any, Optional
+
+TYPES = ("empty_output", "json_schema", "refusal", "malformed_tool_call", "must_pass")
+#: The fields each type may carry besides ``type`` and ``name``.
+FIELDS = {"empty_output": (), "json_schema": ("schema",), "refusal": ("phrases",),
+          "malformed_tool_call": (), "must_pass": ("cases",)}
+#: The JSON Schema keywords :func:`matches` checks. Annotations (``title``, ``description``,
+#: ``$schema``) assert nothing and are allowed.
+SCHEMA_KEYWORDS = ("type", "properties", "required", "items", "enum", "const",
+                   "additionalProperties", "minItems", "maxItems", "minLength", "maxLength",
+                   "minimum", "maximum", "title", "description", "$schema")
+_JSON_TYPES = ("object", "array", "string", "integer", "number", "boolean", "null")
+#: Case ids named per rule in a verdict.
+SHOWN = 10
+
+
+class RulesError(ValueError):
+    """The rules cannot be used as written; the message says which part."""
+
+
+@dataclass(frozen=True)
+class Rule:
+    name: str
+    type: str
+    schema: Optional[dict] = None
+    phrases: tuple = ()
+    cases: tuple = ()
+
+
+@dataclass(frozen=True)
+class Rules:
+    rules: tuple
+    #: SHA-256 of the rules as declared (canonical JSON), the value a verdict records.
+    sha256: str
+
+    @property
+    def needs_outputs(self) -> bool:
+        return any(r.type != "must_pass" for r in self.rules)
+
+    def declared(self) -> list:
+        return [{"name": r.name, "type": r.type} for r in self.rules]
+
+
+def digest(spec: Any) -> str:
+    """The SHA-256 of ``spec`` as canonical JSON (sorted keys, no spaces): the same rules give
+    the same hash whatever their file's spacing or key order."""
+    return hashlib.sha256(json.dumps(spec, sort_keys=True, separators=(",", ":"),
+                                     ensure_ascii=False).encode()).hexdigest()
+
+
+def _check_schema(s: Any, where: str) -> None:
+    if not isinstance(s, dict):
+        raise RulesError(f"{where} is not a JSON Schema object")
+    unknown = sorted(set(s) - set(SCHEMA_KEYWORDS))
+    if unknown:
+        raise RulesError(f"{where} uses {', '.join(unknown)}, which the referee does not check; "
+                         f"supported: {', '.join(SCHEMA_KEYWORDS)}")
+    t = s.get("type")
+    for one in (t if isinstance(t, list) else [t] if t is not None else []):
+        if one not in _JSON_TYPES:
+            raise RulesError(f"{where}.type {one!r} is not a JSON type")
+    props = s.get("properties")
+    if props is not None:
+        if not isinstance(props, dict):
+            raise RulesError(f"{where}.properties is not an object")
+        for k, sub in props.items():
+            _check_schema(sub, f"{where}.properties.{k}")
+    if "items" in s:
+        _check_schema(s["items"], f"{where}.items")
+    extra = s.get("additionalProperties")
+    if extra is not None and not isinstance(extra, bool):
+        _check_schema(extra, f"{where}.additionalProperties")
+    req = s.get("required")
+    if req is not None and not (isinstance(req, list) and all(isinstance(x, str) for x in req)):
+        raise RulesError(f"{where}.required is not a list of field names")
+    if "enum" in s and not isinstance(s["enum"], list):
+        raise RulesError(f"{where}.enum is not a list")
+    for k in ("minItems", "maxItems", "minLength", "maxLength", "minimum", "maximum"):
+        if k in s and (isinstance(s[k], bool) or not isinstance(s[k], (int, float))):
+            raise RulesError(f"{where}.{k} is not a number")
+
+
+def load(spec: Any) -> Rules:
+    """Rules from ``{"rules": [...]}``, a bare list, or that as JSON text. ``RulesError`` on
+    anything it cannot use: an unknown type or field, a missing field, a duplicate name."""
+    if isinstance(spec, (str, bytes)):
+        try:
+            spec = json.loads(spec)
+        except ValueError as exc:
+            raise RulesError(f"the rules are not JSON: {exc}") from None
+    items = spec.get("rules") if isinstance(spec, dict) else spec
+    if isinstance(spec, dict) and set(spec) - {"rules"}:
+        raise RulesError(f"unknown field(s) {', '.join(sorted(set(spec) - {'rules'}))}; the "
+                         "rules file holds only \"rules\"")
+    if not isinstance(items, list) or not items:
+        raise RulesError('the rules are a non-empty list, or {"rules": [...]}')
+    out, names = [], set()
+    for i, r in enumerate(items):
+        where = f"rule {i + 1}"
+        if not isinstance(r, dict):
+            raise RulesError(f"{where} is not an object")
+        t = r.get("type")
+        if t not in TYPES:
+            raise RulesError(f"{where} has type {t!r}; the types are {', '.join(TYPES)}")
+        unknown = sorted(set(r) - {"type", "name", *FIELDS[t]})
+        if unknown:
+            raise RulesError(f"{where} ({t}) has unknown field(s) {', '.join(unknown)}")
+        name = r.get("name", t)
+        if not isinstance(name, str) or not name.strip() or len(name) > 64:
+            raise RulesError(f"{where} has a name that is not 1 to 64 characters of text")
+        name = name.strip()
+        if name in names:
+            raise RulesError(f"{where}: two rules are named {name!r}; give each its own name")
+        names.add(name)
+        kw: dict = {}
+        if t == "json_schema":
+            if "schema" not in r:
+                raise RulesError(f"{where} (json_schema) needs a schema")
+            _check_schema(r["schema"], f"{where}.schema")
+            kw["schema"] = r["schema"]
+        elif t == "refusal":
+            ph = r.get("phrases")
+            if (not isinstance(ph, list) or not ph
+                    or not all(isinstance(p, str) and _norm(p) for p in ph)):
+                raise RulesError(f"{where} (refusal) needs phrases: a non-empty list of the "
+                                 "refusal texts to look for")
+            kw["phrases"] = tuple(_norm(p) for p in ph)
+        elif t == "must_pass":
+            cs = r.get("cases")
+            if (not isinstance(cs, list) or not cs
+                    or not all(isinstance(c, (str, int)) and not isinstance(c, bool)
+                               and str(c).strip() for c in cs)):
+                raise RulesError(f"{where} (must_pass) needs cases: a non-empty list of case ids")
+            kw["cases"] = tuple(dict.fromkeys(str(c).strip() for c in cs))
+        out.append(Rule(name, t, **kw))
+    return Rules(tuple(out), digest(spec))
+
+
+def read(path: str) -> Rules:
+    with open(path) as f:
+        return load(f.read())
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"\s+", " ", s.replace("’", "'")).strip().lower()
+
+
+def matches(x: Any, s: dict) -> bool:
+    """Whether ``x`` matches the schema ``s`` (the subset :data:`SCHEMA_KEYWORDS` names)."""
+    t = s.get("type")
+    if t is not None and not any(_is(x, one) for one in (t if isinstance(t, list) else [t])):
+        return False
+    if "enum" in s and x not in s["enum"]:
+        return False
+    if "const" in s and x != s["const"]:
+        return False
+    if isinstance(x, dict):
+        if any(k not in x for k in s.get("required", ())):
+            return False
+        props = s.get("properties") or {}
+        for k, v in x.items():
+            if k in props:
+                if not matches(v, props[k]):
+                    return False
+            elif s.get("additionalProperties") is False:
+                return False
+            elif isinstance(s.get("additionalProperties"), dict) \
+                    and not matches(v, s["additionalProperties"]):
+                return False
+    if isinstance(x, list):
+        if len(x) < s.get("minItems", 0) or len(x) > s.get("maxItems", float("inf")):
+            return False
+        if "items" in s and not all(matches(v, s["items"]) for v in x):
+            return False
+    if isinstance(x, str) and not s.get("minLength", 0) <= len(x) <= s.get("maxLength",
+                                                                          float("inf")):
+        return False
+    if isinstance(x, (int, float)) and not isinstance(x, bool) and not (
+            s.get("minimum", float("-inf")) <= x <= s.get("maximum", float("inf"))):
+        return False
+    return True
+
+
+def _is(x: Any, t: str) -> bool:
+    if t == "integer":
+        return isinstance(x, int) and not isinstance(x, bool) or (
+            isinstance(x, float) and x.is_integer())
+    if t == "number":
+        return isinstance(x, (int, float)) and not isinstance(x, bool)
+    return isinstance(x, {"object": dict, "array": list, "string": str, "boolean": bool,
+                          "null": type(None)}[t])
+
+
+def _tool_call_broken(tc: Any, offered: Optional[set]) -> bool:
+    fn = tc.get("function") if isinstance(tc, dict) else None
+    if not isinstance(fn, dict) or not isinstance(fn.get("name"), str) or not fn["name"]:
+        return True
+    if offered is not None and fn["name"] not in offered:
+        return True
+    args = fn.get("arguments")
+    if args is None or args == "":
+        return False  # a call with no arguments
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            return True
+    return not isinstance(args, dict)
+
+
+def failures(rules: Rules, text: Optional[str], tool_calls: Optional[list] = None,
+             offered: Optional[list] = None) -> list:
+    """The names of the output rules one answer breaks. ``text`` is the answer's text,
+    ``tool_calls`` its tool calls (OpenAI shape; None when the source does not report them) and
+    ``offered`` the tool names the call was offered (None when not known)."""
+    out = (text or "").strip()
+    calls = tool_calls if isinstance(tool_calls, list) else []
+    names = set(offered) if offered is not None else None
+    broken = []
+    for r in rules.rules:
+        if r.type == "empty_output":
+            bad = out in ("", "{}", "[]", "null", '""') and not calls
+        elif r.type == "json_schema":
+            try:
+                bad = not matches(json.loads(out), r.schema)
+            except ValueError:
+                bad = True
+        elif r.type == "refusal":
+            low = _norm(out)
+            bad = any(p in low for p in r.phrases)
+        elif r.type == "malformed_tool_call":
+            bad = (tool_calls is not None and not isinstance(tool_calls, list)) or any(
+                _tool_call_broken(tc, names) for tc in calls)
+        else:  # must_pass reads the paired score, not the output
+            continue
+        if bad:
+            broken.append(r.name)
+    return broken
+
+
+def answer_of(output: Any) -> tuple:
+    """``(text, tool_calls)`` from an output as an eval tool stores it: a string, an assistant
+    message (``content`` and ``tool_calls``), or any other JSON value (its JSON text)."""
+    if output is None:
+        return "", None
+    if isinstance(output, str):
+        return output, None
+    if isinstance(output, dict) and ("tool_calls" in output or "content" in output):
+        content = output.get("content")
+        text = content if isinstance(content, str) else (
+            "" if content in (None, "", [], {}) else json.dumps(content, sort_keys=True))
+        calls = output.get("tool_calls")
+        return text, calls if calls is not None else None
+    return ("" if output in ({}, []) else json.dumps(output, sort_keys=True)), None
+
+
+def _named(case: str, score: dict, group_of: dict) -> list:
+    """The paired ids a must-pass case id names: the id itself, a Braintrust-style key for it
+    (``record:<id>``), or every paired case in the group with that id (repeats of one case)."""
+    hit = [k for k in (case, f"record:{case}") if k in score]
+    return hit or [k for k in score if group_of.get(k) == case]
+
+
+def terms(rules: Rules, pairs: list, fails: Optional[dict],
+          group_of: Optional[dict] = None) -> dict:
+    """The rules' reading of the paired cases. ``fails`` is ``{case id: {side: [rule names]}}``
+    from the source (None when it checked no output). A case vetoes on a rule when the candidate
+    broke it and the baseline did not; for ``must_pass``, when the candidate failed the case and
+    the baseline passed it. A must-pass case that names a group (``group_of``) fails on a side
+    when any case in the group failed there."""
+    fails = fails or {}
+    group_of = group_of or {}
+    score = {cid: (b, c) for cid, b, c in pairs}
+    unchecked = sorted(cid for cid in score if rules.needs_outputs and not (
+        isinstance(fails.get(cid), dict) and "baseline" in fails[cid]
+        and "candidate" in fails[cid]))
+    results, missing = [], []
+    for r in rules.rules:
+        if r.type == "must_pass":
+            named = {c: _named(c, score, group_of) for c in r.cases}
+            base = {c for c, ks in named.items() if any(score[k][0] < 1 for k in ks)}
+            cand = {c for c, ks in named.items() if any(score[k][1] < 1 for k in ks)}
+            missing += [c for c, ks in named.items() if not ks]
+        else:
+            base = {c for c in score if r.name in (fails.get(c) or {}).get("baseline", ())}
+            cand = {c for c in score if r.name in (fails.get(c) or {}).get("candidate", ())}
+        only = sorted(cand - base)
+        results.append({"rule": r.name, "type": r.type, "baseline_broke": len(base),
+                        "candidate_broke": len(cand), "both_broke": len(base & cand),
+                        "candidate_only": len(only), "candidate_only_cases": only[:SHOWN],
+                        "vetoes": bool(only)})
+    return {"sha256": rules.sha256, "declared": rules.declared(), "results": results,
+            "vetoed_by": [x["rule"] for x in results if x["vetoes"]],
+            "unchecked": len(unchecked), "unchecked_cases": unchecked[:SHOWN],
+            "missing_must_pass": sorted(set(missing))[:SHOWN]}
+
+
+def apply(v: dict, block: dict) -> dict:
+    """Put the rules on a verdict. A veto makes it ``do_not_ship`` whatever the score; a case
+    the rules could not be checked on, or a must-pass case with no paired answer, keeps a
+    shippable verdict at ``not_enough_evidence``."""
+    v["rules"] = block
+    vetoes = [x for x in block["results"] if x["vetoes"]]
+    shippable = v["decision"] in ("ship", "ship_if_worth_the_cost")
+    if vetoes:
+        said = "; ".join(f"release rule {x['rule']} broke on {x['candidate_only']} case(s) the "
+                         f"baseline did not break it on ({', '.join(x['candidate_only_cases'])}"
+                         + (", ..." if x["candidate_only"] > SHOWN else "") + ")"
+                         for x in vetoes)
+        v["why"] = (f"{v['why']}; also, {said}" if v["decision"] == "do_not_ship" else
+                    f"{said}: a broken release rule blocks the ship whatever the score")
+        v["decision"], v["promoted"] = "do_not_ship", False
+    elif shippable and (block["unchecked"] or block["missing_must_pass"]):
+        v["decision"], v["promoted"] = "not_enough_evidence", False
+        v["why"] = (f"{block['unchecked']} paired case(s) have no output to check the release "
+                    "rules on" if block["unchecked"] else
+                    "the must-pass case(s) " + ", ".join(block["missing_must_pass"])
+                    + " have no answer on both sides") + ", so the rules are not shown to hold"
+    return v
+
+
+def _demo() -> None:
+    r = load({"rules": [{"type": "empty_output"}, {"type": "must_pass", "cases": ["c1"]}]})
+    assert failures(r, "  ") == ["empty_output"] and failures(r, "ok") == []
+    assert failures(r, "", [{"function": {"name": "f"}}]) == []
+    for bad in ({"type": "nope"}, {"type": "empty_output", "x": 1}, []):
+        try:
+            load([bad] if bad else bad)
+        except RulesError:
+            continue
+        raise AssertionError(bad)
+
+
+if __name__ == "__main__":
+    _demo()

@@ -23,12 +23,14 @@ check it without trusting the tool that produced it.
 |---|---|
 | `decision` | `ship`, `ship_if_worth_the_cost`, `do_not_ship` or `not_enough_evidence` |
 | `why` | the reason in one sentence |
-| `decisionRule` | the metric, the bar (0.97 of the baseline's pass rate) and how the bar rises with each candidate tried |
+| `decisionRule` | the metric, the bar (0.97 of the baseline's pass rate, a relative bar), the one-sided 95% bound it is shown by, and how that confidence rises with each candidate tried while the bar stays fixed |
 | `paired` | cases compared on both sides, cases won and lost, pass counts, and the quality gap (estimate, worst case at the gate's confidence, and what the bar allows) |
 | `candidatesTried` | how many setups were tried on these cases; the bar is corrected for it |
 | `costPerCase` | each side's mean cost per case, or null when no cost was logged |
 | `segments` | per labelled segment: cases, lost, won, and whether it is proven worse or, for a release-critical segment, proven to hold |
 | `worseCases` | the first cases the candidate got wrong that passed before |
+| `releaseRules` | the release rules declared before the comparison: the SHA-256 of their canonical JSON, each rule's name and type, the rules that vetoed, and how many cases could not be checked; null when none were declared |
+| `rerunVariance` | present only when the verdict was taken over repeated runs: `included` (the bound adds the variance between re-runs of each side), `runsPerSide`, and `sdPoints` (the standard deviation of one run's gap from reruns, in points). Absent means the bound counts case-to-case variation only |
 | `casesDigest` | a digest of the case set when known, else null |
 | `assuranceLevel` | `run-by-margin` (Margin replayed the cases), `scored-by-customer` (Margin judged two experiments the team ran), `self-run`, or `unknown` |
 | `nonClaims` | what the receipt does not establish, inside the signed bytes |
@@ -45,4 +47,6 @@ shipping is kept out of the receipt on purpose: a receipt is never edited.
     pip install "margin-referee[verify]"
     margin-referee verify receipt.json --key-url https://trymargin.io/.well-known/margin-receipt-key
 
-This spec is open. Anyone may write or check receipts in this format.
+This spec is open. Anyone may write or check receipts in this format. It is published at
+https://trymargin.io/verdict-receipt/v1, the address every receipt names as its `predicateType`,
+and the schema at https://trymargin.io/verdict-receipt/v1/schema.json.

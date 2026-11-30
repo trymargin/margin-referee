@@ -59,7 +59,7 @@ import math
 import pathlib
 from typing import Optional
 
-from margin_referee import replay
+from margin_referee.decide import Evidence, decide
 
 # ontology_sql_eval/gym/exec_match.py, FailureCode, at 871bb924
 _WRONG = {"wrong_result", "execution_error", "execution_timeout", "no_sql_extracted"}
@@ -184,7 +184,8 @@ def compare(run_dir: str, *, baseline_arm: str = "control", candidate_arm: str =
         raise ValueError("--price-cached needs --price-in and --price-out")
     arms = {"baseline": load_arm(run_dir, baseline_arm),
             "candidate": load_arm(run_dir, candidate_arm)}
-    res = replay.Result()
+    pairs: list = []
+    unanswered: list = []
     used = {s: {"in": 0.0, "out": 0.0, "cached": 0.0, "split": True, "floor": False,
                 "models": set()} for s in arms}
     counted = True
@@ -203,9 +204,9 @@ def compare(run_dir: str, *, baseline_arm: str = "control", candidate_arm: str =
                 break
             score[side] = min(s for s, _ in results)
         if why:
-            res.unanswered.append((k, *why))
+            unanswered.append((k, *why))
             continue
-        res.pairs.append((k, score["baseline"], score["candidate"]))
+        pairs.append((k, score["baseline"], score["candidate"]))
         for side, a in arms.items():
             got = [tokens(r) for r in a["rows"][k]]
             if any(t is None for t in got):
@@ -220,54 +221,49 @@ def compare(run_dir: str, *, baseline_arm: str = "control", candidate_arm: str =
             else:  # cached is part of the input, so it can never exceed it
                 u["cached"] += sum(min(t[4], t[0]) for t in got) / len(got)
             u["models"] |= set().union(*(t[3] for t in got))
-    n = len(res.pairs)
+    n = len(pairs)
     priced = counted and price_in is not None and n > 0
     # one arm priced with its cache and the other without would bias the comparison, so the
     # cached rate applies only when both arms recorded the split
     split = counted and n > 0 and all(u["split"] for u in used.values())
     cache_priced = priced and split and price_cached is not None
+    cost = None
     if priced:
+        cost = {}
         for side, u in used.items():
             cached = u["cached"] if cache_priced else 0.0
-            res.cost[side] = ((u["in"] - cached) * price_in + cached * (price_cached or 0.0)
-                              + u["out"] * price_out) / 1e6
-    seg = _segment([a["rows"] for a in arms.values()], segment_by)
-    v = replay.verdict(res, candidates, seg["of"], tuple(critical))
-    if not priced:
-        v["baseline_cost_per_case"] = v["candidate_cost_per_case"] = None
-        v["promoted"], v["cost"] = False, "not_recorded"
+            cost[side] = ((u["in"] - cached) * price_in + cached * (price_cached or 0.0)
+                          + u["out"] * price_out) / 1e6 / n
     per = {s: ({"input_per_case": round(u["in"] / n, 1), "output_per_case": round(u["out"] / n, 1),
                 "is_a_floor": u["floor"], "models_seen": sorted(u["models"])}
                if counted and n else None) for s, u in used.items()}
     total = {s: (u["in"] + u["out"]) for s, u in used.items()}
     ratio = (round(total["candidate"] / total["baseline"], 2)
              if counted and n and total["baseline"] > 0 else None)
+    # An added layer that is not shown to be cheaper ships on a proven gain, never on a tie. With
+    # no price and fewer tokens it is not adding spend, so the rule does not apply.
+    # "costs more" only when the prices say so: two arms that price to 0 have no known cost, and
+    # decide() reads that as unknown, so the reason must not claim more (review F2 of step 5)
+    if cost is not None and cost["candidate"] > cost["baseline"]:
+        layer = "arm costs more per question"
+    elif ratio is not None and ratio < 1:
+        layer = None
+    else:
+        layer = ("arm " + (f"uses {ratio}x the tokens per question" if ratio is not None
+                           else "has no token counts in these files"))
+    seg = _segment([a["rows"] for a in arms.values()], segment_by)
+    v = decide(Evidence(pairs=pairs, unanswered=unanswered, cost=cost, candidates_tried=candidates,
+                        cost_missing="not_recorded",
+                        cost_missing_why="these files carry no price",
+                        seg_of=seg["of"], critical=tuple(critical), added_layer=layer))
     gap = v.get("quality_gap") or {}
     low = gap.get("worst_case_points")
-    proven = bool(low is not None and low > 0 and not res.unanswered)
+    proven = bool(low is not None and low > 0 and not unanswered)
     v["gain"] = {"won": v["won"], "lost": v["lost"], "estimate_points": gap.get("estimate_points"),
                  "lower_bound_points": low, "proven": proven,
                  "line": (f"the candidate won {v['won']}, lost {v['lost']}; the 95% bound on the "
                           f"gain is {low:+.2f} points" if low is not None else
                           "no question ran on both arms")}
-    fewer = ratio is not None and ratio < 1
-    unpriced = v["cost"] == "not_recorded"
-    if v["quality"] == "holds" and unpriced and fewer:
-        v["decision"] = "ship"  # fewer tokens, no price: quality held, and no saving is claimed
-    elif v["quality"] == "holds" and (unpriced or v["cost"] == "dearer"):
-        # an added layer that is not shown to be cheaper ships on a proven gain, never on a tie
-        spend = (f"uses {ratio}x the tokens per question" if ratio is not None
-                 else "has no token counts in these files")
-        if proven:
-            v["decision"] = "ship_if_worth_the_cost"
-            v["why"] = (f"a proven gain: {v['gain']['line']}. The candidate arm "
-                        + ("costs more per question" if v["cost"] == "dearer" else spend)
-                        + ", so whether the gain is worth it is yours to decide")
-        else:
-            v["decision"] = "not_enough_evidence"
-            v["why"] = (f"the pass rate holds but no gain is proven ({v['gain']['line']}), and "
-                        f"the candidate arm {spend}: an added layer that is not cheaper is "
-                        "worth shipping only on a proven gain")
     cache = {s: ({"fresh_in": round(u["in"] - u["cached"], 1), "cached_in": round(u["cached"], 1),
                   "share": round(u["cached"] / u["in"], 4)}
                  if counted and n and u["split"] and u["in"] > 0 else None)

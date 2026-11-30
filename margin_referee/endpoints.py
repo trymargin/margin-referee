@@ -1,21 +1,28 @@
-"""A model endpoint for the replay: OpenRouter, or a model in your OWN account (Bedrock, Vertex AI,
-Azure OpenAI, any OpenAI-compatible endpoint). Ported from Margin's hosted product.
+"""A model endpoint for the replay: OpenRouter, or a model in the team's OWN account (Bedrock,
+Vertex AI, Azure OpenAI, any OpenAI-compatible endpoint: a fine-tune, vLLM, a self-hosted
+model). One module for margin-referee and the hosted product (release-gate review F14).
 
 ⛔ THE CREDENTIAL IS NEVER STORED OR LOGGED. It lives in this object for the replay and is gone
 with it; ``__repr__`` hides it, and an HTTP error carries the endpoint's status and body, never
 the request headers.
-⛔ THE PRICE IS THE CUSTOMER'S, AND IT IS REQUIRED. Their own account is billed at their own rate
-(including any negotiated discount), which Margin cannot know. An unpriced candidate would read as
-free and win on cost, so ``parse`` refuses one rather than guessing.
-⛔ A CUSTOM URL IS HTTPS AND PUBLIC. Margin's servers make the call, so a URL that resolves to a
-private, loopback or link-local address is refused (no reaching into our own network).
+⛔ THE PRICE IS THE TEAM'S, AND IT IS REQUIRED for their own account. It is billed at their own
+rate (including any negotiated discount), which nobody else can know. An unpriced candidate would
+read as free and win on cost, so ``parse`` refuses one rather than guessing. OpenRouter returns
+its billed cost on every answer, so it needs no price.
+⛔ A CUSTOM URL IS HTTPS AND PUBLIC, and the call goes to the address that was checked. When
+Margin's servers make the call, a URL that resolves to a private, loopback or link-local address
+would reach into Margin's own network, so it is refused, the connection is pinned to the checked
+address (no DNS rebinding), and redirects and proxies are not followed.
 """
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import json
 import re
 import socket
+import ssl
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -27,6 +34,7 @@ KINDS = ("openrouter", "openai_compatible", "azure_openai", "vertex_ai", "bedroc
 OPENROUTER = "https://openrouter.ai/api/v1/chat/completions"
 _NAME = re.compile(r"^[A-Za-z0-9._:/@-]{1,200}$")
 _SLUG = re.compile(r"^[a-z0-9-]{1,63}$")
+_HOST = re.compile(r"^[a-z0-9][a-z0-9/._-]{0,62}$")
 TIMEOUT_S = 120
 
 
@@ -42,11 +50,13 @@ class Endpoint:
     input_per_mtok: float
     output_per_mtok: float
     headers: dict = field(repr=False)
+    #: OpenRouter only: the one host (OpenRouter's provider slug) every call must go to.
+    host: str = ""
 
     @property
     def label(self) -> str:
         """What the verdict and the best-of-N count call this candidate."""
-        return f"{self.kind}:{self.model}"
+        return f"{self.kind}:{self.model}" + (f"@{self.host}" if self.host else "")
 
     def __repr__(self) -> str:  # never the credential
         return f"Endpoint({self.label!r}, {self.url!r})"
@@ -67,21 +77,54 @@ def _secret(d: dict, key: str) -> str:
     return v.strip()
 
 
-def _public_https(url: str) -> str:
-    u = urllib.parse.urlparse(url)
-    if u.scheme != "https" or not u.hostname:
-        raise EndpointError("candidate_endpoint.base_url must be an https URL")
+def _public_ip(host: str, port: int) -> str:
+    """One address for ``host``, after checking that EVERY address it resolves to is public."""
     try:
-        addrs = {a[4][0] for a in socket.getaddrinfo(u.hostname, u.port or 443)}
+        addrs = sorted({a[4][0] for a in socket.getaddrinfo(host, port)})
     except OSError:
-        raise EndpointError(f"candidate_endpoint.base_url: {u.hostname} does not resolve")
+        raise EndpointError(f"candidate_endpoint.base_url: {host} does not resolve")
     for a in addrs:
         ip = ipaddress.ip_address(a.split("%")[0])
         if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved \
                 or ip.is_multicast or ip.is_unspecified:
             raise EndpointError("candidate_endpoint.base_url resolves to a private address, "
                                 "which Margin will not call")
+    return addrs[0]
+
+
+def _public_https(url: str) -> str:
+    u = urllib.parse.urlparse(url)
+    if u.scheme != "https" or not u.hostname:
+        raise EndpointError("candidate_endpoint.base_url must be an https URL")
+    _public_ip(u.hostname, u.port or 443)
     return url.rstrip("/")
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """Connects to the address it just checked, so a host cannot pass the check and then resolve
+    to a private one (DNS rebinding). The certificate is still checked against the hostname."""
+
+    def connect(self):
+        ip = _public_ip(self.host, self.port or 443)
+        sock = socket.create_connection((ip, self.port or 443), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+class _PinnedHTTPS(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_PinnedHTTPSConnection, req, context=ssl.create_default_context())
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is refused, not followed: urllib would carry the customer's credential header
+    to wherever the endpoint points, including an address the check never saw."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+#: No proxy (a tunnel would bypass the pinned connect), no redirects, pinned addresses.
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect, _PinnedHTTPS)
 
 
 def parse(d: object) -> Endpoint:
@@ -92,8 +135,12 @@ def parse(d: object) -> Endpoint:
     if kind not in KINDS:
         raise EndpointError(f"candidate_endpoint.kind is one of {', '.join(KINDS)}")
     if kind == "openrouter":  # billed cost comes back on every answer, so no price is needed
+        host = d.get("provider") or ""
+        if host and not (isinstance(host, str) and _HOST.match(host)):
+            raise EndpointError("candidate_endpoint.provider is one OpenRouter provider slug, "
+                                "such as deepinfra or together")
         return Endpoint(kind, OPENROUTER, _need(d, "model"), -1.0, -1.0,
-                        {"Authorization": "Bearer " + _secret(d, "api_key")})
+                        {"Authorization": "Bearer " + _secret(d, "api_key")}, host)
     price = d.get("price") or {}
     try:
         pin, pout = float(price["input_per_mtok"]), float(price["output_per_mtok"])
@@ -129,14 +176,47 @@ def parse(d: object) -> Endpoint:
     return Endpoint(kind, url, model, pin, pout, headers)
 
 
-def _post(url: str, headers: dict, body: dict) -> dict:
+#: The most a reply may carry; a chat completion is far smaller.
+MAX_REPLY_BYTES = 8 * 1024 * 1024
+
+
+def _read_before(r, end: float) -> bytes:
+    """Read the reply in chunks and give up at ``end``. The socket timeout only bounds each read,
+    so an endpoint sending a byte at a time could otherwise hold the call indefinitely."""
+    out = bytearray()
+    while chunk := r.read1(65536):  # read1 returns per recv; read(n) waits for n bytes
+        out += chunk
+        if time.monotonic() > end:
+            raise RuntimeError("the endpoint was still sending when the call's time ran out")
+        if len(out) > MAX_REPLY_BYTES:
+            raise RuntimeError("the endpoint's reply is larger than a chat completion can be")
+    return bytes(out)
+
+
+def _reason(raw: bytes) -> str:
+    """The provider's own error message, long enough to name the cause. OpenRouter puts the
+    deciding filter at the END ("ZDR violation (account settings)"), past where a 300-byte cut
+    stopped, so a refused host read as a missing model."""
+    try:
+        msg = (json.loads(raw).get("error") or {}).get("message")
+    except (ValueError, AttributeError):
+        msg = None
+    text = msg if isinstance(msg, str) and msg else raw.decode("utf-8", "replace")
+    hint = (" (your account's data policy excludes this host: pick a zero-retention one)"
+            if "ZDR violation" in text else "")
+    return text[:900] + hint
+
+
+def _post(url: str, headers: dict, body: dict, timeout: float = TIMEOUT_S) -> dict:
     req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
                                  headers={"content-type": "application/json", **headers})
+    budget = min(TIMEOUT_S, timeout)
+    end = time.monotonic() + budget
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
-            return json.load(r)
+        with _OPENER.open(req, timeout=budget) as r:
+            return json.loads(_read_before(r, end))
     except urllib.error.HTTPError as e:  # the endpoint's answer, never our request headers
-        raise RuntimeError(f"HTTP {e.code} from the endpoint: {e.read()[:300]!r}") from None
+        raise RuntimeError(f"HTTP {e.code} from the endpoint: {_reason(e.read())}") from None
 
 
 def _bedrock_body(messages: list, max_tokens: int, temperature: float) -> dict:
@@ -152,7 +232,7 @@ def chat_for(ep: Endpoint):
     """A ``chat`` callable shaped like ``providers.openrouter.chat`` for the replay. The OpenRouter
     routing policy kwargs are accepted and ignored: the call goes to the customer's own account."""
     def chat(messages, *, model=None, temperature=0.0, max_tokens=1024, response_format=None,
-             tools=None, tool_choice=None, **_policy):
+             timeout_s=TIMEOUT_S, tools=None, tool_choice=None, **_policy):
         if ep.kind == "bedrock":
             if tools:
                 # ponytail: Converse takes tools in its own shape (toolConfig / toolUse), not
@@ -160,7 +240,8 @@ def chat_for(ep: Endpoint):
                 raise RuntimeError("tool definitions are not supported on a bedrock endpoint "
                                    "yet; use an OpenAI-compatible endpoint for a tool case")
             calls = None
-            d = _post(ep.url, ep.headers, _bedrock_body(messages, max_tokens, temperature))
+            d = _post(ep.url, ep.headers, _bedrock_body(messages, max_tokens, temperature),
+                      timeout_s)
             text = "".join(c.get("text", "") for c in
                            ((d.get("output") or {}).get("message") or {}).get("content") or [])
             u = d.get("usage") or {}
@@ -177,7 +258,9 @@ def chat_for(ep: Endpoint):
                     body["tool_choice"] = tool_choice
             if ep.kind == "openrouter":
                 body["usage"] = {"include": True}
-            d = _post(ep.url, ep.headers, body)
+                if ep.host:  # pin the host: no silent fallback to another seller of the model
+                    body["provider"] = {"order": [ep.host], "allow_fallbacks": False}
+            d = _post(ep.url, ep.headers, body, timeout_s)
             choice = (d.get("choices") or [{}])[0]
             text = ((choice.get("message") or {}).get("content")) or ""
             calls = (choice.get("message") or {}).get("tool_calls") or []
@@ -201,23 +284,26 @@ def chat_for(ep: Endpoint):
 
 def _get(url: str, headers: dict) -> dict:
     req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=15) as r:
+    with urllib.request.urlopen(req, timeout=10) as r:  # noqa: S310 (fixed https URL)
         return json.load(r).get("data") or {}
 
 
-def credit_left(*eps: Optional[Endpoint]) -> Optional[float]:
-    """What the OpenRouter key(s) behind these endpoints can still spend, in USD: the lower of
-    the key's own ``limit_remaining`` (GET /api/v1/key) and the account's credit (GET
-    /api/v1/credits, when the key may read it). None when there is nothing to read: no
-    OpenRouter endpoint, or a key with no limit on an account whose credit it cannot see.
-    Raises when OpenRouter cannot be asked; the caller reports "balance not checked"."""
+def credit_left(*eps: Optional["Endpoint"], margin_key: str = "") -> Optional[float]:
+    """What the OpenRouter key(s) behind this replay can still spend, in USD: the lower of the
+    key's own ``limit_remaining`` (GET /api/v1/key) and the account's credit (GET
+    /api/v1/credits, when the key may read it). ``margin_key`` is Margin's own key, for a side
+    with no endpoint. None when there is nothing to read: no OpenRouter key in play, or a key
+    with no limit on an account whose credit it cannot see. Raises when OpenRouter cannot be
+    asked; the caller reports "balance not checked" and never blocks on it."""
+    auths = {e.headers.get("Authorization") for e in eps
+             if e and urllib.parse.urlparse(e.url).hostname == "openrouter.ai"}
     left = []
-    for headers in {tuple(e.headers.items()) for e in eps if e and e.kind == "openrouter"}:
-        key = _get("https://openrouter.ai/api/v1/key", dict(headers))
+    for auth in (auths | ({"Bearer " + margin_key} if margin_key else set())) - {None}:
+        key = _get("https://openrouter.ai/api/v1/key", {"Authorization": auth})
         if key.get("limit_remaining") is not None:
             left.append(float(key["limit_remaining"]))
         try:
-            c = _get("https://openrouter.ai/api/v1/credits", dict(headers))
+            c = _get("https://openrouter.ai/api/v1/credits", {"Authorization": auth})
             left.append(float(c["total_credits"]) - float(c["total_usage"]))
         except Exception:  # noqa: BLE001, S110 - not every key may read the account's credit
             pass

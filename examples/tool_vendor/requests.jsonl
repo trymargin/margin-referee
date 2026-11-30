@@ -1,0 +1,5 @@
+{"request": "Where is my order A1042? It was due Tuesday.", "tool": "lookup_order", "args": {"order_id": "A1042"}}
+{"request": "How long do I have to return shoes?", "tool": "search_kb", "args": {"query": "return window; shoes"}}
+{"request": "Has B2210 shipped yet?", "tool_calls": [{"type": "function", "function": {"name": "lookup_order", "arguments": "{\"order_id\": \"B2210\"}"}}]}
+{"request": "Do you ship to Canada?"}
+{"request": "Cancel order C3301 please.", "tool": "cancel_order", "args": {"order_id": "C3301"}}

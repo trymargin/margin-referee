@@ -28,7 +28,7 @@ import math
 import pathlib
 from typing import Optional
 
-from margin_referee import replay
+from margin_referee.decide import Evidence, decide
 
 _COST_KEYS = ("costUsd", "cost_usd", "totalCostUsd", "agentCostUsd")
 
@@ -103,33 +103,30 @@ def compare(runs: list[dict], *, by: str, baseline: str, candidate: str,
     if by not in ("condition", "model"):
         raise ValueError("compare is condition or model")
     b, c = tally(runs, by, baseline), tally(runs, by, candidate)
-    res = replay.Result()
-    costed = True
+    pairs, unanswered, cost, costed = [], [], {"baseline": 0.0, "candidate": 0.0}, True
     reliability = {}
     for k in sorted(b.keys() | c.keys()):
         if k not in b or k not in c:
-            res.unanswered.append((k, "baseline" if k not in b else "candidate", "no runs"))
+            unanswered.append((k, "baseline" if k not in b else "candidate", "no runs"))
             continue
         if b[k]["undecided"] or c[k]["undecided"]:
-            res.unanswered.append((k, "both", "a run was incomplete or unknown"))
+            unanswered.append((k, "both", "a run was incomplete or unknown"))
             continue
         strict = {s: 1.0 if t["failed"] == 0 else 0.0 for s, t in (("baseline", b[k]),
                                                                    ("candidate", c[k]))}
-        res.pairs.append((k, strict["baseline"], strict["candidate"]))
+        pairs.append((k, strict["baseline"], strict["candidate"]))
         reliability[k] = {s: f"{t['passed']}/{t['passed'] + t['failed']}"
                           for s, t in (("baseline", b[k]), ("candidate", c[k]))}
         costs = b[k]["cost"] + c[k]["cost"]
         if any(x is None for x in costs):
             costed = False
         else:
-            res.cost["baseline"] += sum(b[k]["cost"]) / len(b[k]["cost"])
-            res.cost["candidate"] += sum(c[k]["cost"]) / len(c[k]["cost"])
-    v = replay.verdict(res, candidates)
-    if not costed and res.pairs:
-        v["baseline_cost_per_case"] = v["candidate_cost_per_case"] = None
-        v["promoted"], v["cost"] = False, "unknown"
-        if v["decision"] == "ship_if_worth_the_cost":
-            v["decision"] = "ship"
+            cost["baseline"] += sum(b[k]["cost"]) / len(b[k]["cost"])
+            cost["candidate"] += sum(c[k]["cost"]) / len(c[k]["cost"])
+    v = decide(Evidence(
+        pairs=pairs, unanswered=unanswered, candidates_tried=candidates,
+        cost={s: x / len(pairs) for s, x in cost.items()} if costed and pairs else None,
+        cost_missing_why="the runs carry no cost"))
     v.update(compare=by, baseline=baseline, candidate=candidate, spend_usd=0.0,
              runs_read=len(runs), repeats_passed=reliability,
              arms_seen=sorted({_arm(r, by) for r in runs}))

@@ -1,0 +1,38 @@
+{
+ "jsonrpc": "2.0",
+ "id": 1,
+ "result": {
+  "tools": [
+   {
+    "name": "lookup_order",
+    "description": "Looks things up.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "order_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "order_id"
+     ]
+    }
+   },
+   {
+    "name": "search_kb",
+    "description": "Search.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "query": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "query"
+     ]
+    }
+   }
+  ]
+ }
+}

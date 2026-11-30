@@ -19,17 +19,34 @@ import hashlib
 import json
 from typing import Optional
 
+from margin_referee.stats import PARITY_THRESHOLD
+
 STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
 PREDICATE_TYPE = "https://trymargin.io/verdict-receipt/v1"
 PAYLOAD_TYPE = "application/vnd.in-toto+json"
 #: The bar the verdict was judged against: the candidate holds 97% of the baseline's pass rate.
-PARITY_BAR = 0.97
+PARITY_BAR = PARITY_THRESHOLD
 NON_CLAIMS = (
     "This receipt does not prove the grader is fit for purpose: each case was graded by the "
     "team's own check.",
     "It does not prove the suite covers the situations the change will meet in production.",
     "It does not record or replace the human decision to ship.",
 )
+
+
+#: One run per side: the bound counts case-to-case variation only, and the receipt says so in
+#: words, not only by the absence of ``rerunVariance`` (owner 2026-11-29: say the limit plainly,
+#: and remove it where the data allows, which RERUN_NON_CLAIM below does).
+CASE_ONLY_NON_CLAIM = (
+    "Its 95% bound counts case-to-case variation only. It leaves out variation from re-running "
+    "the grader, judge, rubric or harness, which does not shrink with more cases; give two or "
+    "more runs per side (replay --repeats) to have it measured and included.")
+
+#: Added when the verdict's bound includes re-run variance.
+RERUN_NON_CLAIM = (
+    "The bound includes the variance between re-runs of each side, measured from the runs "
+    "given. It does not cover variation the runs did not show: a grader, rubric or harness "
+    "that was the same in every run.")
 
 
 class ReceiptError(ValueError):
@@ -44,12 +61,22 @@ def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def release_rules(v: dict) -> Optional[dict]:
+    """The release rules the verdict was judged under, by hash; None when it had none."""
+    r = v.get("rules")
+    if not isinstance(r, dict):
+        return None
+    return {"sha256": r.get("sha256"), "declared": r.get("declared") or [],
+            "vetoedBy": r.get("vetoed_by") or [], "unchecked": r.get("unchecked")}
+
+
 def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_level: str,
               created_at: str, verdict_id: Optional[str] = None,
               cases_digest: Optional[str] = None) -> dict:
     """The verdict ``v`` as an in-toto Statement. Every figure is read from ``v``; a figure the
     verdict does not carry is null, never a default."""
     gap = v.get("quality_gap") or {}
+    rerun = v.get("rerun_variance")
     return {
         "_type": STATEMENT_TYPE,
         "subject": [{"name": "baseline", "digest": {"sha256": _sha256(baseline)}},
@@ -63,7 +90,9 @@ def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_
                 "metric": "pass rate on the same cases, candidate against baseline",
                 "bar": PARITY_BAR,
                 "direction": "the candidate must hold at least the bar's share of the "
-                             "baseline's pass rate; the bar rises with each candidate tried",
+                             "baseline's pass rate, shown by a one-sided 95% bound; the bar "
+                             "stays fixed and the confidence the bound is taken at rises with "
+                             "each candidate tried (Bonferroni)",
             },
             "setups": {"baseline": baseline, "candidate": candidate},
             "paired": {
@@ -79,11 +108,15 @@ def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_
                             "candidate": v.get("candidate_cost_per_case")},
             "segments": v.get("segments") or [],
             "worseCases": v.get("worse_cases") or [],
+            "releaseRules": release_rules(v),
             "casesDigest": cases_digest,
             "issuer": issuer,
             "createdAt": created_at,
             "assuranceLevel": assurance_level,
-            "nonClaims": list(NON_CLAIMS),
+            "nonClaims": list(NON_CLAIMS) + [RERUN_NON_CLAIM if rerun else CASE_ONLY_NON_CLAIM],
+            **({"rerunVariance": {"included": bool(rerun.get("included")),
+                                  "runsPerSide": rerun.get("runs_per_side"),
+                                  "sdPoints": rerun.get("sd_points")}} if rerun else {}),
         },
     }
 

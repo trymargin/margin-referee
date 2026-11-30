@@ -124,7 +124,7 @@ def test_an_endpoint_sends_the_tools_and_reports_the_tool_calls(monkeypatch):
     ep = endpoints.parse({"kind": "openrouter", "model": "m/x", "api_key": "k"})
     sent = {}
 
-    def post(url, headers, body):
+    def post(url, headers, body, timeout=None):  # the endpoint call carries its time budget
         sent.update(body)
         return {"choices": [{"finish_reason": "tool_calls",
                              "message": {"content": None, "tool_calls": [_call("lookup")]}}],

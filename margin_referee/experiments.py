@@ -20,13 +20,14 @@ import urllib.parse
 import urllib.request
 from typing import Iterable, Optional
 
-from margin_referee import replay
+from margin_referee import rules as rules_mod
+from margin_referee.decide import Evidence, decide
 
 API = "https://api.braintrust.dev"
 
 
 def parse_events(text: str) -> list[dict]:
-    text = text.strip()
+    text = (text or "").strip()
     if not text:
         return []
     try:
@@ -83,6 +84,19 @@ def segment_of(e: dict) -> str:
     return ""
 
 
+def group_of(e: dict) -> str:
+    """An event's declared group (``metadata.group``): the cluster the case belongs to."""
+    meta = e.get("metadata") if isinstance(e.get("metadata"), dict) else {}
+    v = meta.get("group")
+    return str(v).strip()[:128] if isinstance(v, (str, int)) and not isinstance(v, bool) \
+        and str(v).strip() else ""
+
+
+def groups(events: Iterable[dict]) -> dict:
+    """``{case key: group}`` for the root spans that declare one."""
+    return {_key(e): group_of(e) for e in _roots(events) if group_of(e)}
+
+
 def segments(events: Iterable[dict]) -> dict:
     """``{case key: segment}`` for the root spans that carry one."""
     return {_key(e): segment_of(e) for e in _roots(events) if segment_of(e)}
@@ -114,35 +128,90 @@ def cases(events: Iterable[dict], scorer: str, threshold: float) -> tuple[dict, 
     return out, unscored
 
 
-def compare(baseline: list[dict], candidate: list[dict], *, scorer: str, threshold: float = 1.0,
-            candidates: int = 1, critical: tuple = ()) -> dict:
-    b, b_unscored = cases(baseline, scorer, threshold)
-    c, c_unscored = cases(candidate, scorer, threshold)
-    res = replay.Result()
-    costed = True
-    for k in sorted(b.keys() | c.keys()):
-        if k not in b or k not in c:
-            res.unanswered.append((k, "baseline" if k not in b else "candidate", "not in export"))
+def combine(per: dict) -> tuple:
+    """``({case: (passed 0/1, cost or None)}, {case: why it is unanswered})`` from
+    ``{case: [(outcome, cost or None), ...]}``, one entry per repeat (an outcome is 1.0, 0.0, or
+    why the repeat is unanswered). The case passes only if every repeat passed. One determined
+    fail fails it whatever the others did; otherwise one unanswered repeat leaves it unanswered.
+    Its cost is the sum over its repeats, or None when any repeat has none."""
+    out, reasons = {}, {}
+    for k, repeats in per.items():
+        outcomes = [o for o, _ in repeats]
+        if 0.0 not in outcomes:
+            why = next((o for o in outcomes if isinstance(o, str)), None)
+            if why:
+                reasons[k] = why
+                continue
+        costs = [c for _, c in repeats]
+        out[k] = (0.0 if 0.0 in outcomes else 1.0, None if None in costs else sum(costs))
+    return out, reasons
+
+
+def output_fails(rows: Iterable[tuple], rules) -> dict:
+    """``{case key: [release rules broken]}`` from ``(case key, output)`` rows; a case seen
+    more than once (trials) breaks a rule when any of its outputs did."""
+    out: dict = {}
+    for k, output in rows:
+        text, calls = rules_mod.answer_of(output)
+        got = out.setdefault(k, [])
+        got += [x for x in rules_mod.failures(rules, text, calls) if x not in got]
+    return out
+
+
+def paired_fails(b: dict, c: dict) -> dict:
+    """``{case key: {"baseline": [...], "candidate": [...]}}`` for the cases both sides have an
+    output for; a case missing from either is unchecked."""
+    return {k: {"baseline": b[k], "candidate": c[k]} for k in b.keys() & c.keys()}
+
+
+def judge(b: dict, c: dict, *, reasons: Optional[dict] = None, cost_missing: str = "unknown",
+          cost_missing_why: str = "the cost per case is not known", **evidence) -> dict:
+    """The one pairing every scored-experiment source goes through, then :func:`decide`.
+
+    ``b`` and ``c`` are ``{case key: (passed 0/1, cost or None)}`` per side. A case one side lacks
+    is unanswered; ``reasons`` (``{"baseline": {key: why}, "candidate": {...}}``) says why when
+    the source knows (an errored run, no score), else "not in export". ``evidence`` is passed to
+    :class:`Evidence` unchanged."""
+    reasons = reasons or {}
+    known = {"baseline": b, "candidate": c}
+    keys = b.keys() | c.keys() | {k for r in reasons.values() for k in r}
+    pairs, unanswered, cost, costed = [], [], {"baseline": 0.0, "candidate": 0.0}, True
+    for k in sorted(keys):
+        missing = [s for s in ("baseline", "candidate") if k not in known[s]]
+        if missing:
+            unanswered.append((k, missing[0],
+                               reasons.get(missing[0], {}).get(k, "not in export")))
             continue
         (bp, bc), (cp, cc) = b[k], c[k]
-        res.pairs.append((k, bp, cp))
+        pairs.append((k, bp, cp))
         if bc is None or cc is None:
-            costed = False
+            costed = False  # a partial cost sum must never stand in for the saving
         else:
-            res.cost["baseline"] += bc
-            res.cost["candidate"] += cc
-    v = replay.verdict(res, candidates, {**segments(baseline), **segments(candidate)}, critical)
-    if not costed and res.pairs:
-        v["baseline_cost_per_case"] = v["candidate_cost_per_case"] = None
-        v["cost"] = "unknown"
-        if v["decision"] == "ship_if_worth_the_cost":
-            v["decision"] = "ship"
-        v["promoted"] = False  # a partial cost sum must never stand in for the saving
-        # with no cost logged, verdict() saw 0 vs 0 and called it "costs more"; that line is
-        # only reached when the quality bound held and every case was answered
-        if v["why"] == "the candidate costs more per case: an upgrade, not a saving":
-            v["why"] = ("the candidate held the pass rate at the bar, but the exports carry no "
-                        "estimated_cost, so the saving is not shown")
+            cost["baseline"] += bc
+            cost["candidate"] += cc
+    return decide(Evidence(
+        pairs=pairs, unanswered=unanswered,
+        cost={s: x / len(pairs) for s, x in cost.items()} if costed and pairs else None,
+        cost_missing=cost_missing, cost_missing_why=cost_missing_why, **evidence))
+
+
+def compare(baseline: list[dict], candidate: list[dict], *, scorer: str, threshold: float = 1.0,
+            candidates: int = 1, critical: tuple = (), stopped: str = "",
+            rules=None, judge_false_pass_rate: float = 0.0) -> dict:
+    """``stopped`` says why the read is incomplete (an export cut short), if it is. ``rules``
+    are release rules (:mod:`margin_referee.rules`), checked on each root span's ``output``."""
+    b, b_unscored = cases(baseline, scorer, threshold)
+    c, c_unscored = cases(candidate, scorer, threshold)
+    fails = None
+    if rules is not None:
+        fails = paired_fails(*(output_fails(((_key(e), e["output"]) for e in _roots(side)
+                                             if "output" in e), rules)
+                               for side in (baseline, candidate)))
+    v = judge(b, c, candidates_tried=candidates, critical=critical, stopped=stopped,
+              rules=rules, rule_fails=fails, judge_false_pass_rate=judge_false_pass_rate,
+              cost_missing_why="the exports carry no estimated_cost",
+              seg_of={**segments(baseline), **segments(candidate)},
+              group_of={**groups(baseline), **groups(candidate)})
     v.update(scorer=scorer, threshold=threshold, unscored={"baseline": b_unscored,
              "candidate": c_unscored}, spend_usd=0.0)
     return v

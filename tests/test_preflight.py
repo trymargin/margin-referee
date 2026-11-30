@@ -66,7 +66,7 @@ def test_cause_5_a_suite_below_the_gate_floor_is_refused_before_any_call():
     assert (base.calls, cand.calls, res.spend_usd) == (0, 0, 0.0)
     assert v["decision"] == "refused_before_spend" and not v["promoted"]
     assert v["cases_needed"] == 100 and "the gate needs 100" in v["why"]
-    assert "Add 59 more" in v["why"]
+    assert "about 70 more" in v["why"] and "Add at least 59 more" in v["why"] and "111" in v["why"]
     assert v["preflight"] == {"size": "refused", "smoke": "skipped", "budget": "unchecked",
                               "estimate_usd": None, "balance_usd": None, "max_tokens": 8192}
 

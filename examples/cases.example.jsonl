@@ -1,0 +1,8 @@
+{"id": "label-1", "input": "Claim 4471: water damage to a kitchen from a burst pipe. Is it covered, denied or needs_review? Answer with one word.", "check": "equals", "expected": "covered", "segment": "triage"}
+{"id": "contains-1", "input": "Summarise claim 4471 in one sentence and include the claim number.", "check": "contains", "expected": "4471", "segment": "summary"}
+{"id": "icontains-1", "input": "Which peril caused claim 4471? Name it in a sentence.", "check": "icontains", "expected": "burst pipe", "segment": "summary"}
+{"id": "regex-1", "input": "Give the claim number for the water damage claim, in the form CL- and six digits.", "check": "regex", "expected": "CL-\\d{6}", "segment": "extraction"}
+{"id": "is-json-1", "input": "Return the claim as JSON with the keys claim_id and status. No code fences.", "check": "is-json", "segment": "extraction"}
+{"id": "json-field-1", "input": "Return JSON with a status field for claim 4471: covered, denied or needs_review. No code fences.", "check": "json-field", "expected": "status=covered", "segment": "extraction"}
+{"id": "json-match-1", "input": "Extract claim 4471 as JSON with keys claim_id, status and peril. No code fences.", "expected": {"claim_id": "4471", "status": "covered", "peril": "burst pipe"}, "segment": "extraction"}
+{"id": "tool-call-1", "input": "Look up claim 4471.", "tools": [{"type": "function", "function": {"name": "lookup_claim", "description": "Fetch a claim by id.", "parameters": {"type": "object", "properties": {"claim_id": {"type": "string"}}}}}], "check": "tool-call", "expected": "name=lookup_claim;args.claim_id=4471", "segment": "tools"}
