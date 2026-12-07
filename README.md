@@ -15,7 +15,7 @@ change on them: a new model, a new system prompt, a changed tool list, or the sa
 endpoint. It runs what you use today and the candidate, grades both with each case's own check, and
 answers holds up, got worse, or too close to call when there are too few cases to tell. `check` gives
 the same verdict on two experiments you already scored (Braintrust, LangSmith, Inspect, MLflow,
-promptfoo or DeepEval),
+promptfoo, DeepEval, Datadog, Langfuse or Harbor),
 and runs nothing. `noise` shows how often your own "it scored 3 points higher" rule fires between
 two runs of the same system. What the change does to
 cost is one line of the answer. No account, no backend, no telemetry.
@@ -37,6 +37,14 @@ https://trymargin.io/pricing.
 The JSON keeps a `decision` field for scripts (`ship`, `ship_if_worth_the_cost`, `do_not_ship`,
 `not_enough_evidence`); `answer` says the same in the words used everywhere else: holds up (at a
 higher cost), got worse, too close to call.
+
+Every verdict also carries `scoring`: both halves of what the check cost. `applicationSpendUsd` is
+what the models spent, `scorerSpendUsd` is what grading their answers spent, `gradedBy` says which
+grader produced each score (a case's own code check, or a model judge), and `samplingRate` is the
+share an LLM judge scored. A figure nobody recorded stays `null` rather than `0` — "grading cost
+nothing" and "grading spend was not measured" are different claims. `check` on a DeepEval run
+reports the judge's share and says its spend was not recorded, because the export does not carry
+it; a replay grades with each case's own check, so its scorer spend is `$0.00` by construction.
 
 ```
 pip install margin-referee
@@ -159,6 +167,21 @@ margin-referee fit cases.jsonl --results runs.jsonl
 `noise` needs two runs of one side, so replay with `--repeats 2` or more. `check` takes the file
 twice: its first argument reads the baseline rows and its second the candidate rows.
 
+
+## If you charge per outcome: `--price`
+
+Agents use far more tokens than chat, so a flat or per-ticket price can lose money even as model
+prices fall. If you sell an outcome (a resolved ticket, a finished task), pass what one sells for:
+
+```
+margin-referee check baseline.jsonl candidate.jsonl --scorer correct --price 0.50
+```
+
+The verdict gains a `margin` block. For each side it gives the cost per resolved outcome (failed
+attempts are paid for too, so this is cost per case divided by the pass rate), the gross margin at
+your price, and the break-even cost per case: past that, a case costs more than the outcomes it
+earns. The decision does not change. The numbers come from your eval cases, so a production mix
+with more hard cases moves them. `replay` takes `--price` too.
 
 ## Case file format
 
@@ -383,6 +406,36 @@ When it is not optional, because the model you use is being retired, pass `--for
 other replacements and prefer the one with the smallest worst-case drop, and ship with a way to
 roll back. `--forced` changes the advice only, never the answer or the exit code.
 
+## Moving off OpenAI Evals
+
+OpenAI's hosted Evals shut down on 2026-11-30, and OpenAI's guide points its users to promptfoo.
+The move is a change in itself: new grader code, new prompts, sometimes a new model. Check the
+result case by case, not by the total pass rate.
+
+1. **Save your last OpenAI Evals run** while you still can, one file per run. Page through
+   `GET /v1/evals/{eval_id}/runs/{run_id}/output_items` and save the responses.
+2. **Judge two saved runs against each other**, for example the last two before the shutdown:
+
+   ```
+   margin-referee check before.json after.json --source openai-evals --scorer status
+   ```
+
+   `--scorer status` reads each item's own pass or fail. Name a testing criterion instead
+   (`--scorer "String check"`) to read one grader. Cases pair by their data-source item, never by
+   row number. A run graded by a `label_model` or `score_model` grader is a model judge, so the
+   verdict asks for that judge's TPR and TNR first.
+3. **Rebuild the suite in promptfoo** from the same data-source items, then judge promptfoo runs
+   against each other the usual way:
+
+   ```
+   margin-referee check results.json --source promptfoo \
+     --baseline-provider openai:gpt-4o-mini --candidate-provider openai:gpt-5-mini
+   ```
+
+A case that passed in OpenAI Evals and fails in promptfoo on the same model is a grader that
+changed, not a model that got worse. Use `margin-referee judge` on the two gradings before
+trusting either.
+
 ## Judging two promptfoo runs
 
 promptfoo shows each provider's pass rate side by side and leaves the call to you. `check --source
@@ -447,6 +500,36 @@ A run is the JSON DeepEval saves (field names from `deepeval` 4.3.6's own source
 Every metric: too close to call (exit 2), because that case is unanswered. `--scorer "Answer
 Relevancy" --max-drop 5`: holds up and cheaper (exit 0). `--scorer Faithfulness`: refused, the
 runs carry no such metric (exit 3).
+
+## When a model judge graded the scores
+
+A verdict is only as good as the judge behind it. When the scores come from a model judge
+(DeepEval metrics, or any source where you pass the judge's numbers), the verdict carries a
+`judge` block. That block says what graded the scores, the judge's TPR and TNR on held-out
+human labels, and whether it is trusted.
+
+```
+margin-referee check base.json cand.json --source deepeval --scorer "Answer Relevancy" \
+  --judge-tpr 0.91 --judge-tnr 0.86
+```
+
+- **TPR** is the share of outputs people failed that the judge also fails. **TNR** is the share
+  people passed that it also passes. Measure both on labels the judge was not tuned on.
+- A verdict graded by a judge that is unmeasured, or below 80% on either rate, never reads
+  "ship". It reads "not enough evidence", with quality `judge_not_trusted`. `judge.on_scores_alone`
+  keeps what the scores alone said.
+- `--judge-false-pass-rate` still holds the bar on true pass rates, and counts as a measured TPR.
+
+**Does the verdict survive a different judge?** If your exports carry a second judge's score,
+name it with `--second-scorer`:
+
+```
+margin-referee check base.json cand.json --source langfuse --scorer judge_a --second-scorer judge_b
+```
+
+The verdict is re-run on the second score. `second_judge` reports that decision and, for
+Inspect, MLflow, Datadog, Langfuse and Harbor, how many cases flipped on each side. A ship that
+the second judge does not repeat is withheld, with quality `depends_on_the_judge`.
 
 ## Exit codes
 
@@ -599,6 +682,56 @@ score that is not a number or yes/no, a scorer error or a trace in state `ERROR`
 never a pass or a fail. Two rows with the same key in one run are repeats: the case passes only if
 both passed. MLflow records tokens but not prices, so `check` says whether quality held and claims
 no saving (`cost: not_recorded`).
+
+## Judging two Datadog experiments
+
+Compared two versions with Datadog Agent Observability's offline experiments? Save each
+`experiment.run()` result and `check` judges them:
+
+```
+margin-referee check baseline.json candidate.json --source datadog --scorer exact_match
+```
+
+Save it from Python with `json.dump(results, f, default=str)`, or from Node with
+`JSON.stringify(results)` (every run in `runs` is read; a case passes only if it passed in every
+run). A Datadog result row has no record id, only its position, so rows are paired by their
+`input` together with their expected output, never by index: two experiments on different or
+reordered datasets cannot pair the wrong rows. `true` is 1 and `false` is 0; a categorical label is
+not a pass or a fail until you say which, so it is unanswered, as are a task error and an evaluator
+error. Datadog's rows carry no price, so `check` claims no saving (`cost: not_recorded`).
+
+## Judging two Langfuse experiments
+
+Ran two Langfuse experiments on the same dataset, say a coding agent with no skill and with a
+candidate skill version? Save each experiment's items and `check` judges them:
+
+```
+margin-referee check no-skill.json skill-v2.json --source langfuse --scorer correct
+```
+
+Save one experiment per file from Langfuse's public API, `GET /api/public/experiment-items` with
+`experimentName=<name>`, `fields=core,io,scores` and a `fromStartTime`, following `meta.cursor`
+to the last page (one page, a list of pages, or JSON lines of items are all read). Items are
+paired by `input` together with `expectedOutput`, never by item or trace id; repeat trials of
+one task are one case that passes only if every trial passed. A boolean score is 1 or 0 and a
+number is itself; a categorical label, a missing score, an `ERROR`-level item, or two scores of
+that name that disagree leave the case unanswered. The items carry no price, so `check` claims no
+saving (`cost: not_recorded`).
+
+## Judging two Harbor jobs
+
+Ran a coding agent on the same Harbor tasks twice, say with no skill and with `--skill`, or on two
+models? Point `check` at the two job directories:
+
+```
+margin-referee check jobs/no-skill jobs/skill-v2 --source harbor --scorer reward
+```
+
+Each trial's `result.json` is read. A task pairs by its name and checksum. When a job ran several agents (Claude Code, Codex, Cursor), a task pairs per agent and each agent is a segment: a change proven worse on one agent does not ship, whatever the pooled reading. With `-k` trials, a task passes only if every trial passed.
+`--scorer` is required and names the reward key: `reward`, unless your `reward.json` writes others. A task edited between the jobs is reported as changed, and a trial directory with no `result.json` makes `check` refuse the job rather than judge a task on its other trials. A trial with
+no reward, a missing key, or an exception other than the agent timing out is unanswered; a
+timeout the verifier still graded counts, because running out of time is the agent's result.
+Cost is each trial's `agent_result.cost_usd`; without it no saving is claimed. The verdict lists the skills each side's agent was given (`skills`): each skill's content digest from the trial's `lock.json` when Harbor wrote one, else the `config.agent.skills` entries, so a skill comparison names the exact versions it compared.
 
 ## The verdict on a Hurdle suite
 
@@ -774,6 +907,18 @@ margin-referee check base.json cand.json --scorer correct --rules rules.json
 
 The verdict's `rules` block holds, per rule, how many cases each side broke it on, how many
 both broke, and the first ten cases where only the candidate did.
+
+
+**Checked by default.** With no `--rules`, `check` runs two rules on any source that carries
+outputs (Braintrust, LangSmith, Inspect, MLflow, Datadog, Langfuse, OpenAI Evals, DeepEval):
+
+- `empty_output`: the candidate answered empty where the baseline answered.
+- `same_shape`: the baseline answered with JSON or tool calls and the candidate's shape changed
+  (a different JSON type or top-level keys, or different tool names). A score can stay level
+  while a downstream parser breaks.
+
+They veto like declared rules. A case with no output to check is reported, not held against
+the ship, because nobody asked for the check. `--no-default-rules` turns them off.
 
 ## The evidence plan in every verdict
 

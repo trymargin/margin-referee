@@ -54,13 +54,41 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable, Optional
 
-from margin_referee import experiments
+from margin_referee import experiments, scoring
 
 API = "https://api.smith.langchain.com"
 PAGE = 100  # the most GET /api/v1/feedback and /api/v1/examples return per page
 _UUID = re.compile(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 _RUN_SELECTS = ["ID", "REFERENCE_EXAMPLE_ID", "ERROR", "STATUS", "TOTAL_COST", "METADATA",
-                "IS_ROOT"]
+                "IS_ROOT", "APP_PATH"]
+
+
+def ui_host(api_base: str) -> str:
+    """The LangSmith app a run's ``app_path`` is relative to, from the API base it was read from:
+    ``api.smith.langchain.com`` -> ``smith.langchain.com`` (``eu.api.`` -> ``eu.``), as the
+    official SDK maps it; a self-hosted base keeps its host and drops a trailing ``/api``."""
+    parts = urllib.parse.urlsplit(api_base.strip())
+    host = parts.netloc
+    host = host.replace("api.smith.langchain.com", "smith.langchain.com", 1)
+    path = parts.path.rstrip("/")
+    path = path[:-4] if path.endswith("/api") else path
+    return f"{parts.scheme or 'https'}://{host}{path}"
+
+
+def case_links(data: dict, cases_named, ui: Optional[str]) -> dict:
+    """``{case: url}`` for the named cases whose root run carries LangSmith's own ``app_path``
+    (MAR-2354). Nothing is built for a run without one, and nothing at all without ``ui``."""
+    if not ui:
+        return {}
+    want, out = set(cases_named), {}
+    for run in data.get("runs") or []:
+        ex, path = run.get("reference_example_id"), run.get("app_path")
+        key = f"example:{ex}" if isinstance(ex, str) and ex else None
+        if key in want and key not in out and isinstance(path, str) and path.startswith("/"):
+            out[key] = ui.rstrip("/") + path
+    return out
+
+
 _UNFINISHED = ("pending", "interrupted", "cancelled")
 
 
@@ -103,7 +131,7 @@ def _http(base: str, api_key: str) -> Callable[[str, str, dict], Any]:
 
 
 def fetch(experiment: str, get: Callable[[str, str, dict], Any],
-          max_pages: Optional[int] = None) -> dict:
+          max_pages: Optional[int] = None, ui: Optional[str] = None) -> dict:
     """One experiment's root runs, its feedback and its dataset's example splits, paged to the
     end. ``get(method, path, payload)`` is the transport: ``payload`` is the query string of a
     GET and the JSON body of a POST. ``truncated`` is True when ``max_pages`` stopped the read.
@@ -117,7 +145,8 @@ def fetch(experiment: str, get: Callable[[str, str, dict], Any],
         raise ValueError(f"no LangSmith experiment has the id or name {experiment!r}")
     session = items[0]
     out: dict = {"runs": [], "feedback": [], "examples": [], "truncated": False,
-                 "experiment": {"id": session["id"], "name": session.get("name")}}
+                 "experiment": {"id": session["id"], "name": session.get("name")},
+                 **({"ui": ui} if ui else {})}
     pages = 0
 
     def room() -> bool:
@@ -275,11 +304,14 @@ def compare(baseline: dict, candidate: dict, *, key: str, threshold: float = 1.0
     c, c_why, c_n = cases(candidate, key, threshold)
     nothing = not b_n["costed"] or not c_n["costed"]
     fails = None if rules is None else experiments.paired_fails(
-        *(experiments.output_fails(run_outputs(side), rules) for side in (baseline, candidate)))
+        *(experiments.output_fails(run_outputs(side), rules) for side in (baseline, candidate)),
+        rules=rules)
     v = experiments.judge(
         b, c, reasons={"baseline": b_why, "candidate": c_why},
         candidates_tried=candidates, critical=critical, stopped=stopped,
         rules=rules, rule_fails=fails, judge_false_pass_rate=judge_false_pass_rate,
+        # a LangSmith key may be a code evaluator or a model grader; the export does not say
+        scored_by=scoring.UNKNOWN,
         max_drop=max_drop,
         cost_missing="not_recorded" if nothing else "unknown",
         cost_missing_why=("the runs carry no total_cost" if nothing
@@ -288,6 +320,9 @@ def compare(baseline: dict, candidate: dict, *, key: str, threshold: float = 1.0
                 **_labels(candidate, experiments.segment_of, True)},
         group_of={**_labels(baseline, experiments.group_of),
                   **_labels(candidate, experiments.group_of)})
+    links = case_links(candidate, v.get("worse_cases") or [], candidate.get("ui"))
+    if links:  # MAR-2354: each worse case opens on its candidate run in LangSmith
+        v["case_links"] = links
     v.update(scorer=key, threshold=threshold, source="langsmith", spend_usd=0.0,
              unscored={"baseline": len(b_why), "candidate": len(c_why)},
              counts={"baseline": b_n, "candidate": c_n})
@@ -303,7 +338,8 @@ def load(source: str, api_key: Optional[str] = None) -> dict:
             raise SystemExit("set LANGSMITH_API_KEY (a read-only key) to read "
                              "ls:<experiment id or name>")
         try:
-            return fetch(source[3:], _http(os.environ.get("LANGSMITH_ENDPOINT") or API, api_key))
+            base = os.environ.get("LANGSMITH_ENDPOINT") or API
+            return fetch(source[3:], _http(base, api_key), ui=ui_host(base))
         except ValueError as exc:
             raise SystemExit(str(exc))
     with open(source) as f:

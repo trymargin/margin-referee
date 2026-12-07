@@ -89,6 +89,20 @@ class Evidence:
     #: grader's (:func:`margin_referee.stats.bound_from_counts`). 0: a check that cannot pass a
     #: wrong answer, or a judge nobody measured (the verdict says which).
     judge_false_pass_rate: float = 0.0
+    #: The model judge's measured agreement with human labels on a held-out half (MAR-2383):
+    #: TPR, the share of human-failed outputs it fails, and TNR, the share of human-passed
+    #: outputs it passes. None: not measured. See :func:`judge_terms`.
+    judge_tpr: Optional[float] = None
+    judge_tnr: Optional[float] = None
+    #: The model ids of the judge and of each side, when known (MAR-2393): a judge from the
+    #: candidate's own family cannot carry a ship. Empty: not known, no lean is assumed.
+    judge_model: str = ""
+    baseline_model: str = ""
+    candidate_model: str = ""
+    #: What produced each score: ``code_check`` (the case's own check, which is what a replay
+    #: does), ``model_judge`` (an LLM scored them) or ``unknown`` (the source does not record
+    #: which). Only affects ``scoring`` in the verdict, never the decision (build list item 7).
+    scored_by: str = "code_check"
     #: The model being used today is being retired or removed, so staying on it is not an option.
     #: It only changes the advice in ``next``, never the verdict.
     forced: bool = False
@@ -121,8 +135,8 @@ def segment_terms(pairs, seg_of: dict, bound, k: int, complete: bool, critical=(
     """Each labelled segment's own reading: cases, lost, won, and ``worse`` when even the
     favourable bound misses the bar there. The z is corrected for every segment looked at, so
     slicing finely cannot manufacture a loss. A ``critical`` segment (a release criterion the team
-    names) also gets ``holds``: proven not worse on its own, on enough of its own cases
-    (``floor(looks)``). Empty when fewer than two segments are labelled and none is critical.
+    names) also gets ``cases_needed``. Every segment gets ``holds``: proven not worse on its own,
+    on enough of its own cases (``floor(looks)``), the rule :func:`split_terms` routes by. Empty when fewer than two segments are labelled and none is critical.
 
     ``unanswered`` is the ids of the cases with no gradable answer, given only when they are the
     one thing missing (no stop: the rule :func:`filled_bound` uses). Then a segment is ``worse``
@@ -147,13 +161,13 @@ def segment_terms(pairs, seg_of: dict, bound, k: int, complete: bool, critical=(
             mine = [u for u in unanswered if seg_of.get(u, "") == g]
             fb = bound(ps + [(f"(unanswered {u})", 0.0, 1.0) for u in mine], looks)
             worse = bool(fb is not None and fb.worse)
+        need = floor(looks) if floor else None
         row = {"segment": g, "cases": len(ps), "lost": sum(1 for _, b, c in ps if b > c),
-               "won": sum(1 for _, b, c in ps if c > b), "worse": worse}
+               "won": sum(1 for _, b, c in ps if c > b), "worse": worse,
+               "holds": bool(pb is not None and complete and pb.upper <= pb.margin
+                             and need is not None and len(ps) >= need)}
         if g in crit:
-            need = floor(looks) if floor else None
-            row.update(critical=True, cases_needed=need,
-                       holds=bool(pb is not None and complete and pb.upper <= pb.margin
-                                  and need is not None and len(ps) >= need))
+            row.update(critical=True, cases_needed=need)
         out.append(row)
     return out
 
@@ -179,6 +193,72 @@ def apply_segments(v: dict, segs: list) -> dict:
                     f"{s['cases']} case(s) and is not proven to hold on its own; it needs about "
                     f"{s['cases_needed']}")
     return v
+
+
+def margin_terms(v: dict, price: Optional[float]) -> Optional[dict]:
+    """Gross margin per resolved outcome on each side, for a team that charges ``price`` per
+    outcome (a ticket, a task) and pays for every attempt (MAR-2394). Advice only: the decision
+    does not move. None with no price; a side with no cost or no passes reads None."""
+    if price is None:
+        return None
+    if price <= 0:
+        raise ValueError(f"--price is what one outcome sells for, above 0; got {price}")
+    n = v.get("cases") or 0
+    sides = {}
+    for side in ("baseline", "candidate"):
+        cpc, passed = v.get(f"{side}_cost_per_case"), v.get(f"{side}_passed") or 0
+        if cpc is None or not n or not passed:
+            sides[side] = None
+            continue
+        per_outcome = cpc * n / passed  # attempts that fail are paid for too
+        sides[side] = {"pass_rate": round(passed / n, 4),
+                       "cost_per_outcome": round(per_outcome, 6),
+                       "gross_margin": round((price - per_outcome) / price, 4),
+                       "break_even_cost_per_case": round(price * passed / n, 6)}
+    b, c = sides["baseline"], sides["candidate"]
+    if b and c:
+        why = (f"at ${price:g} an outcome: gross margin {b['gross_margin']:.0%} today, "
+               f"{c['gross_margin']:.0%} with the change")
+    elif b or c:
+        why = f"at ${price:g} an outcome: only one side has a cost and a pass to compute it"
+    else:
+        why = "no cost per case or no passes, so no margin can be computed"
+    note = "from your eval cases; a production mix of harder cases moves it"
+    if (v.get("repeats") or 1) > 1:
+        note += (f"; each case ran {v['repeats']} times and passes only if every run passed, "
+                 "so a single production attempt may cost and pass differently")
+    if (v.get("judge") or {}).get("trusted") is False:
+        note += "; the passes come from a judge this verdict does not trust"
+    return {"price_per_outcome": price, **sides, "why": why, "note": note}
+
+
+def split_terms(v: dict) -> Optional[dict]:
+    """MAR-2392, route by difficulty: when a change is proven worse in some segments, which
+    segments it is proven to hold in on their own, so the person merging can send those to the
+    candidate and keep the rest on the baseline. Advice only, never a ship: the decision on the
+    whole change stays ``do_not_ship``. None unless a segment is proven worse and the answer is
+    still a quality reading (``worse_in_segment`` or ``worse``) at the end: a refusal, a failed
+    rule or a judge that is not trusted wins, since a ``holds`` read through an untrusted judge
+    is no proof. A broken release rule withdraws it (the broken case may sit in a segment it
+    would route), and so does a dearer candidate: routing work to a model that holds but costs
+    more buys nothing. With the cost unknown, the advice says so. Cases with no segment label
+    are never routed."""
+    segs = v.get("segments") or []
+    if (v.get("quality") not in ("worse_in_segment", "worse") or not any(s["worse"] for s in segs)
+            or not (v.get("judge") or {}).get("trusted", True)
+            or (v.get("rules") or {}).get("vetoed_by") or v.get("cost") == "dearer"):
+        return None
+    ship = [s["segment"] for s in segs if s.get("holds") and not s["worse"]]
+    keep = [s["segment"] for s in segs if s["segment"] not in ship]
+    if ship:
+        why = (f"proven to hold in {', '.join(ship)} on their own cases: route those to the "
+               f"candidate and keep {', '.join(keep)} on the baseline; cases with no segment "
+               "label stay on the baseline"
+               + ("; the cost per case is not known, so check it is lower before routing"
+                  if v.get("cost") not in ("cheaper", "same") else ""))
+    else:
+        why = "no segment is proven to hold on its own cases, so nothing can be routed to it"
+    return {"ship_in": ship, "keep_baseline_in": keep, "why": why}
 
 
 def decision_terms(pb, complete: bool, cost: dict, n: int, floor: int, pairs: list,
@@ -374,10 +454,22 @@ CAPPED = "cut off by the output limit"
 def explain_terms(ev: Evidence, v: dict) -> dict:
     """Fields that explain a verdict and never move it: ``capped_failures`` (the candidate's
     answers cut off by the output limit; the replay leaves them unanswered, never graded as
-    fails) and, when the decision is ``not_enough_evidence``, ``settle`` (the plan's case counts
-    plus whether the gap is smaller than the measured run-to-run flip rate)."""
+    fails), ``scoring`` (what grading the answers cost, next to what the models cost -- build
+    list item 7) and, when the decision is ``not_enough_evidence``, ``settle`` (the plan's case
+    counts plus whether the gap is smaller than the measured run-to-run flip rate)."""
+    from margin_referee import scoring
     out = {"capped_failures": sorted(str(u[0]) for u in ev.unanswered
-                                     if u[1] == "candidate" and CAPPED in str(u[-1]))}
+                                     if u[1] == "candidate" and CAPPED in str(u[-1])),
+           # Both sides of every paired case were graded. A declared judge false-pass rate is
+           # how a team says a model judge scored these answers; the referee never calls one
+           # itself, so when that is declared the judge's spend and count are the team's to
+           # supply and are reported as not recorded until they do.
+           "scoring": scoring.report(
+               2 * len(ev.pairs),
+               # A declared judge false-pass rate is a team saying a model judge graded these
+               # answers; otherwise the source itself says what graded them.
+               scored_by=(scoring.MODEL_JUDGE if ev.judge_false_pass_rate else ev.scored_by),
+               application_spend_usd=ev.spend_usd or None)}
     capped = out["capped_failures"]
     if capped and not ev.refused:
         which = "all" if len(capped) == len(ev.unanswered) else f"{len(capped)} of"
@@ -417,6 +509,10 @@ OPTIONAL_NEXT = (" Nothing here shows the change is better or worse. If the swit
 def next_step(ev: Evidence, v: dict) -> str:
     """What to do about a too-close-to-call answer, in plain words. The reason is picked in this
     order: cases with no gradable answer, then run-to-run noise, then size."""
+    if v.get("quality") == "judge_not_trusted":
+        return ("Measure the judge before reading this result: label outputs it was not tuned on, "
+                "work out its TPR and TNR, and pass --judge-tpr and --judge-tnr. Adding cases will "
+                "not settle it.")
     if v["unanswered"]:
         fix = ("raise --max-tokens" if v.get("capped_failures")
                else "rerun the cases that errored or were skipped in your eval run")
@@ -437,6 +533,116 @@ def next_step(ev: Evidence, v: dict) -> str:
                   "More cases like these will not settle it: the gap is too close to what the "
                   "bar allows. Add cases that tell the two models apart, then run it again.")
     return FORCED_NEXT if ev.forced else reason + OPTIONAL_NEXT
+
+
+#: A model judge's TPR and TNR must each reach this on held-out human labels before a verdict
+#: graded by it can say ship (MAR-2383). Margin's product holds a judge criterion to the same bar.
+JUDGE_BAR = 0.8
+
+
+#: Model-name prefixes to the family that made them, for names with no ``provider/`` part.
+FAMILIES = (("claude", "anthropic"), ("gpt", "openai"), ("gemini", "google"),
+            ("gemma", "google"), ("llama", "meta"), ("grok", "xai"), ("deepseek", "deepseek"),
+            ("mistral", "mistral"), ("mixtral", "mistral"), ("qwen", "qwen"), ("glm", "z-ai"),
+            ("command", "cohere"), ("nova", "amazon"))
+#: ``provider/`` parts that name a maker, spelled as gateways spell them.
+MAKERS = {"anthropic": "anthropic", "openai": "openai", "google": "google", "meta": "meta",
+          "meta-llama": "meta", "x-ai": "xai", "xai": "xai", "deepseek": "deepseek",
+          "mistral": "mistral", "mistralai": "mistral", "qwen": "qwen", "z-ai": "z-ai",
+          "cohere": "cohere", "amazon": "amazon"}
+
+
+def family(model: str) -> str:
+    """The family a model id belongs to (``openai/gpt-6-luna``, ``azure/gpt-4o`` and
+    ``gpt-4.1`` are all ``openai``); empty when the name says nothing we can read, which is
+    never taken to mean two models share a family."""
+    m = (model or "").strip().lower()
+    if "/" in m:  # a part that names no maker (openrouter/, azure/, bedrock/) only says who
+        head, rest = m.split("/", 1)  # served it: read what follows
+        return MAKERS.get(head) or family(rest)
+    if "." in m and m.split(".", 1)[0] in MAKERS:  # bedrock's anthropic.claude-3
+        return MAKERS[m.split(".", 1)[0]]
+    if len(m) >= 2 and m[0] == "o" and m[1] in "134" and (len(m) == 2 or m[2] == "-"):
+        return "openai"  # o1, o3-mini, o4-mini; never o3000
+    return next((f for p, f in FAMILIES if m.startswith(p)), "")
+
+
+def judge_terms(*, model_judge: bool, false_pass_rate: float = 0.0,
+                tpr: Optional[float] = None, tnr: Optional[float] = None,
+                judge_model: str = "", baseline_model: str = "",
+                candidate_model: str = "") -> Optional[dict]:
+    """What graded the verdict and whether that judge has earned trust. None for a code check.
+
+    A declared false-pass rate is a measured TPR (1 minus it). A judge is trusted only when BOTH
+    rates are measured and each is at or above :data:`JUDGE_BAR`: a judge that passes everything
+    has a perfect TNR and finds no failure, and one that fails everything is the reverse.
+
+    MAR-2393: a judge from the CANDIDATE's family (and not the baseline's) is not trusted for a
+    ship whatever its TPR and TNR, because models grade their own family's output kindly and an
+    agreement rate measured on labels cannot show a lean toward one side. The bias favours the
+    candidate, so a loss found through it still stands (apply_judge only withholds a ship). A
+    judge from the baseline's family leans the other way: noted, never blocking.
+    """
+    if not (model_judge or false_pass_rate or tpr is not None or tnr is not None):
+        return None
+    jf, bf, cf = family(judge_model), family(baseline_model), family(candidate_model)
+    named = [(x, f) for x, f in ((judge_model, jf), (baseline_model, bf),
+                                  (candidate_model, cf)) if x]
+    leans = ("candidate" if jf and jf == cf and jf != bf else
+             "baseline" if jf and jf == bf and jf != cf else
+             "unknown" if judge_model and any(not f for _, f in named) else "")
+    if tpr is None and false_pass_rate:
+        tpr = 1.0 - false_pass_rate
+    missing = [n for n, x in (("TPR", tpr), ("TNR", tnr)) if x is None]
+    low = [f"{n} {x:.0%}" for n, x in (("TPR", tpr), ("TNR", tnr))
+           if x is not None and x < JUDGE_BAR]
+    why = ("its agreement with human labels was never measured" if len(missing) == 2 else
+           f"its {missing[0]} was not measured" if missing else
+           f"its {' and '.join(low)} is below {JUDGE_BAR:.0%}" if low else
+           f"its TPR {tpr:.0%} and TNR {tnr:.0%} clear {JUDGE_BAR:.0%} on held-out labels")
+    out = {"graded_by": "model judge", "tpr": tpr, "tnr": tnr, "bar": JUDGE_BAR,
+           "trusted": not missing and not low, "why": why}
+    if judge_model:
+        out.update(judge_model=judge_model, leans_toward=leans or None)
+    if leans == "candidate":
+        out.update(trusted=False, why=(
+            f"it is from the candidate's own family ({jf}) and the baseline is not, and models "
+            "grade their own family's output kindly; grade with a judge from another family"))
+    elif leans == "unknown":
+        out["note"] = ("a model id here names no family we can read, so whether the judge leans "
+                       "toward one side was not checked")
+    elif leans == "baseline":
+        out["note"] = (f"the judge is from the baseline's family ({jf}), so it leans against the "
+                       "candidate: a ship found through it is conservative")
+    return out
+
+
+def apply_judge(v: dict, terms: Optional[dict]) -> dict:
+    """A verdict graded by a judge that has not earned trust cannot say ship. Re-applicable: a
+    second call first restores what the scores alone said, so new judge numbers can lift it."""
+    prior = (v.get("judge") or {}).get("on_scores_alone")
+    if prior:
+        v.update(prior)
+    held = (v.get("judge") or {}).get("split_route_withheld")
+    if held:
+        v["split_route"] = held
+    v.pop("judge", None)
+    if terms is None:
+        return v
+    v["judge"] = dict(terms)
+    if not terms["trusted"] and v.get("split_route"):
+        # a segment's "holds" through this judge is no proof; kept aside so a re-application
+        # with trusted numbers restores it
+        v["judge"]["split_route_withheld"] = v.pop("split_route")
+    if not terms["trusted"] and v["decision"] in ("ship", "ship_if_worth_the_cost"):
+        v["judge"]["on_scores_alone"] = {k: v.get(k) for k in ("decision", "quality", "why",
+                                                               "promoted")}
+        v["decision"], v["quality"], v["promoted"] = ("not_enough_evidence",
+                                                      "judge_not_trusted", False)
+        v["why"] = (f"it holds on the judge's scores, but the judge is not trusted yet: "
+                    f"{terms['why']}. Label outputs to measure it (TPR and TNR at or above "
+                    f"{JUDGE_BAR:.0%} on held-out labels), then give both")
+    return v
 
 
 def decide(ev: Evidence) -> dict:
@@ -507,7 +713,16 @@ def decide(ev: Evidence) -> dict:
         v = rules_mod.apply(v, rules_mod.terms(ev.rules, ev.pairs, ev.rule_fails,
                                                ev.group_of))
     v = apply_preflight(v, ev.preflight, ev.refused)
+    from margin_referee import scoring
+    v = apply_judge(v, judge_terms(model_judge=ev.scored_by == scoring.MODEL_JUDGE,
+                                   false_pass_rate=ev.judge_false_pass_rate,
+                                   tpr=ev.judge_tpr, tnr=ev.judge_tnr,
+                                   judge_model=ev.judge_model, baseline_model=ev.baseline_model,
+                                   candidate_model=ev.candidate_model))
     v["promoted"] = v["decision"] == "ship" and v["cost"] == "cheaper"
+    split = split_terms(v)
+    if split:
+        v["split_route"] = split
     v["plan"] = plan_terms(ev, v, k, units)
     v.update(explain_terms(ev, v))
     return v

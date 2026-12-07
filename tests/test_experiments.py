@@ -115,3 +115,36 @@ def test_cli_holds_the_bar_on_true_rates_given_a_judge_false_pass_rate(tmp_path,
                      "--judge-false-pass-rate", "0.5"]) == 2
     v = json.loads(capsys.readouterr().out)
     assert v["judge_false_pass_rate"] == 0.5 and v["decision"] == "not_enough_evidence"
+
+
+def test_price_adds_gross_margin_per_resolved_outcome_and_leaves_the_decision(tmp_path, capsys):
+    """MAR-2394: a team that charges per outcome pays for every attempt. --price adds the margin
+    per RESOLVED outcome on each side; the decision is the same as without it."""
+    b, c = tmp_path / "b.jsonl", tmp_path / "c.jsonl"
+    b.write_text("\n".join(json.dumps(e) for e in BASE))
+    c.write_text("\n".join(json.dumps(e) for e in CHEAP))
+    assert cli.main(["check", str(b), str(c), "--scorer", "correct"]) == 0
+    plain = json.loads(capsys.readouterr().out)
+    assert "margin" not in plain
+    assert cli.main(["check", str(b), str(c), "--scorer", "correct", "--price", "0.05"]) == 0
+    out = capsys.readouterr()
+    v = json.loads(out.out)
+    assert v["decision"] == plain["decision"]
+    m = v["margin"]
+    assert m["baseline"]["gross_margin"] == 0.8 and m["candidate"]["gross_margin"] == 0.96
+    assert "Margin: at $0.05 an outcome: gross margin 80% today, 96% with the change" in out.err
+
+
+def test_margin_charges_failed_attempts_to_the_outcomes_that_pass():
+    from margin_referee.decide import margin_terms
+    v = {"cases": 100, "baseline_passed": 50, "candidate_passed": 0,
+         "baseline_cost_per_case": 0.01, "candidate_cost_per_case": 0.001}
+    m = margin_terms(v, 0.10)
+    assert m["baseline"]["cost_per_outcome"] == 0.02  # two attempts per resolved outcome
+    assert m["baseline"]["gross_margin"] == 0.8
+    assert m["baseline"]["break_even_cost_per_case"] == 0.05
+    assert m["candidate"] is None  # nothing resolved, no margin to state
+    assert margin_terms(v, None) is None
+    import pytest
+    with pytest.raises(ValueError):
+        margin_terms(v, 0)

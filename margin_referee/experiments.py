@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 from typing import Iterable, Optional
 
-from margin_referee import rules as rules_mod
+from margin_referee import rules as rules_mod, scoring
 from margin_referee.decide import Evidence, decide
 
 API = "https://api.braintrust.dev"
@@ -158,10 +158,17 @@ def output_fails(rows: Iterable[tuple], rules) -> dict:
     return out
 
 
-def paired_fails(b: dict, c: dict) -> dict:
+def paired_fails(b: dict, c: dict, rules=None) -> dict:
     """``{case key: {"baseline": [...], "candidate": [...]}}`` for the cases both sides have an
-    output for; a case missing from either is unchecked."""
-    return {k: {"baseline": b[k], "candidate": c[k]} for k in b.keys() & c.keys()}
+    output for; a case missing from either is unchecked. With ``rules``, a ``same_shape`` rule
+    is decided here, where both sides' shapes are known."""
+    out = {}
+    for k in b.keys() & c.keys():
+        bb, cc = (rules_mod.pair_shapes(rules, b[k], c[k]) if rules is not None
+                  else ([x for x in b[k] if not x.startswith(rules_mod.SHAPE)],
+                        [x for x in c[k] if not x.startswith(rules_mod.SHAPE)]))
+        out[k] = {"baseline": bb, "candidate": cc}
+    return out
 
 
 def judge(b: dict, c: dict, *, reasons: Optional[dict] = None, cost_missing: str = "unknown",
@@ -207,10 +214,12 @@ def compare(baseline: list[dict], candidate: list[dict], *, scorer: str, thresho
     if rules is not None:
         fails = paired_fails(*(output_fails(((_key(e), e["output"]) for e in _roots(side)
                                              if "output" in e), rules)
-                               for side in (baseline, candidate)))
+                               for side in (baseline, candidate)), rules=rules)
     v = judge(b, c, candidates_tried=candidates, critical=critical, stopped=stopped,
               rules=rules, rule_fails=fails, judge_false_pass_rate=judge_false_pass_rate,
               max_drop=max_drop,
+              # an export's scorer may be a code evaluator or a model grader; it does not say
+              scored_by=scoring.UNKNOWN,
               cost_missing_why="the exports carry no estimated_cost",
               seg_of={**segments(baseline), **segments(candidate)},
               group_of={**groups(baseline), **groups(candidate)})
@@ -301,7 +310,10 @@ def promptfoo_compare(baseline_text: str, candidate_text: str, *,
     priced = [x[1] is not None for side in (b, c) for x in side.values()]
     v = judge(b, c, reasons={"baseline": b_why, "candidate": c_why}, candidates_tried=candidates,
               critical=critical, judge_false_pass_rate=judge_false_pass_rate,
-              max_drop=max_drop, cost_missing="unknown" if any(priced) else "not_recorded",
+              max_drop=max_drop,
+              # a promptfoo assert is a code check or an llm-rubric; the file does not say which
+              scored_by=scoring.UNKNOWN,
+              cost_missing="unknown" if any(priced) else "not_recorded",
               cost_missing_why=("some results carry no cost" if any(priced)
                                 else "the results carry no cost"))
     v.update(source="promptfoo", spend_usd=0.0,

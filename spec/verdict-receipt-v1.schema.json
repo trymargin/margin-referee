@@ -42,6 +42,22 @@
         },
         "candidatesTried": {"type": ["integer", "null"]},
         "costPerCase": {"type": "object", "required": ["baseline", "candidate"]},
+        "scoring": {
+          "type": "object",
+          "description": "both halves of the bill: what the models cost and what grading them cost; a figure that was not recorded is null, never 0",
+          "required": ["graded", "gradedBy", "samplingRate", "applicationSpendUsd", "scorerSpendUsd", "scorerShare", "says"],
+          "properties": {
+            "graded": {"type": "integer", "minimum": 0},
+            "gradedBy": {"type": "object", "required": ["codeCheck", "modelJudge"],
+                         "properties": {"codeCheck": {"type": ["integer", "null"]},
+                                        "modelJudge": {"type": ["integer", "null"]}}},
+            "samplingRate": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+            "applicationSpendUsd": {"type": ["number", "null"], "minimum": 0},
+            "scorerSpendUsd": {"type": ["number", "null"], "minimum": 0},
+            "scorerShare": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+            "says": {"type": "string"}
+          }
+        },
         "segments": {"type": "array"},
         "worseCases": {"type": "array"},
         "releaseRules": {"type": ["object", "null"],

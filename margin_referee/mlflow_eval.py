@@ -39,7 +39,7 @@ import json
 import math
 from typing import Optional
 
-from margin_referee import experiments
+from margin_referee import experiments, scoring
 
 REQUEST_ID = "mlflow.eval.requestId"
 _WORDS = {"yes": 1.0, "true": 1.0, "no": 0.0, "false": 0.0}
@@ -169,10 +169,13 @@ def compare(baseline: list, candidate: list, *, scorer: str, threshold: float = 
     b, b_why, b_n = cases(baseline, scorer, threshold)
     c, c_why, c_n = cases(candidate, scorer, threshold)
     fails = None if rules is None else experiments.paired_fails(
-        *(experiments.output_fails(outputs(side), rules) for side in (baseline, candidate)))
+        *(experiments.output_fails(outputs(side), rules) for side in (baseline, candidate)),
+        rules=rules)
     v = experiments.judge(
         b, c, reasons={"baseline": b_why, "candidate": c_why}, candidates_tried=candidates,
         judge_false_pass_rate=judge_false_pass_rate, max_drop=max_drop,
+        # an MLflow scorer may be code or a model grader; the export does not say
+        scored_by=scoring.UNKNOWN,
         critical=critical, stopped=stopped, rules=rules, rule_fails=fails,
         cost_missing="not_recorded", cost_missing_why="MLflow rows carry no cost",
         seg_of={**_labels(baseline, experiments.segment_of),

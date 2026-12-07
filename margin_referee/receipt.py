@@ -70,6 +70,26 @@ def release_rules(v: dict) -> Optional[dict]:
             "vetoedBy": r.get("vetoed_by") or [], "unchecked": r.get("unchecked")}
 
 
+def scoring(v: dict) -> Optional[dict]:
+    """Both halves of the bill: what the models cost, and what grading them cost.
+
+    Present only when the verdict carries it, so a receipt written before this field existed
+    still reads. A number that was not recorded stays null: a reader must be able to tell
+    "grading cost nothing" from "grading spend was not measured" (build list item 7)."""
+    s = v.get("scoring")
+    if not isinstance(s, dict):
+        return None
+    by = s.get("graded_by") or {}
+    return {"graded": s.get("graded"),
+            "gradedBy": {"codeCheck": by.get("code_check"),
+                         "modelJudge": by.get("model_judge")},
+            "samplingRate": s.get("sampling_rate"),
+            "applicationSpendUsd": s.get("application_spend_usd"),
+            "scorerSpendUsd": s.get("scorer_spend_usd"),
+            "scorerShare": s.get("scorer_share"),
+            "says": s.get("summary")}
+
+
 def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_level: str,
               created_at: str, verdict_id: Optional[str] = None,
               cases_digest: Optional[str] = None) -> dict:
@@ -77,6 +97,7 @@ def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_
     verdict does not carry is null, never a default."""
     gap = v.get("quality_gap") or {}
     rerun = v.get("rerun_variance")
+    bill = scoring(v)
     rule = {
         "metric": "pass rate on the same cases, candidate against baseline",
         "bar": PARITY_BAR,
@@ -115,6 +136,7 @@ def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_
             "candidatesTried": v.get("candidates_tried"),
             "costPerCase": {"baseline": v.get("baseline_cost_per_case"),
                             "candidate": v.get("candidate_cost_per_case")},
+            **({"scoring": bill} if bill else {}),
             "segments": v.get("segments") or [],
             "worseCases": v.get("worse_cases") or [],
             "releaseRules": release_rules(v),

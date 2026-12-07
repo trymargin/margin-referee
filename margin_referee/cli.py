@@ -198,6 +198,21 @@ def _rules(a):
         raise SystemExit(f"--rules: {exc}")
 
 
+#: Sources that carry each case's output, so the default checks can run on them (MAR-2386).
+#: Harbor and promptfoo results hold no answer text, and refuse rules.
+_OUTPUT_SOURCES = ("braintrust", "langsmith", "inspect", "mlflow", "datadog", "langfuse",
+                   "openai-evals", "deepeval")
+
+
+def _default_rules(a, pf: bool):
+    """With no ``--rules``: empty answers and a changed answer shape are checked anyway, on a
+    source that carries outputs. ``--no-default-rules`` turns this off."""
+    if pf or getattr(a, "no_default_rules", False) or a.source not in _OUTPUT_SOURCES:
+        return None
+    from margin_referee import rules
+    return rules.defaults()
+
+
 # The site's three answers. The JSON keeps ``decision`` (scripts read it); ``answer`` and the
 # stderr line say it the way a person reads it (a prospect walkthrough, 2026-11-28, had to map
 # ship/do_not_ship/not_enough_evidence to holds up/got worse/too close to call by hand).
@@ -288,6 +303,28 @@ def _next_block(v: dict) -> str:
     return text
 
 
+def _scoring_line(v: dict) -> str:
+    """What grading the answers cost, next to the bar and before the answer (build list item 7):
+    both halves of the bill in one screen, and the answer stays the last line."""
+    s = v.get("scoring")
+    if not isinstance(s, dict) or not s.get("summary"):
+        return ""
+    out = "Scoring: " + s["summary"]
+    if s.get("note"):
+        out += "; " + s["note"]
+    return out + "\n"
+
+
+def _with_margin(a, v: dict) -> None:
+    """Add ``margin`` when ``--price`` was given (MAR-2394). Advice: the decision is untouched."""
+    try:
+        m = decide_mod.margin_terms(v, getattr(a, "price", None))
+    except ValueError as exc:
+        raise SystemExit(str(exc))
+    if m:
+        v["margin"] = m
+
+
 def _report(v: dict) -> None:
     bar = v.get("bar")
     allows = (v.get("quality_gap") or {}).get("bar_allows_points")
@@ -297,7 +334,10 @@ def _report(v: dict) -> None:
         bar_line = (f"Bar: {bar['says']}"
                     + (f"; here a drop of at most {abs(allows):g} points" if here else "") + "\n")
     # the answer stays the last line, and Next stays the first
-    print(_next_block(v) + _size_line(v) + bar_line + _plain(v), file=sys.stderr)
+    m = v.get("margin")
+    margin_line = f"Margin: {m['why']} ({m['note']})\n" if m else ""
+    print(_next_block(v) + _size_line(v) + bar_line + margin_line + _scoring_line(v) + _plain(v),
+          file=sys.stderr)
 
 
 def _judge(a) -> int:
@@ -350,6 +390,7 @@ def _replay(a) -> int:
         code, v = _replay_one(a, parsed, _endpoint(a.baseline_endpoint, a.baseline),
                               _endpoint(a.candidate_endpoint, a.candidate), change, tools,
                               a.cap, 0, a.receipt, a.cases_out)
+        _with_margin(a, v)
         print(json.dumps(v, indent=1))
         _report(v)
         return code
@@ -370,6 +411,7 @@ def _replay(a) -> int:
             "." + "".join(c if c.isalnum() else "-" for c in m) + ".jsonl"))
         code, v = _replay_one(a, parsed, ep, ep, change, tools, a.cap / len(models),
                               len(models) - 1, rc, co)
+        _with_margin(a, v)
         verdicts.append({"model": m, **v})
         codes.append(code)  # the answer's code, as for one model
         print(f"{m}: {ANSWER.get(v['decision'], v['decision'])}", file=sys.stderr)
@@ -463,8 +505,57 @@ def _draft_tool_cases(a) -> int:
     return 2 if short else 0
 
 
+#: Sources whose ``cases(rows, scorer, threshold)`` gives per-case grades, so flips are counted.
+_CASE_GRADES = ("inspect", "mlflow", "datadog", "langfuse", "harbor", "openai-evals")
+
+
+def _second_judge(a, kw: dict, md, pf: bool, v: dict) -> dict:
+    """MAR-2383: the same verdict under a second judge's scores. A ship that the second judge
+    does not also give is not proven: it rests on which judge graded it."""
+    if pf or a.source == "deepeval":
+        raise SystemExit("--second-scorer names a second score in the same exports; "
+                         f"--source {a.source} reads one pass/fail per case")
+    if a.second_scorer == a.scorer:
+        raise SystemExit("--second-scorer must name a different score than --scorer")
+    first = a.scorer
+    try:
+        a.scorer = a.second_scorer
+        v2 = _verdict(a, kw, md, pf)
+    finally:
+        a.scorer = first
+    # Both sides are compared on what the SCORES say: judge trust is settled separately (the
+    # TPR/TNR the team measured), so an untrusted-judge hold must not read as a disagreement.
+    d1 = ((v.get("judge") or {}).get("on_scores_alone") or {}).get("decision") or v["decision"]
+    d2 = ((v2.get("judge") or {}).get("on_scores_alone") or {}).get("decision") or v2["decision"]
+    out = {"scorer": a.second_scorer, "decision": d2,
+           "baseline_passed": v2["baseline_passed"], "candidate_passed": v2["candidate_passed"],
+           "cases": v2["cases"], "same_decision": d2 == d1}
+    if a.source in _CASE_GRADES:
+        import importlib
+        mod = importlib.import_module("margin_referee." + {
+            "inspect": "inspect_log", "mlflow": "mlflow_eval", "datadog": "datadog_experiment",
+            "langfuse": "langfuse_experiment", "harbor": "harbor_job",
+            "openai-evals": "openai_evals"}[a.source])
+        flips = {}
+        for side, path in (("baseline", a.baseline), ("candidate", a.candidate)):
+            rows = mod.load(path)
+            g1, g2 = (mod.cases(rows, sc, a.threshold)[0] for sc in (first, a.second_scorer))
+            flips[side] = sorted(k for k in g1.keys() & g2.keys() if g1[k][0] != g2[k][0])
+        out["flipped"] = {s: len(x) for s, x in flips.items()}
+        out["flipped_examples"] = {s: x[:5] for s, x in flips.items()}
+    if not out["same_decision"] and v["decision"] in ("ship", "ship_if_worth_the_cost"):
+        out["on_first_judge_alone"] = {k: v.get(k) for k in ("decision", "quality", "why")}
+        v["decision"], v["quality"], v["promoted"] = ("not_enough_evidence",
+                                                      "depends_on_the_judge", False)
+        v["why"] = (f"it holds when graded by {first}, but graded by {a.second_scorer} the "
+                    f"verdict is {d2}: the result rests on which judge graded it")
+        for k in ("settle", "changed_cases", "next"):
+            v.pop(k, None)
+    v["second_judge"] = out
+    return v
+
+
 def _check(a) -> int:
-    from margin_referee import deepeval_run, experiments, inspect_log, langsmith, mlflow_eval
     md = _max_drop(a)
     pf = a.source == "promptfoo"
     if pf and (a.scorer or a.rules):
@@ -484,8 +575,45 @@ def _check(a) -> int:
         raise SystemExit("one promptfoo file for both sides: name each side's provider with "
                          "--baseline-provider and --candidate-provider")
     kw = dict(threshold=a.threshold, candidates=a.candidates, critical=tuple(a.critical or ()),
-              rules=_rules(a),  # before either experiment is read
+              rules=_rules(a) or _default_rules(a, pf),  # before either experiment is read
               judge_false_pass_rate=a.judge_false_pass_rate, max_drop=md)
+    v = _verdict(a, kw, md, pf)
+    if a.judge_tpr is not None or a.judge_tnr is not None or a.judge_model:
+        for name, x in (("--judge-tpr", a.judge_tpr), ("--judge-tnr", a.judge_tnr)):
+            if x is not None and not 0.0 <= x <= 1.0:
+                raise SystemExit(f"{name} is a rate between 0 and 1, got {x}")
+        # Measured numbers lift or lower the judge's standing; they never touch the bound.
+        v = decide_mod.apply_judge(v, decide_mod.judge_terms(
+            model_judge=True, false_pass_rate=a.judge_false_pass_rate,
+            tpr=a.judge_tpr, tnr=a.judge_tnr, judge_model=a.judge_model or "",
+            baseline_model=a.baseline_model or "", candidate_model=a.candidate_model or ""))
+        v["promoted"] = v["decision"] == "ship" and v["cost"] == "cheaper"
+        if v["decision"] != "not_enough_evidence":  # advice written for the held-back verdict
+            for k in ("settle", "changed_cases", "next"):
+                v.pop(k, None)
+    if a.second_scorer:
+        v = _second_judge(a, kw, md, pf, v)
+    base, cand = a.baseline, a.candidate
+    if pf and a.baseline_provider:
+        base, cand = (f"{a.baseline}#{a.baseline_provider}",
+                      f"{a.candidate}#{a.candidate_provider or ''}")
+    v.update(baseline=base, candidate=cand,
+             answer=ANSWER.get(v["decision"], v["decision"]))
+    _bar(v, md)
+    if a.forced and v.get("next"):  # the forced advice does not depend on the reason
+        v["next"] = decide_mod.FORCED_NEXT
+    _with_margin(a, v)
+    print(json.dumps(v, indent=1))
+    _report(v)
+    _write_receipt(a, v, base, cand)
+    return _exit(v)
+
+
+def _verdict(a, kw: dict, md, pf: bool) -> dict:
+    """One verdict on the two experiments, graded by ``a.scorer``."""
+    from margin_referee import (datadog_experiment, deepeval_run, experiments, harbor_job,
+                                inspect_log, langfuse_experiment, langsmith, mlflow_eval,
+                                openai_evals)
     if pf:
         try:
             v = experiments.promptfoo_compare(
@@ -502,13 +630,15 @@ def _check(a) -> int:
                                      **{k: x for k, x in kw.items() if k != "threshold"})
         except (ValueError, OSError) as exc:
             raise SystemExit(f"deepeval: {exc}")
-    elif a.source in ("inspect", "mlflow"):
-        mod = inspect_log if a.source == "inspect" else mlflow_eval
+    elif a.source in ("inspect", "mlflow", "datadog", "langfuse", "harbor", "openai-evals"):
+        mod = {"inspect": inspect_log, "mlflow": mlflow_eval, "datadog": datadog_experiment,
+               "langfuse": langfuse_experiment, "harbor": harbor_job,
+               "openai-evals": openai_evals}[a.source]
         try:
             sides = [mod.load(x) for x in (a.baseline, a.candidate)]
-        except ValueError as exc:
+            v = mod.compare(*sides, scorer=a.scorer, **kw)
+        except (ValueError, OSError) as exc:
             raise SystemExit(f"{a.source}: {exc}")
-        v = mod.compare(*sides, scorer=a.scorer, **kw)
     elif a.source == "langsmith" or "ls:" in (a.baseline[:3], a.candidate[:3]):
         v = langsmith.compare(langsmith.load(a.baseline), langsmith.load(a.candidate),
                               key=a.scorer, **kw)
@@ -517,19 +647,7 @@ def _check(a) -> int:
         v = experiments.compare(replay.side_events(experiments.load(a.baseline), "baseline"),
                                 replay.side_events(experiments.load(a.candidate), "candidate"),
                                 scorer=a.scorer, **kw)
-    base, cand = a.baseline, a.candidate
-    if pf and a.baseline_provider:
-        base, cand = (f"{a.baseline}#{a.baseline_provider}",
-                      f"{a.candidate}#{a.candidate_provider or ''}")
-    v.update(baseline=base, candidate=cand,
-             answer=ANSWER.get(v["decision"], v["decision"]))
-    _bar(v, md)
-    if a.forced and v.get("next"):  # the forced advice does not depend on the reason
-        v["next"] = decide_mod.FORCED_NEXT
-    print(json.dumps(v, indent=1))
-    _report(v)
-    _write_receipt(a, v, base, cand)
-    return _exit(v)
+    return v
 
 
 def _noise_line(p: dict) -> str:
@@ -548,7 +666,7 @@ def _noise_line(p: dict) -> str:
 
 def _noise(a) -> int:
     """0 with a report, 2 when there is nothing to compare (one run, no split asked for)."""
-    from margin_referee import checkup, inspect_log, mlflow_eval, noise
+    from margin_referee import checkup, inspect_log, mlflow_eval, noise, scoring
     if a.source != "results" and not a.scorer:
         raise SystemExit(f"--source {a.source} needs --scorer: the score that decides pass or "
                          "fail")
@@ -577,7 +695,11 @@ def _noise(a) -> int:
                                  f"{len(runs)} runs, so compare them as they are")
             r = noise.split(next(iter(runs.values())), a.split_seed, a.splits, a.points)
         else:
-            r = noise.report(runs, a.points)
+            # a replay results file was graded by each case's own check; an eval export's
+            # grader is not recorded, so neither is what grading it cost (item 7)
+            r = noise.report(runs, a.points,
+                             scored_by=scoring.CODE_CHECK if a.source == "results"
+                             else scoring.UNKNOWN)
     except noise.NeedsSecondRun as exc:
         print(json.dumps({"error": str(exc), "runs": list(runs)}, indent=1))
         return 2
@@ -643,7 +765,8 @@ def _ontology_sql(a) -> int:
                 for side, arm in (("baseline", a.baseline_arm), ("candidate", a.candidate_arm))),
             *([f"  {v['cache']['line']}"] if v["cache"]["line"] else []),
             *(f"  {s['segment']}: {s['cases']} questions, won {s['won']}, lost {s['lost']}"
-              + (", worse" if s["worse"] else "") for s in v["segments"])]))
+              + (", worse" if s["worse"] else "") for s in v["segments"]),
+            *([f"  split route: {v['split_route']['why']}"] if v.get("split_route") else [])]))
     _write_receipt(a, v, a.baseline_arm, a.candidate_arm)
     return _exit(v)
 
@@ -699,6 +822,7 @@ def main(argv=None) -> int:
     r.add_argument("--baseline", default="")
     r.add_argument("--candidate", default="")
     r.add_argument("--cap", type=float, required=True, help="the most this replay may spend, USD")
+    r.add_argument("--price", type=float, metavar="USD", help="what one outcome (a ticket, a task) sells for: adds gross margin per resolved outcome on each side")
     r.add_argument("--cases-out", metavar="FILE",
                    help="write every case, side and run (id, segment, passed, cost, model) as "
                         "JSONL; `noise` and `check` read it as it is (with --models, one file "
@@ -762,7 +886,8 @@ def main(argv=None) -> int:
                         "and deepeval (DeepEval without it: every metric must pass)")
     c.add_argument("--threshold", type=float, default=1.0, help="a pass is a score >= this")
     c.add_argument("--source", choices=("braintrust", "langsmith", "inspect", "mlflow",
-                                        "promptfoo", "deepeval"),
+                                        "promptfoo", "deepeval", "datadog", "langfuse",
+                                        "harbor", "openai-evals"),
                    default="braintrust",
                    help="what an exported FILE holds (ls: and bt: say so themselves): inspect "
                         "is an Inspect .eval or .json log; mlflow is a results table "
@@ -771,7 +896,13 @@ def main(argv=None) -> int:
                         "promptfoo eval -o results.json writes (a case passes on promptfoo's "
                         "own success); deepeval is a saved test run (test_run_*.json, or "
                         ".deepeval/.latest_test_run.json; a case passes on DeepEval's own "
-                        "metric success)")
+                        "metric success); datadog is the saved result of a Datadog Agent "
+                        "Observability experiment.run() (rows are paired by input and expected "
+                        "output, never by index); langfuse is one experiment's items from "
+                        "Langfuse's GET /api/public/experiment-items with fields=core,io,scores "
+                        "(paired the same way); harbor is a Harbor job directory "
+                        "(<job>/<trial>/result.json; a task pairs by name and checksum, and "
+                        "--scorer names the reward key, usually reward)")
     c.add_argument("--baseline-provider", metavar="ID",
                    help="promptfoo: the baseline's provider label or id, when its file holds "
                         "several providers")
@@ -789,6 +920,28 @@ def main(argv=None) -> int:
                    help="the share of failing outputs your judge passes, measured against human "
                         "labels (fit's judge agreement line); the bar is then held on true pass "
                         "rates")
+    c.add_argument("--no-default-rules", action="store_true",
+                   help="with no --rules, check runs empty_output and same_shape on sources that "
+                        "carry outputs; this turns them off")
+    c.add_argument("--second-scorer", metavar="NAME",
+                   help="a second judge's score in the same exports: the verdict is re-run on it, "
+                        "flipped cases are counted, and a ship it does not repeat is withheld")
+    c.add_argument("--judge-tpr", type=float, default=None, metavar="RATE",
+                   help="your model judge's TPR on held-out human labels: the share of outputs "
+                        "people failed that it also fails (MAR-2383)")
+    c.add_argument("--judge-tnr", type=float, default=None, metavar="RATE",
+                   help="your model judge's TNR on held-out human labels: the share of outputs "
+                        "people passed that it also passes. A verdict graded by a model judge "
+                        "says ship only when both are at or above 80%%")
+    c.add_argument("--judge-model", metavar="ID",
+                   help="the model your judge runs on (MAR-2393): with --candidate-model and "
+                        "--baseline-model, a judge from the candidate's own family cannot carry "
+                        "a ship, because models grade their own family's output kindly. Naming "
+                        "a judge model marks the scores as a model judge's, so it also needs "
+                        "--judge-tpr and --judge-tnr")
+    c.add_argument("--baseline-model", metavar="ID", help="the baseline side's model id")
+    c.add_argument("--candidate-model", metavar="ID", help="the candidate side's model id")
+    c.add_argument("--price", type=float, metavar="USD", help="what one outcome (a ticket, a task) sells for: adds gross margin per resolved outcome on each side")
     j = sub.add_parser("judge", help="did changing the judge, rubric or parser alone move the "
                        "pass rate? the same outputs graded by both; runs nothing, spends nothing")
     j.add_argument("files", nargs="+", help="one export carrying both scores, or two exports of "

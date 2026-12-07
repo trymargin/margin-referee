@@ -37,7 +37,7 @@ import math
 import pathlib
 from typing import Optional
 
-from margin_referee import experiments
+from margin_referee import experiments, scoring
 
 
 def _get(d: dict, camel: str, snake: str):
@@ -180,7 +180,7 @@ def compare(baseline: list, candidate: list, *, scorer: Optional[str] = None,
         why.append(reasons)
     fails = None if rules is None else experiments.paired_fails(
         *(experiments.output_fails(((_key(c, field), _get(c, "actualOutput", "actual_output"))
-                                    for c in rows), rules) for rows, _ in sides))
+                                    for c in rows), rules) for rows, _ in sides), rules=rules)
     priced = any(_cost(c) is not None for rows, _ in sides for c in rows)
     labels = [{_key(c, field): experiments.segment_of(c) for c in rows
                if experiments.segment_of(c)} for rows, _ in sides]
@@ -193,7 +193,10 @@ def compare(baseline: list, candidate: list, *, scorer: Optional[str] = None,
         cost_missing="unknown" if priced else "not_recorded",
         cost_missing_why=("some test cases carry no tokenCost" if priced
                           else "the test cases carry no tokenCost"),
-        seg_of={**labels[0], **labels[1]}, group_of={**groups[0], **groups[1]})
+        seg_of={**labels[0], **labels[1]}, group_of={**groups[0], **groups[1]},
+        # every DeepEval metric is model-evaluated: this source cannot score with a
+        # bare code check, so say so rather than claim grading was free (item 7)
+        scored_by=scoring.MODEL_JUDGE)
     v.update(source="deepeval", spend_usd=0.0, scorer=scorer, metrics=required,
              paired_by=field, unscored={"baseline": len(why[0]), "candidate": len(why[1])})
     return v

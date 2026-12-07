@@ -38,7 +38,7 @@ import math
 import zipfile
 from typing import Optional
 
-from margin_referee import experiments
+from margin_referee import experiments, scoring
 
 _WORDS = {"c": 1.0, "p": 0.5, "i": 0.0, "n": 0.0, "yes": 1.0, "true": 1.0, "no": 0.0,
           "false": 0.0}
@@ -190,10 +190,12 @@ def compare(baseline: dict, candidate: dict, *, scorer: str, threshold: float = 
             notes.append(f"the {side} log's status is {log.get('status') or 'not recorded'}")
     nothing = not b_n["costed"] or not c_n["costed"]
     fails = None if rules is None else experiments.paired_fails(
-        *(experiments.output_fails(outputs(side), rules) for side in (baseline, candidate)))
+        *(experiments.output_fails(outputs(side), rules) for side in (baseline, candidate)),
+        rules=rules)
     v = experiments.judge(
         b, c, reasons={"baseline": b_why, "candidate": c_why}, candidates_tried=candidates,
         judge_false_pass_rate=judge_false_pass_rate, max_drop=max_drop,
+        scored_by=scoring.UNKNOWN,  # an Inspect scorer is a code check or a model grader, and the log does not say which
         critical=critical, stopped="; ".join(notes), rules=rules, rule_fails=fails,
         cost_missing="not_recorded" if nothing else "unknown",
         cost_missing_why=("the logs carry no total_cost" if nothing

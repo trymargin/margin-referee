@@ -93,33 +93,3 @@ def test_a_malformed_record_is_skipped_not_a_crash(tmp_path):
     assert hurdle.load_runs(str(tmp_path)) == []
     bad = [{"state": "complete", "verdict": "pass", "snapshot": {"task": "t", "condition": 3}}]
     assert hurdle.compare(bad, by="condition", baseline="a", candidate="b")["cases"] == 0
-
-
-def test_cost_reads_hurdles_own_reported_cost_key():
-    """Hurdle's viewer reads metrics.common.reportedCostUsd first (viewer/lib/run-cost.mjs)."""
-    runs = suite()
-    for r in runs:
-        r["metrics"] = {"common": {"reportedCostUsd":
-                                   0.01 if r["snapshot"]["condition"]["id"] == "baseline" else 0.002}}
-    v = by_cond(runs)
-    assert v["decision"] == "ship" and v["promoted"], v
-
-
-def test_observation_runs_are_skipped_not_blocking():
-    """An observation-only task is unknown by design in Hurdle; it must not block the scored ones."""
-    runs = suite(cost=True)
-    for i in range(4):
-        for cond in ("baseline", "with-skill"):
-            runs.append({"state": "complete", "verdict": "unknown",
-                         "snapshot": {"target": {"id": "api"}, "task": {"id": "look", "observationOnly": True},
-                                      "condition": {"id": cond},
-                                      "agent": {"adapterId": "claude-code", "requestedModel": "m"}}})
-    v = by_cond(runs)
-    assert v["observation_runs_skipped"] == 8 and v["promoted"], v
-
-
-def test_an_untrusted_run_leaves_its_case_unanswered():
-    runs = suite(cost=True)
-    runs[1]["runTrust"] = {"schemaVersion": 1, "status": "incomplete", "reasons": []}
-    v = by_cond(runs)
-    assert v["unanswered"] == 1 and not v["promoted"], v

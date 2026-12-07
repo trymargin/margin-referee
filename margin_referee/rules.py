@@ -5,7 +5,8 @@
       {"type": "json_schema", "schema": {"type": "object", "required": ["answer"]}},
       {"type": "refusal", "phrases": ["I can't help with that", "I'm unable to"]},
       {"type": "malformed_tool_call"},
-      {"type": "must_pass", "cases": ["refund-policy-1", "refund-policy-2"]}
+      {"type": "must_pass", "cases": ["refund-policy-1", "refund-policy-2"]},
+      {"type": "same_shape"}
     ]}
 
 A rule the candidate breaks on a case where the baseline did not also break it is a veto: the
@@ -22,10 +23,17 @@ cases can still clear the pass-rate bar.
   are the team's; the referee has no refusal detector of its own and does not guess one.
 * ``malformed_tool_call``: a tool call with no function name, with arguments that are not a JSON
   object, or naming a tool the call was not offered (when the source knows what was offered).
+* ``same_shape`` (MAR-2386): where the baseline answered with JSON or tool calls, the candidate
+  answers with the same shape (the same JSON type and top-level keys, or the same tool names).
+  It is relative to the baseline, so only the candidate can break it.
 * ``must_pass``: each named case must pass the candidate's own check. It reads the paired score,
   so it needs no output text. A name matches a case id, a Braintrust ``record:<id>`` key, or
   a group of repeats (``metadata.group``).
 
+⭐ With no rules file, ``check`` applies :data:`DEFAULTS` (``empty_output`` and ``same_shape``) to
+sources that carry outputs; ``--no-default-rules`` turns them off. A default rule vetoes like a
+declared one, but a case with no output to check it on does not hold a ship back: the team never
+asked for the check, so its absence is reported, not punished.
 ⛔ An unknown rule type, or an unknown field on a rule, is refused, never ignored.
 ⛔ Rules are fixed before results are read: the verdict and the receipt carry the rules'
 SHA-256 (:func:`digest`), so a rule written after the results were seen shows as a changed hash.
@@ -40,10 +48,15 @@ import re
 from dataclasses import dataclass
 from typing import Any, Optional
 
-TYPES = ("empty_output", "json_schema", "refusal", "malformed_tool_call", "must_pass")
+TYPES = ("empty_output", "json_schema", "refusal", "malformed_tool_call", "must_pass",
+         "same_shape")
 #: The fields each type may carry besides ``type`` and ``name``.
 FIELDS = {"empty_output": (), "json_schema": ("schema",), "refusal": ("phrases",),
-          "malformed_tool_call": (), "must_pass": ("cases",)}
+          "malformed_tool_call": (), "must_pass": ("cases",), "same_shape": ()}
+#: The checks ``check`` runs when no rules file is given (MAR-2386).
+DEFAULTS = {"rules": [{"type": "empty_output"}, {"type": "same_shape"}]}
+#: How a per-output shape travels through :func:`failures` to the pairing step.
+SHAPE = "\x00shape:"
 #: The JSON Schema keywords :func:`matches` checks. Annotations (``title``, ``description``,
 #: ``$schema``) assert nothing and are allowed.
 SCHEMA_KEYWORDS = ("type", "properties", "required", "items", "enum", "const",
@@ -72,6 +85,8 @@ class Rules:
     rules: tuple
     #: SHA-256 of the rules as declared (canonical JSON), the value a verdict records.
     sha256: str
+    #: True for :data:`DEFAULTS`: applied without being asked for (see the module note).
+    default: bool = False
 
     @property
     def needs_outputs(self) -> bool:
@@ -176,6 +191,11 @@ def load(spec: Any) -> Rules:
     return Rules(tuple(out), digest(spec))
 
 
+def defaults() -> Rules:
+    import dataclasses
+    return dataclasses.replace(load(DEFAULTS), default=True)
+
+
 def read(path: str) -> Rules:
     with open(path) as f:
         return load(f.read())
@@ -271,11 +291,44 @@ def failures(rules: Rules, text: Optional[str], tool_calls: Optional[list] = Non
         elif r.type == "malformed_tool_call":
             bad = (tool_calls is not None and not isinstance(tool_calls, list)) or any(
                 _tool_call_broken(tc, names) for tc in calls)
+        elif r.type == "same_shape":
+            broken.append(SHAPE + shape_of(out, calls))  # compared with the baseline later
+            continue
         else:  # must_pass reads the paired score, not the output
             continue
         if bad:
             broken.append(r.name)
     return broken
+
+
+def shape_of(text: str, calls: list) -> str:
+    """``tools:a,b`` for tool calls, ``json:object:k1,k2`` / ``json:<type>`` for JSON, else
+    ``text``. Only the top level: a deeper change is a json_schema rule's job."""
+    if calls:
+        names = sorted(str(((tc or {}).get("function") or {}).get("name") or (tc or {}).get("name")
+                           or "") for tc in calls if isinstance(tc, dict))
+        return "tools:" + ",".join(names)
+    try:
+        x = json.loads(text)
+    except ValueError:
+        return "text"
+    if isinstance(x, dict):
+        return "json:object:" + ",".join(sorted(map(str, x)))
+    return "json:" + ("array" if isinstance(x, list) else type(x).__name__)
+
+
+def pair_shapes(rules: Rules, b: list, c: list) -> tuple:
+    """Turn the shape markers of one case into a ``same_shape`` failure on the candidate when
+    the baseline's answer was structured and the candidate's shape differs."""
+    names = [r.name for r in rules.rules if r.type == "same_shape"]
+    bs = {x for x in b if x.startswith(SHAPE)}
+    cs = {x for x in c if x.startswith(SHAPE)}
+    b2 = [x for x in b if not x.startswith(SHAPE)]
+    c2 = [x for x in c if not x.startswith(SHAPE)]
+    structured = any(x != SHAPE + "text" for x in bs)
+    if names and bs and cs and structured and bs != cs:
+        c2 += [n for n in names if n not in c2]
+    return b2, c2
 
 
 def answer_of(output: Any) -> tuple:
@@ -329,7 +382,8 @@ def terms(rules: Rules, pairs: list, fails: Optional[dict],
                         "candidate_broke": len(cand), "both_broke": len(base & cand),
                         "candidate_only": len(only), "candidate_only_cases": only[:SHOWN],
                         "vetoes": bool(only)})
-    return {"sha256": rules.sha256, "declared": rules.declared(), "results": results,
+    return {"sha256": rules.sha256, "declared": rules.declared(), "default": rules.default,
+            "results": results,
             "vetoed_by": [x["rule"] for x in results if x["vetoes"]],
             "unchecked": len(unchecked), "unchecked_cases": unchecked[:SHOWN],
             "missing_must_pass": sorted(set(missing))[:SHOWN]}
@@ -340,6 +394,8 @@ def apply(v: dict, block: dict) -> dict:
     the rules could not be checked on, or a must-pass case with no paired answer, keeps a
     shippable verdict at ``not_enough_evidence``."""
     v["rules"] = block
+    if block.get("default"):  # unasked-for checks: a missing output is reported, not punished
+        block = {**block, "unchecked": 0}
     vetoes = [x for x in block["results"] if x["vetoes"]]
     shippable = v["decision"] in ("ship", "ship_if_worth_the_cost")
     if vetoes:

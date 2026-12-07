@@ -28,7 +28,7 @@ import random
 from collections import Counter
 from itertools import combinations
 
-from margin_referee import experiments
+from margin_referee import experiments, scoring
 
 
 class NeedsSecondRun(ValueError):
@@ -43,8 +43,12 @@ def _rate(run: dict, keys) -> float:
     return sum(run[k] for k in keys) / len(keys)
 
 
-def report(runs: dict, points: float = 3.0) -> dict:
-    """``runs`` is ``{label: {case: 1.0, 0.0, or why it is unanswered}}``, in run order."""
+def report(runs: dict, points: float = 3.0, scored_by: str = scoring.CODE_CHECK) -> dict:
+    """``runs`` is ``{label: {case: 1.0, 0.0, or why it is unanswered}}``, in run order.
+
+    ``scored_by`` says what produced the scores: a replay's own code checks
+    (``~/.margin-referee`` results files) or an eval export whose grader is not recorded. It
+    only reaches each pair's ``scoring`` block, never a decision."""
     labels = list(runs)
     if len(labels) < 2:
         raise NeedsSecondRun("a second run is needed: one run cannot be compared with itself. "
@@ -65,7 +69,8 @@ def report(runs: dict, points: float = 3.0) -> dict:
         v = experiments.judge(
             {k: (ra[k], None) for k in ra if not isinstance(ra[k], str)},
             {k: (rb[k], None) for k in rb if not isinstance(rb[k], str)}, reasons=reasons,
-            cost_missing="not_recorded", cost_missing_why="an A/A comparison has no cost")
+            cost_missing="not_recorded", cost_missing_why="an A/A comparison has no cost",
+            scored_by=scored_by)
         worst = (v.get("quality_gap") or {}).get("worst_case_points")
         g, lo = worst is not None and worst > 0, v["decision"] == "do_not_ship"
         fired, blocked, above, loss = fired + fires, blocked + blocks, above + g, loss + lo

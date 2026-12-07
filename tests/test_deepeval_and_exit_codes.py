@@ -93,8 +93,33 @@ def test_the_fixture_reads_the_errored_metric_as_unanswered_not_a_fail(capsys):
     assert v["cases"] == 63 and v["baseline_passed"] == v["candidate_passed"] == 60
 
 
+#: DeepEval metrics are model judges; a verdict graded by one says ship only with the judge's
+#: TPR and TNR measured on held-out human labels (MAR-2383).
+MEASURED = ["--judge-tpr", "0.9", "--judge-tnr", "0.85"]
+
+
+def test_an_unmeasured_deepeval_judge_cannot_ship(capsys):
+    assert cli.main(_check(BASE, CAND) + ["--scorer", AR, "--max-drop", "5"]) == 2
+    v = _out(capsys)
+    assert v["decision"] == "not_enough_evidence" and v["quality"] == "judge_not_trusted"
+    assert v["judge"]["trusted"] is False and v["judge"]["on_scores_alone"]["decision"] == "ship"
+    assert not v["promoted"]
+
+
+def test_a_judge_below_the_bar_cannot_ship_and_says_which_rate(capsys):
+    assert cli.main(_check(BASE, CAND) + ["--scorer", AR, "--max-drop", "5",
+                                          "--judge-tpr", "0.95", "--judge-tnr", "0.6"]) == 2
+    v = _out(capsys)
+    assert v["decision"] == "not_enough_evidence" and "TNR 60%" in v["judge"]["why"]
+
+
+def test_a_rate_outside_zero_to_one_is_refused():
+    with pytest.raises(SystemExit, match="between 0 and 1"):
+        cli.main(_check(BASE, CAND) + ["--scorer", AR, "--judge-tpr", "90"])
+
+
 def test_one_metric_named_holds_up_and_reads_the_saving_from_token_cost(capsys):
-    assert cli.main(_check(BASE, CAND) + ["--scorer", AR, "--max-drop", "5"]) == 0
+    assert cli.main(_check(BASE, CAND) + ["--scorer", AR, "--max-drop", "5"] + MEASURED) == 0
     v = _out(capsys)
     assert v["decision"] == "ship" and v["promoted"] and v["cost"] == "cheaper"
     assert v["cases"] == 64 and v["scorer"] == AR and v["metrics"] == [AR]
@@ -106,7 +131,7 @@ def test_a_regressed_candidate_got_worse(tmp_path, capsys):
         for m in c["metricsData"]:
             m["success"] = False
     assert cli.main(_check(BASE, _write(tmp_path, "bad.json", bad))
-                    + ["--scorer", AR, "--max-drop", "5"]) == 1
+                    + ["--scorer", AR, "--max-drop", "5"] + MEASURED) == 1
     assert _out(capsys)["decision"] == "do_not_ship"
 
 
@@ -117,7 +142,7 @@ def test_no_token_cost_still_exits_0_when_it_holds_up(tmp_path, capsys):
         for c in r["testCases"]:
             c.pop("tokenCost")
         runs.append(_write(tmp_path, p.name, r))
-    assert cli.main(_check(*runs) + ["--scorer", AR, "--max-drop", "5"]) == 0
+    assert cli.main(_check(*runs) + ["--scorer", AR, "--max-drop", "5"] + MEASURED) == 0
     v = _out(capsys)
     assert v["decision"] == "ship" and not v["promoted"] and v["cost"] == "not_recorded"
 
@@ -131,7 +156,7 @@ def test_cases_pair_by_name_when_inputs_repeat(tmp_path, capsys):
         for c in r["testCases"]:
             c["input"] = "the same question"
         runs.append(_write(tmp_path, p.name, r))
-    cli.main(_check(*runs) + ["--scorer", AR, "--max-drop", "5"])
+    cli.main(_check(*runs) + ["--scorer", AR, "--max-drop", "5"] + MEASURED)
     v = _out(capsys)
     assert v["paired_by"] == "name" and v["cases"] == 64
 
@@ -269,3 +294,24 @@ def test_any_reader_crash_on_a_verdict_command_exits_3(tmp_path, monkeypatch):
         raise TypeError("unhashable type: 'list'")
     monkeypatch.setattr(cli, "_check", boom)
     assert cli.main(["check", "a", "b"]) == 3
+
+
+def test_models_carries_the_price_into_every_model_s_verdict(tmp_path, monkeypatch, capsys):
+    """Review of MAR-2394: --price on the --models path was dropped without a word."""
+    f, tools = tmp_path / "cases.jsonl", tmp_path / "tools.json"
+    _write_cases(f, 10)
+    tools.write_text(json.dumps([{"type": "function", "function": {"name": "t"}}]))
+
+    def one(*a, **kw):
+        v = {"decision": "ship", "cases": 10, "baseline_passed": 10, "candidate_passed": 5,
+             "baseline_cost_per_case": 0.01, "candidate_cost_per_case": 0.01, "repeats": 3}
+        return cli._exit(v), v
+    monkeypatch.setattr(cli, "_replay_one", one)
+    monkeypatch.setattr(cli, "_endpoint", lambda raw, model: model)
+    assert cli.main(["replay", str(f), "--models", "m/0,m/1", "--candidate-tools", str(tools),
+                     "--cap", "1", "--price", "0.1"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    for v in out["verdicts"]:
+        m = v["margin"]
+        assert m["baseline"]["gross_margin"] == 0.9 and m["candidate"]["gross_margin"] == 0.8
+        assert "ran 3 times" in m["note"]

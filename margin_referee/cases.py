@@ -556,6 +556,9 @@ MAX_TOKENS_CEILING = 32768
 BUDGET_MARGIN = 1.2
 #: How ``stopped`` begins when a replay gave up mid-run because it could no longer decide.
 GAVE_UP = "stopped after "
+#: The stop a refused payment causes. A hosted replay keeps a job on it, so the cases already
+#: paid for are not bought twice once the account is topped up (MAR-2369).
+OUT_OF_CREDIT = "out of credit"
 _HTTP_STATUS = re.compile(r"HTTP(?: Error)? (\d{3})")
 _TRANSIENT = ("timeout", "timed out", "connection reset", "connectionreset",
               "remote end closed", "temporarily unavailable")
@@ -615,7 +618,7 @@ def stop_reason(unanswered: list, done: int, total: int, floor: Optional[int],
         return ""
     credit = next((str(u[-1]) for u in unanswered if error_kind(u[-1]) == "credit"), "")
     if credit:
-        return f"{GAVE_UP}{done} of {total} cases: out of credit ({credit[:120]})"
+        return f"{GAVE_UP}{done} of {total} cases: {OUT_OF_CREDIT} ({credit[:120]})"
     if cases is not None and any(c.group for c in cases):
         retry = {u[0] for u, _ in retries(unanswered, max_tokens)}
         dead = {u[0] for u in unanswered} - retry

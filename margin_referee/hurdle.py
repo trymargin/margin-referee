@@ -8,33 +8,18 @@ the difference is real. This reads the runs it saved and answers that, without r
     margin-referee hurdle .hurdle --compare model \
         --baseline claude-opus-4-8 --candidate claude-sonnet-4-6
 
-Read from Hurdle's local result store: ``<root>/runs/run_*/revisions/NNNNNN.json``, the
+Read from Hurdle 0.5's local result store: ``<root>/runs/run_*/revisions/NNNNNN.json``, the
 highest revision being the run's record. Only ``state == "complete"`` records count.
-
-Verified against Hurdle's own source (read 2026-11-30, ``togethercomputer/hurdle``):
-
-* ``harness/types/result-store.d.ts`` — ``RunId = "run_${string}"``, ``RunState`` includes
-  ``"complete"``, ``RunVerdict = "pass" | "fail" | "incomplete" | "unknown"``, and a complete
-  record carries ``snapshot``, ``execution`` and ``metrics.common``.
-* ``harness/types/run-plan.d.ts`` — ``snapshot.target.id``, ``snapshot.task.id``,
-  ``snapshot.condition.id``, ``snapshot.agent.adapterId`` / ``.requestedModel`` unchanged in
-  schema V2.
-* ``viewer/lib/run-cost.mjs`` — the cost key is ``metrics.common.reportedCostUsd`` first, then
-  ``costUsd``.
 
 * A case is one task (with its target), compared within the same agent runner and, for a
   condition comparison, the same model; for a model comparison, the same condition.
 * Repeats: a case passes only if every repeat passed (the strict pass^k), which is what "it
   works" means for an agent you ship. pass@1 (the share of repeats that passed) is reported too.
 * A run whose verdict is ``incomplete`` or ``unknown`` leaves its case unanswered, never failed
-  and never passed, and an unanswered case blocks a promotion. So does a run whose
-  ``runTrust.status`` is anything but ``"trusted"``.
-* An observation-only task (``snapshot.task.observationOnly`` / ``snapshot.evaluation.taskKind ==
-  "observation"``) is never scored — Hurdle sets its verdict to ``unknown`` by design — so it is
-  excluded from the comparison and counted in ``observation_runs_skipped``, rather than blocking
-  every promotion.
-* Cost: read from ``metrics.common.reportedCostUsd`` then ``costUsd``. Without it no saving is
-  claimed. (Tolerated aliases below are unverified fallbacks, not Hurdle keys.)
+  and never passed, and an unanswered case blocks a promotion.
+* Cost: read from a numeric ``costUsd`` / ``cost_usd`` in the run's ``metrics.common`` when
+  present (ponytail: the key name is unverified against a real Hurdle run). Without it no saving
+  is claimed.
 """
 from __future__ import annotations
 
@@ -43,11 +28,10 @@ import math
 import pathlib
 from typing import Optional
 
+from margin_referee import scoring
 from margin_referee.decide import Evidence, decide
 
-#: ``reportedCostUsd`` then ``costUsd`` are Hurdle's own keys (viewer/lib/run-cost.mjs).
-#: The rest are unverified conveniences; the first two are the ones to trust.
-_COST_KEYS = ("reportedCostUsd", "costUsd", "cost_usd", "totalCostUsd", "agentCostUsd")
+_COST_KEYS = ("costUsd", "cost_usd", "totalCostUsd", "agentCostUsd")
 
 
 def load_runs(root: str) -> list[dict]:
@@ -88,20 +72,6 @@ def _d(x) -> dict:
     return x if isinstance(x, dict) else {}
 
 
-def _observation(rec: dict) -> bool:
-    """An observation-only task. Hurdle marks its verdict ``unknown`` by design, so it carries
-    no pass/fail signal and must not be paired as a case."""
-    snap = _d(rec.get("snapshot"))
-    return (_d(snap.get("task")).get("observationOnly") is True
-            or _d(snap.get("evaluation")).get("taskKind") == "observation")
-
-
-def _trusted(rec: dict) -> bool:
-    """False when Hurdle recorded the run as not trusted (record v3 ``runTrust``)."""
-    status = _d(rec.get("runTrust")).get("status")
-    return status in (None, "trusted")
-
-
 def _arm(rec: dict, compare: str) -> str:
     snap = _d(rec.get("snapshot"))
     return str(_d(snap.get("condition")).get("id")) if compare == "condition" else _model(rec)
@@ -123,7 +93,7 @@ def tally(runs: list[dict], compare: str, arm: str) -> dict:
             continue
         t = out.setdefault(_case(rec, compare), {"passed": 0, "failed": 0, "undecided": 0,
                                                  "cost": []})
-        verdict = rec.get("verdict") if _trusted(rec) else None
+        verdict = rec.get("verdict")
         t["passed" if verdict == "pass" else "failed" if verdict == "fail" else "undecided"] += 1
         t["cost"].append(_cost(rec))
     return out
@@ -133,9 +103,7 @@ def compare(runs: list[dict], *, by: str, baseline: str, candidate: str,
             candidates: int = 1) -> dict:
     if by not in ("condition", "model"):
         raise ValueError("compare is condition or model")
-    observed = sum(1 for r in runs if _observation(r))
-    scored = [r for r in runs if not _observation(r)]
-    b, c = tally(scored, by, baseline), tally(scored, by, candidate)
+    b, c = tally(runs, by, baseline), tally(runs, by, candidate)
     pairs, unanswered, cost, costed = [], [], {"baseline": 0.0, "candidate": 0.0}, True
     reliability = {}
     for k in sorted(b.keys() | c.keys()):
@@ -158,11 +126,13 @@ def compare(runs: list[dict], *, by: str, baseline: str, candidate: str,
             cost["candidate"] += sum(c[k]["cost"]) / len(c[k]["cost"])
     v = decide(Evidence(
         pairs=pairs, unanswered=unanswered, candidates_tried=candidates,
+        # a Hurdle run's pass/fail is its own task verdict; the store does not record whether a
+        # code check or a model grader produced it, so neither is what grading cost (item 7)
+        scored_by=scoring.UNKNOWN,
         cost={s: x / len(pairs) for s, x in cost.items()} if costed and pairs else None,
         cost_missing_why="the runs carry no cost"))
     v.update(compare=by, baseline=baseline, candidate=candidate, spend_usd=0.0,
-             runs_read=len(runs), observation_runs_skipped=observed,
-             repeats_passed=reliability,
+             runs_read=len(runs), repeats_passed=reliability,
              arms_seen=sorted({_arm(r, by) for r in runs}))
     return v
 

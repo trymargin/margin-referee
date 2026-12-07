@@ -35,7 +35,9 @@ def test_reach_says_what_the_verdict_says_on_the_same_counts():
 
 def test_a_candidate_that_loses_too_often_settles_at_no_size():
     assert stats.reach(150, 140, 10, 0).settles_at is None
-    assert stats.reach(150, 150, 1, 0).settles_at == 150  # it holds now
+    # MAR-2315: 1 lost of 150 no longer holds under the exact bound; it needs a larger suite
+    assert stats.reach(150, 150, 1, 0).settles_at > 150
+    assert stats.reach(400, 400, 1, 0).settles_at == 400  # it holds now
 
 
 def test_groups_count_for_the_preflight_and_for_futility():

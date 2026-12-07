@@ -20,6 +20,7 @@ NOT_ENOUGH = "not enough evidence"
 def audit(grades: dict, *, old: str, new: str, kind: str, unanswered=(), stopped: str = "",
           spend_usd: float = 0.0) -> dict:
     """The verdict on ``{case id: (old grader passed, new grader passed)}``. Pure."""
+    from margin_referee import scoring
     from margin_referee.decide import Evidence, decide
 
     def gate(first: int, second: int) -> dict:
@@ -27,7 +28,10 @@ def audit(grades: dict, *, old: str, new: str, kind: str, unanswered=(), stopped
         return decide(Evidence(
             pairs=[(cid, float(grades[cid][first]), float(grades[cid][second]))
                    for cid in sorted(grades)],
-            unanswered=list(unanswered), stopped=stopped, candidates_tried=2))
+            unanswered=list(unanswered), stopped=stopped, candidates_tried=2,
+            # the graders audited here are the old and new judge (a model, a rubric or a
+            # parser); their own spend is not part of these grades and is not recorded here
+            scored_by=scoring.UNKNOWN))
 
     down, up = gate(0, 1), gate(1, 0)  # is the new grader proven to pass fewer; to pass more
     stricter = sorted(c for c, (o, n) in grades.items() if o and not n)
@@ -71,6 +75,10 @@ def audit(grades: dict, *, old: str, new: str, kind: str, unanswered=(), stopped
         "unanswered": len(list(unanswered)),
         "unanswered_examples": sorted({str(u[-1]) for u in unanswered})[:3],
         "stopped": stopped, "spend_usd": round(spend_usd, 6),
+        # what grading cost, in the same shape every other verdict carries (build list item 7).
+        # Here the graders ARE the change, and the audit does not know whether either is a
+        # model, so it reports that rather than claiming a free code check.
+        "scoring": down.get("scoring"),
     }
 
 

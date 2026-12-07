@@ -205,19 +205,32 @@ def test_a_graded_score_is_bounded_on_its_real_gap_not_its_sign():
 
 
 def test_binary_scores_are_unchanged_by_the_graded_path():
-    pairs = [(1.0, 0.0)] * 3 + [(0.0, 1.0)] * 1 + [(1.0, 1.0)] * 196
+    # ten or more differing cases, so the normal bound decides (below ten the exact one does)
+    pairs = [(1.0, 0.0)] * 7 + [(0.0, 1.0)] * 3 + [(1.0, 1.0)] * 190
     pb = stats.paired_bound(pairs)
-    assert pb.shortfall == pytest.approx(2 / 200)
-    assert pb.upper == pytest.approx(2 / 200 + (1.645 * 4 ** 0.5 + stats.CONTINUITY) / 200)
+    assert pb.shortfall == pytest.approx(4 / 200)
+    assert pb.upper == pytest.approx(4 / 200 + (1.645 * 10 ** 0.5 + stats.CONTINUITY) / 200)
 
 
 def test_the_continuity_correction_widens_the_bound_by_half_a_case_and_moves_no_floor():
     """MAR-2328: disagreements are whole cases, so half a case is added to the normal half-width.
     Without it a candidate exactly at the bar shipped 5.4-5.8% of the time against a 95% pass
     rate; with it 4.5-4.9%. The floors are set by the rule of three and must not move."""
-    pb = stats.bound_from_counts(200, 190, 6, 0)
-    assert pb.upper == pytest.approx(6 / 200 + (1.645 * 6 ** 0.5 + 0.5) / 200)
+    pb = stats.bound_from_counts(200, 190, 12, 0)  # >= EXACT_BELOW differing: the normal bound
+    assert pb.upper == pytest.approx(12 / 200 + (1.645 * 12 ** 0.5 + 0.5) / 200)
     # the proven-worse side keeps the plain bound: the correction guards a ship, never hides a loss
-    assert pb.lower == pytest.approx(6 / 200 - 1.645 * 6 ** 0.5 / 200)
+    assert pb.lower == pytest.approx(12 / 200 - 1.645 * 12 ** 0.5 / 200)
     assert [stats.gate_floor(k) for k in (1, 2, 3, 4)] == [100, 125, 147, 163]
     assert [stats.smallest_suite(r) for r in (1.0, 0.95, 0.9, 0.8)] == [100, 105, 111, 125]
+
+
+def test_below_ten_differing_cases_the_exact_bound_decides():
+    """MAR-2315 (owner, 2026-12-02): at 1 lost of 150 the normal bound (-2.67) cleared a -3.0 bar
+    on its 3/n floor while the exact Clopper-Pearson bound (-3.12) did not. The stricter decides."""
+    pb = stats.bound_from_counts(150, 150, 1, 0)
+    assert round(-pb.upper * 100, 2) == -3.12 and not pb.supported
+    assert stats.bound_from_counts(400, 400, 1, 0).supported      # a larger suite still clears
+    # never looser than the normal bound, and untouched at ten or more differing cases
+    n = stats.bound_from_counts(200, 190, 6, 0)
+    assert n.upper >= 6 / 200 + (1.645 * 6 ** 0.5 + 0.5) / 200
+    assert stats.exact_upper(1, 150, 0.05) == pytest.approx(0.031234, abs=1e-5)

@@ -37,6 +37,9 @@ DEFAULT_BASELINE_RATE = 0.9
 #: An all-agreeing panel is held by the rule-of-three floor, so the size floors (100, 125, 147,
 #: 163) do not move. Do not remove it to make a panel pass.
 CONTINUITY = 0.5
+#: Below this many differing cases the normal bound is an approximation that can land on the
+#: wrong side of the bar, so the exact one decides (owner, MAR-2315, 2026-12-02).
+EXACT_BELOW = 10
 #: The largest bar a team may set with ``max_drop`` (``--max-drop``), in pass-rate units: a
 #: 20-point drop. Past it the comparison no longer asks "did quality hold".
 MAX_DROP_LIMIT = 0.20
@@ -101,6 +104,24 @@ class Paired:
         return self.lower > self.margin
 
 
+def exact_upper(lost: int, n: int, alpha: float) -> float:
+    """One-sided Clopper-Pearson upper bound on a binomial share: the p where
+    P(X <= lost | n, p) = alpha, by bisection on the binomial cdf (stdlib only)."""
+    def cdf(p: float) -> float:
+        if p <= 0.0:
+            return 1.0
+        if p >= 1.0:
+            return 0.0 if lost < n else 1.0
+        lp, lq = math.log(p), math.log1p(-p)
+        return sum(math.exp(math.lgamma(n + 1) - math.lgamma(i + 1) - math.lgamma(n - i + 1)
+                            + i * lp + (n - i) * lq) for i in range(lost + 1))
+    lo, hi = lost / n, 1.0
+    for _ in range(80):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if cdf(mid) > alpha else (lo, mid)
+    return hi
+
+
 def bound_from_counts(paired: int, baseline_passes: float, lost: int, won: int, *,
                       threshold: float = PARITY_THRESHOLD, z: float = EVIDENCE_Z,
                       groups: Optional[int] = None,
@@ -108,7 +129,8 @@ def bound_from_counts(paired: int, baseline_passes: float, lost: int, won: int, 
                       net: Optional[float] = None,
                       judge_false_pass: float = 0.0,
                       rerun_var: float = 0.0,
-                      max_drop: Optional[float] = None) -> Optional[Paired]:
+                      max_drop: Optional[float] = None,
+                      exact: bool = True) -> Optional[Paired]:
     """The paired bound from the numbers it depends on: cases paired, the baseline's passes on
     them, cases the candidate lost (baseline better) and won (candidate better). None when nothing
     is paired: no evidence, no claim. Every caller with pairs, rows or bare counts ends here, so
@@ -178,6 +200,17 @@ def bound_from_counts(paired: int, baseline_passes: float, lost: int, won: int, 
     margin = (max_drop if max_drop is not None else
               max(0.0, baseline_passes / paired - judge_false_pass) * (1.0 - threshold))
     upper = shortfall + half
+    # MAR-2315 (owner, 2026-12-02): with 0/1 scores, one case per unit, no rerun or judge term and
+    # fewer than EXACT_BELOW cases differing, the normal bound rests on its 3/n floor and can clear
+    # a bar the exact one does not (1 lost of 150: -2.67 normal, -3.12 exact, against -3.0). The
+    # stricter of the two decides: the exact upper on the lost share, less the cases won.
+    # ``exact=False`` is the rule before 2026-12-02, kept only to re-read a verdict given under it.
+    if (exact and discordant < EXACT_BELOW and lost > 0 and units == paired and not rerun_var
+            and not judge_false_pass and float(lost).is_integer() and float(won).is_integer()
+            and (net is None or net == lost - won)
+            and (sum_sq is None or sum_sq == discordant)):
+        alpha = NormalDist().cdf(-z)
+        upper = max(upper, exact_upper(int(lost), paired, alpha) - won / paired)
     return Paired(paired, paired - discordant, lost, won, shortfall, upper, margin,
                   units >= trials_needed(threshold, z) and upper <= margin, units, lower)
 
@@ -380,14 +413,14 @@ def _proven_worse(pb: Optional[Paired]) -> bool:
 
 
 def _clears(n: float, baseline_passes: float, lost: float, won: float, z: float,
-            floor: int, max_drop: Optional[float] = None) -> bool:
-    pb = bound_from_counts(n, baseline_passes, lost, won, z=z, max_drop=max_drop)
+            floor: int, max_drop: Optional[float] = None, exact: bool = True) -> bool:
+    pb = bound_from_counts(n, baseline_passes, lost, won, z=z, max_drop=max_drop, exact=exact)
     return pb is not None and pb.supported and n >= floor
 
 
 def reach(n: int, baseline_passes: float, lost: float = 0, won: float = 0, *,
           candidates: int = 1, looks: int = 1, limit: int = 2000,
-          max_drop: Optional[float] = None) -> Reach:
+          max_drop: Optional[float] = None, exact: bool = True) -> Reach:
     """Every "how many cases would it take" question asked of the gate, answered from counts.
 
     ``n`` independent units (cases, or declared groups), the baseline's passes on them, the
@@ -403,8 +436,8 @@ def reach(n: int, baseline_passes: float, lost: float = 0, won: float = 0, *,
     the team's own bar (:func:`bound_from_counts`); None is the default."""
     k = max(1, candidates)
     z, floor = family_z(k * max(1, looks)), gate_floor(k, bar_threshold(max_drop))
-    pb = bound_from_counts(n, baseline_passes, lost, won, z=z, max_drop=max_drop)
-    holds = _clears(n, baseline_passes, lost, won, z, floor, max_drop)
+    pb = bound_from_counts(n, baseline_passes, lost, won, z=z, max_drop=max_drop, exact=exact)
+    holds = _clears(n, baseline_passes, lost, won, z, floor, max_drop, exact)
     worse = bool(pb is not None and pb.worse)
     settles = None
     if n > 0:
@@ -415,7 +448,7 @@ def reach(n: int, baseline_passes: float, lost: float = 0, won: float = 0, *,
             # candidate: baseline passes and wins down, losses up. Rounding to nearest let a
             # loss round away and named a size the exact rates did not clear.
             return _clears(m, math.floor(rates[0] * m + 1e-9), math.ceil(rates[1] * m - 1e-9),
-                           math.floor(rates[2] * m + 1e-9), z, floor, max_drop)
+                           math.floor(rates[2] * m + 1e-9), z, floor, max_drop, exact)
         if holds:
             settles = n
         else:
@@ -429,7 +462,8 @@ def reach(n: int, baseline_passes: float, lost: float = 0, won: float = 0, *,
             b, lo, w = rates[0] * m, rates[1] * m, rates[2] * m
             if whole:  # rounded IN the candidate's favour, so a named size is a real loss
                 b, lo, w = math.ceil(b - 1e-9), math.floor(lo + 1e-9), math.ceil(w - 1e-9)
-            return _proven_worse(bound_from_counts(m, b, lo, w, z=z, max_drop=max_drop))
+            return _proven_worse(bound_from_counts(m, b, lo, w, z=z, max_drop=max_drop,
+                                                   exact=exact))
         # exact rates are monotone, so the one size search finds where to start; whole-number
         # rounding is not, so the answer is the first whole panel from there that is worse (n
         # itself when it is worse now: its counts are already whole)

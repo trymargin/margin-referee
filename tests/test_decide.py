@@ -149,3 +149,113 @@ def test_next_step_names_max_tokens_only_when_the_output_limit_cut_answers():
     errored = next_step(ev, {**base, "capped_failures": []})
     assert "--max-tokens" in capped
     assert "--max-tokens" not in errored and "errored or were skipped" in errored
+
+
+def test_a_change_worse_in_one_segment_names_where_it_holds():
+    """MAR-2392 (route by difficulty): worse in one segment is still do_not_ship for the whole
+    change, but the verdict names the segments proven to hold on their own cases, so routine
+    work can go to the cheap model and hard work stay on the baseline. A segment too thin to
+    prove anything is kept on the baseline, never routed."""
+    hard = [(f"h{i}", 1.0, 0.0 if i < 20 else 1.0) for i in range(40)]
+    easy = [(f"e{i}", 1.0, 1.0) for i in range(1000)]
+    thin = [(f"t{i}", 1.0, 1.0) for i in range(5)]
+    seg = {**{c: "hard" for c, _, _ in hard}, **{c: "easy" for c, _, _ in easy},
+           **{c: "thin" for c, _, _ in thin}}
+    v = decide(Evidence(pairs=hard + easy + thin, seg_of=seg,
+                        cost={"baseline": 0.01, "candidate": 0.002}))
+    assert v["decision"] == "do_not_ship" and not v["promoted"]
+    assert v["split_route"]["ship_in"] == ["easy"]
+    assert v["split_route"]["keep_baseline_in"] == ["hard", "thin"]
+    # with the easy segment too thin as well, nothing is routed
+    v = decide(Evidence(pairs=hard + easy[:30] + thin, seg_of=seg,
+                        cost={"baseline": 0.01, "candidate": 0.002}))
+    assert v["decision"] == "do_not_ship" and v["split_route"]["ship_in"] == []
+    # a change that holds everywhere carries no split
+    v = decide(Evidence(pairs=easy + thin, seg_of=seg,
+                        cost={"baseline": 0.01, "candidate": 0.002}))
+    assert "split_route" not in v
+
+
+def test_no_split_route_on_a_judge_that_is_not_trusted():
+    """A segment that "holds" on an untrusted judge's scores is no proof, so nothing is routed."""
+    hard = [(f"h{i}", 1.0, 0.0 if i < 20 else 1.0) for i in range(40)]
+    easy = [(f"e{i}", 1.0, 1.0) for i in range(1000)]
+    seg = {**{c: "hard" for c, _, _ in hard}, **{c: "easy" for c, _, _ in easy}}
+    v = decide(Evidence(pairs=hard + easy, seg_of=seg, scored_by="model_judge",
+                        cost={"baseline": 0.01, "candidate": 0.002}))
+    assert v["judge"]["trusted"] is False and "split_route" not in v
+
+
+def test_a_judge_from_the_candidates_family_cannot_carry_a_ship():
+    """MAR-2393: models grade their own family's output kindly, so a judge from the candidate's
+    family (and not the baseline's) withholds a ship even with TPR and TNR measured. The lean
+    favours the candidate, so a loss found through it stands; a baseline-family judge is noted."""
+    from margin_referee.decide import family
+    assert family("openai/gpt-6-luna") == family("gpt-4.1") == "openai"
+    assert family("claude-haiku-4-5") == family("anthropic/claude-opus-5") == "anthropic"
+    assert family("some-inhouse-model") == ""
+    kw = dict(pairs=_clean(), cost={"baseline": 0.01, "candidate": 0.002},
+              scored_by="model_judge", judge_tpr=0.9, judge_tnr=0.9)
+    assert decide(Evidence(**kw))["decision"] == "ship"
+    v = decide(Evidence(**kw, judge_model="openai/gpt-6-astra", baseline_model="claude-sonnet-5",
+                        candidate_model="gpt-6-luna"))
+    assert v["decision"] == "not_enough_evidence" and not v["promoted"]
+    assert v["judge"]["leans_toward"] == "candidate" and "own family" in v["judge"]["why"]
+    v = decide(Evidence(**kw, judge_model="anthropic/claude-opus-5",
+                        baseline_model="claude-sonnet-5", candidate_model="gpt-6-luna"))
+    assert v["decision"] == "ship" and v["judge"]["leans_toward"] == "baseline"
+    # judge, baseline and candidate all one family: no lean between the sides
+    v = decide(Evidence(**kw, judge_model="gpt-6-astra", baseline_model="gpt-4.1",
+                        candidate_model="gpt-6-luna"))
+    assert v["decision"] == "ship" and v["judge"]["leans_toward"] is None
+
+
+def test_a_judge_found_untrusted_after_the_verdict_drops_the_split_route():
+    """The CLI applies --judge-model after decide(): a split found on scores alone is withdrawn."""
+    from margin_referee.decide import apply_judge, judge_terms
+    hard = [(f"h{i}", 1.0, 0.0 if i < 20 else 1.0) for i in range(40)]
+    easy = [(f"e{i}", 1.0, 1.0) for i in range(1000)]
+    seg = {**{c: "hard" for c, _, _ in hard}, **{c: "easy" for c, _, _ in easy}}
+    v = decide(Evidence(pairs=hard + easy, seg_of=seg, cost={"baseline": 0.01, "candidate": 0.002}))
+    assert v["split_route"]["ship_in"] == ["easy"]
+    v = apply_judge(v, judge_terms(model_judge=True, tpr=0.9, tnr=0.9, judge_model="gpt-6-astra",
+                                   baseline_model="claude-sonnet-5", candidate_model="gpt-6-luna"))
+    assert "split_route" not in v and v["decision"] == "do_not_ship"
+
+
+def test_the_family_reader_sees_through_gateways_and_never_guesses():
+    """Review of MAR-2393: a gateway prefix names who served a model, not who made it."""
+    from margin_referee.decide import family
+    for mid, fam in (("openrouter/anthropic/claude-x", "anthropic"), ("azure/gpt-4o", "openai"),
+                     ("bedrock/anthropic.claude-3", "anthropic"), ("vertex_ai/gemini-2", "google"),
+                     ("together_ai/meta-llama/llama-4", "meta"), ("mistralai/mistral-large",
+                                                                   "mistral"),
+                     ("o3-mini", "openai"), ("o1", "openai"), ("o3000", ""),
+                     ("openrouter/x", ""), ("command-r", "cohere")):
+        assert family(mid) == fam, mid
+    from margin_referee.decide import judge_terms
+    t = judge_terms(model_judge=True, tpr=0.9, tnr=0.9, judge_model="openrouter/x",
+                    baseline_model="openrouter/y", candidate_model="gpt-6-luna")
+    assert t["trusted"] and t["leans_toward"] == "unknown"
+
+
+def test_the_split_route_is_withdrawn_by_a_veto_or_a_dearer_candidate():
+    """Review of MAR-2392: routing work to a model that costs more buys nothing, and a broken
+    release rule may sit in the very segment the split would route."""
+    from margin_referee.decide import apply_judge, judge_terms, split_terms
+    hard = [(f"h{i}", 1.0, 0.0 if i < 20 else 1.0) for i in range(40)]
+    easy = [(f"e{i}", 1.0, 1.0) for i in range(1000)]
+    seg = {**{c: "hard" for c, _, _ in hard}, **{c: "easy" for c, _, _ in easy}}
+    v = decide(Evidence(pairs=hard + easy, seg_of=seg, cost={"baseline": 0.002, "candidate": 0.01}))
+    assert v["cost"] == "dearer" and "split_route" not in v
+    v = decide(Evidence(pairs=hard + easy, seg_of=seg))
+    assert "not known" in v["split_route"]["why"]
+    cheap = decide(Evidence(pairs=hard + easy, seg_of=seg,
+                            cost={"baseline": 0.01, "candidate": 0.002}))
+    assert split_terms({**cheap, "rules": {"vetoed_by": ["no_pii"]}}) is None
+    # an untrusted judge sets the split aside; trusted numbers given later restore it
+    kw = dict(model_judge=True, judge_model="gpt-6-astra", baseline_model="claude-sonnet-5")
+    v = apply_judge(dict(cheap), judge_terms(**kw, tpr=0.9, tnr=0.9, candidate_model="gpt-6-luna"))
+    assert "split_route" not in v
+    v = apply_judge(v, judge_terms(**kw, tpr=0.9, tnr=0.9, candidate_model="claude-haiku-5"))
+    assert v["split_route"]["ship_in"] == ["easy"]

@@ -27,6 +27,7 @@ check it without trusting the tool that produced it.
 | `paired` | cases compared on both sides, cases won and lost, pass counts, and the quality gap (estimate, worst case at the gate's confidence, and what the bar allows) |
 | `candidatesTried` | how many setups were tried on these cases; the bar is corrected for it |
 | `costPerCase` | each side's mean cost per case, or null when no cost was logged |
+| `scoring` | both halves of the bill. `graded` answers, `gradedBy` (`codeCheck` / `modelJudge`) saying which grader produced each score, `samplingRate` (the share an LLM judge scored), `applicationSpendUsd` (what the models cost), `scorerSpendUsd` (what grading cost) and `scorerShare` (grading's share of the two together). ⛔ A number that was not recorded is null, never 0: "grading cost nothing" and "grading spend was not measured" are different claims. Absent on a receipt written before this field existed |
 | `segments` | per labelled segment: cases, lost, won, and whether it is proven worse or, for a release-critical segment, proven to hold |
 | `worseCases` | the first cases the candidate got wrong that passed before |
 | `releaseRules` | the release rules declared before the comparison: the SHA-256 of their canonical JSON, each rule's name and type, the rules that vetoed, and how many cases could not be checked; null when none were declared |
