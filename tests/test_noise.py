@@ -125,3 +125,31 @@ def test_the_readme_examples_are_these_commands_real_output(monkeypatch, capsys)
         name, _, pasted = chunk.partition("\n")
         assert cli.main(["noise", name]) == 0
         assert capsys.readouterr().out.strip() == pasted.strip(), name
+
+
+def test_a_fixed_bar_flips_on_an_unchanged_system_and_counts_the_pull_requests_it_would_fail():
+    # Three runs of one system on 20 cases: 18, 17 and 16 passes. A 90% bar passes run 1 and
+    # fails runs 2 and 3, though nothing changed (the gate Agnost ships: "fail the pull request
+    # when the run falls below the pass bar"). Each flip has the later run below the bar.
+    def run(passes):
+        return {f"c{i}": 1.0 if i < passes else 0.0 for i in range(20)}
+    r = noise.report({"r1": run(18), "r2": run(17), "r3": run(16)}, bar=0.9)
+    assert r["bar"] == {"bar": 0.9, "flipped": 2, "failed_for_nothing": 2, "rate": 0.6667}
+    assert "changed its answer on 2 of 3 pairs" in r["summary"]
+    assert "would have failed though nothing changed: 2." in r["summary"]
+    # Reversed order: the later runs clear the bar, so no pull request is failed.
+    r = noise.report({"r3": run(16), "r2": run(17), "r1": run(18)}, bar=0.9)
+    assert (r["bar"]["flipped"], r["bar"]["failed_for_nothing"]) == (2, 0)
+
+
+def test_no_bar_no_bar_block():
+    r = noise.report({"a": {"c": 1.0}, "b": {"c": 1.0}})
+    assert "bar" not in r and "pass bar" not in r["summary"]
+
+
+def test_bar_as_a_percent_on_the_command_line(tmp_path, capsys):
+    f = tmp_path / "runs.jsonl"
+    rows = [{"id": f"c{i}", "pass": i < p, "run": k} for k, p in ((1, 18), (2, 17)) for i in range(20)]
+    f.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    assert cli.main(["noise", str(f), "--bar", "90", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["bar"]["bar"] == 0.9

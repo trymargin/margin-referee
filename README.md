@@ -17,7 +17,8 @@ answers holds up, got worse, or too close to call when there are too few cases t
 the same verdict on two experiments you already scored (Braintrust, LangSmith, Inspect, MLflow,
 promptfoo, DeepEval, Datadog, Langfuse or Harbor),
 and runs nothing. `noise` shows how often your own "it scored 3 points higher" rule fires between
-two runs of the same system. What the change does to
+two runs of the same system; `--bar 90` does the same for a fixed pass bar of the kind a CI check
+uses. What the change does to
 cost is one line of the answer. No account, no backend, no telemetry.
 
 Published on PyPI (https://pypi.org/project/margin-referee/) and GitHub
@@ -167,6 +168,35 @@ margin-referee fit cases.jsonl --results runs.jsonl
 `noise` needs two runs of one side, so replay with `--repeats 2` or more. `check` takes the file
 twice: its first argument reads the baseline rows and its second the candidate rows.
 
+
+## Does a fix teach to the test? `leak`
+
+When an agent writes the fix, the cheapest way to pass the eval is to write the eval into the
+fix: the exact item, quantity, ZIP code or expected answer. `leak` reads the diff and the case file
+and lists every case-specific value on an added line. Values shared by half the cases or more are
+skipped as boilerplate. It reads files only and calls no model.
+
+```
+git diff main -- prompts/ | margin-referee leak - --cases cases.jsonl
+```
+
+Exit 0 none found, 1 case values in the change, 2 nothing to check. Pair it with a held-out
+case set the fix never saw: `leak` catches the literal, the held-out cases catch the rest.
+
+## Is today's dip noise or a regression? `trend`
+
+A scorer that grades a sample of runs every day (an LLM judge, a decision model, a code check)
+draws a pass-rate line with a few failures most days. `trend` tests the latest day(s) against the
+days before with an exact binomial test, and flags any single day outside the band (corrected for
+how many days were looked at). It reads the file only and calls no model.
+
+```
+margin-referee trend scores.jsonl                      # rows: {"date": ..., "pass": true} or a score
+margin-referee trend scores.json --source langfuse --scorer outcome --pass-values answered
+```
+
+`--source langfuse` reads a Langfuse scores export, including trace evaluations; a categorical
+score needs `--pass-values`. Exit 0 within noise, 1 regression, 2 not enough days.
 
 ## If you charge per outcome: `--price`
 

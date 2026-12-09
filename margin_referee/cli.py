@@ -664,6 +664,47 @@ def _noise_line(p: dict) -> str:
             f"{p['difference_points']:+.2f} points, naive rule {naive}, {ref}")
 
 
+def _leak(a) -> int:
+    from margin_referee import leak
+    try:
+        diff = sys.stdin.read() if a.diff == "-" else open(a.diff, encoding="utf-8").read()
+        r = leak.report(diff, open(a.cases, encoding="utf-8").read())
+    except (OSError, ValueError) as exc:
+        print(f"could not read the input: {exc}")
+        return 2
+    if not r["cases"] or not r["added_lines"]:
+        print(f"nothing to check: {r['cases']} cases, {r['added_lines']} added lines")
+        return 2
+    if a.json:
+        print(json.dumps(r, indent=2))
+    elif r["hits"]:
+        print(f"the change writes in {len(r['hits'])} value(s) from the eval cases; a fix that "
+              "names the case passes the test and helps nobody else:")
+        for h in r["hits"]:
+            print(f"  case {h['case']}: {h['value']!r} on diff line {h['diff_line']}: {h['text']}")
+    else:
+        print(f"no case-specific values in {r['added_lines']} added lines ({r['cases']} cases)")
+    return 1 if r["hits"] else 0
+
+
+def _trend(a) -> int:
+    from margin_referee import trend
+    try:
+        r = trend.report(trend.read(
+            a.results, a.threshold, a.source, a.scorer,
+            set(a.pass_values.split(",")) if a.pass_values else None), a.recent)
+    except (trend.NotEnoughData, ValueError) as exc:
+        print(f"not enough data: {exc}")
+        return 2
+    if a.json:
+        print(json.dumps(r, indent=2))
+    else:
+        print(r["summary"])
+        for d in r["days_out_of_band"]:
+            print(f"  out of band: {d['day']} {d['passed']}/{d['runs']} passed (p={d['p']})")
+    return 1 if r["regression"] else 0
+
+
 def _noise(a) -> int:
     """0 with a report, 2 when there is nothing to compare (one run, no split asked for)."""
     from margin_referee import checkup, inspect_log, mlflow_eval, noise, scoring
@@ -699,7 +740,8 @@ def _noise(a) -> int:
             # grader is not recorded, so neither is what grading it cost (item 7)
             r = noise.report(runs, a.points,
                              scored_by=scoring.CODE_CHECK if a.source == "results"
-                             else scoring.UNKNOWN)
+                             else scoring.UNKNOWN,
+                             bar=None if a.bar is None else (a.bar / 100 if a.bar > 1 else a.bar))
     except noise.NeedsSecondRun as exc:
         print(json.dumps({"error": str(exc), "runs": list(runs)}, indent=1))
         return 2
@@ -978,8 +1020,33 @@ def main(argv=None) -> int:
     n.add_argument("--side", choices=("baseline", "candidate"),
                    help="for a replay --cases-out file, which side's runs to compare "
                         "(default baseline); the file needs --repeats 2 or more to hold two runs")
+    n.add_argument("--bar", type=float, metavar="RATE",
+                   help="also test a FIXED pass bar, as a pass rate 0-1 (0.9) or a percent (90): "
+                        "how often it flips between runs of the same system")
     n.add_argument("--splits", type=int, default=20, help="how many halvings (default 20)")
     n.add_argument("--json", action="store_true", help="print the whole report as JSON")
+    lk = sub.add_parser("leak", help="does a proposed change teach to the test? lists values "
+                        "from the eval cases (an item, a quantity, a ZIP, the expected answer) "
+                        "that the diff writes in (free, runs nothing)",
+                        epilog="exit codes: 0 none found, 1 case values in the change, 2 "
+                               "nothing to check or input unreadable")
+    lk.add_argument("diff", help="a unified diff (git diff output), or - for stdin")
+    lk.add_argument("--cases", required=True, help="the case file the change was tested on")
+    lk.add_argument("--json", action="store_true", help="print the whole report as JSON")
+    t = sub.add_parser("trend", help="is the latest dip in a pass rate over time noise or a "
+                       "regression? (free, runs nothing)",
+                       epilog="exit codes: 0 within noise, 1 regression, 2 not enough days")
+    t.add_argument("results", help="JSONL or CSV, one scored run per row with a date and a "
+                   "pass (or score) field")
+    t.add_argument("--source", choices=("results", "langfuse"), default="results",
+                   help="langfuse: a Langfuse scores export, including trace evaluations")
+    t.add_argument("--scorer", help="the score name to read, when the file holds several")
+    t.add_argument("--pass-values", metavar="A,B",
+                   help="categorical scores: the labels that count as a pass (answered)")
+    t.add_argument("--recent", type=int, default=1, help="how many latest days to test "
+                   "(default 1)")
+    t.add_argument("--threshold", type=float, default=1.0, help="a pass is a score >= this")
+    t.add_argument("--json", action="store_true", help="print the whole report as JSON")
     h = sub.add_parser("hurdle", help="the verdict on a Hurdle suite you already ran "
                        "(baseline vs a condition, or one model vs another); runs nothing",
                        epilog="exit codes: 0 holds up, 1 got worse, 2 too close to call or "
@@ -1036,7 +1103,7 @@ def main(argv=None) -> int:
     try:
         return {"fit": _fit, "audit": _audit, "replay": _replay,
                 "draft-tool-cases": _draft_tool_cases,
-                "check": _check, "judge": _judge, "noise": _noise, "hurdle": _hurdle,
+                "check": _check, "judge": _judge, "noise": _noise, "trend": _trend, "leak": _leak, "hurdle": _hurdle,
                 "ontology-sql": _ontology_sql, "verify": _verify}[a.cmd](a)
     except SystemExit as exc:
         # A verdict command that refuses its input (a missing metric, duplicate case ids, a bad

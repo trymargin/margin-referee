@@ -17,6 +17,11 @@ difference between them is noise. For each pair:
 The naive rule's firings that go negative are also counted apart: those are the times it would
 have blocked a change that did nothing.
 
+``bar`` adds the other common gate: a FIXED pass bar ("fail the pull request when the run falls
+below 90%"). On identical systems the bar's verdict should never change between runs; each pair
+where one run clears it and the other does not is a flip, and a flip where the later run falls
+below is a pull request it would have failed for nothing.
+
 Nothing is invented. One run with no repeats cannot be compared with itself: the report says a
 second run is needed. ``split`` is the one exception, and it is labelled: it cuts one run's cases
 into two random halves (seeded) and compares their pass rates. Halves share no case, so it
@@ -43,7 +48,8 @@ def _rate(run: dict, keys) -> float:
     return sum(run[k] for k in keys) / len(keys)
 
 
-def report(runs: dict, points: float = 3.0, scored_by: str = scoring.CODE_CHECK) -> dict:
+def report(runs: dict, points: float = 3.0, scored_by: str = scoring.CODE_CHECK,
+           bar: float | None = None) -> dict:
     """``runs`` is ``{label: {case: 1.0, 0.0, or why it is unanswered}}``, in run order.
 
     ``scored_by`` says what produced the scores: a replay's own code checks
@@ -55,6 +61,7 @@ def report(runs: dict, points: float = 3.0, scored_by: str = scoring.CODE_CHECK)
                              "Run the same system on the same cases again (or pass "
                              "--split-seed for a labelled split of this run)")
     pairs, fired, blocked, above, loss, decisions, skipped = [], 0, 0, 0, 0, Counter(), 0
+    flips = failed = 0
     for a, b in combinations(labels, 2):
         ra, rb = runs[a], runs[b]
         both = sorted(k for k in ra.keys() & rb.keys()
@@ -74,6 +81,9 @@ def report(runs: dict, points: float = 3.0, scored_by: str = scoring.CODE_CHECK)
         worst = (v.get("quality_gap") or {}).get("worst_case_points")
         g, lo = worst is not None and worst > 0, v["decision"] == "do_not_ship"
         fired, blocked, above, loss = fired + fires, blocked + blocks, above + g, loss + lo
+        if bar is not None:
+            clear_a, clear_b = _rate(ra, both) >= bar, _rate(rb, both) >= bar
+            flips, failed = flips + (clear_a != clear_b), failed + (clear_a and not clear_b)
         decisions[v["decision"]] += 1
         pairs.append({"baseline": a, "candidate": b, "cases": len(both),
                       "difference_points": round(diff, 2), "naive_fires": fires,
@@ -95,6 +105,9 @@ def report(runs: dict, points: float = 3.0, scored_by: str = scoring.CODE_CHECK)
                        "bound_above_zero": above,
                        "decisions": dict(decisions)},
            "pairs": pairs}
+    if bar is not None:
+        out["bar"] = {"bar": bar, "flipped": flips, "failed_for_nothing": failed,
+                      "rate": round(flips / n, 4) if n else None}
     out["summary"] = summary(out)
     return out
 
@@ -136,7 +149,11 @@ def summary(r: dict) -> str:
             f"got worse (do_not_ship), the only false alarm it can raise here, on "
             f"{ref['false_alarms']} of {n} ({ref['rate']:.0%}). Its answers: "
             + ", ".join(f"{_SAY.get(k, k)} {v}" for k, v in sorted(ref["decisions"].items()))
-            + " (holds up means not worse at the bar; it never claims better).")
+            + " (holds up means not worse at the bar; it never claims better)."
+            + (f" A fixed {r['bar']['bar']:.0%} pass bar changed its answer on "
+               f"{r['bar']['flipped']} of {n} pairs of the same system; pull requests it "
+               f"would have failed though nothing changed: {r['bar']['failed_for_nothing']}."
+               if r.get("bar") else ""))
 
 
 def from_results(results: list, label: str) -> dict:
