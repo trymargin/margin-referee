@@ -9,12 +9,14 @@ expected answer that appears on an ADDED line. Free, runs nothing.
 What counts as a case-specific value:
 * a token holding a digit, 3+ characters (a ZIP, a SKU, an order number, "12.50");
 * a quoted phrase in the case's user input;
-* the case's expected answer, when it is a short label (not a long free-text judgement).
+* the case's expected answer: a short label, every leaf value of an expected object, and the
+  id-like tokens in a long free-text answer.
 A value found in at least half the cases is shared boilerplate (a product name, a format) and is
 skipped, so the list stays about values that identify one case.
 """
 from __future__ import annotations
 
+import json
 import re
 from collections import defaultdict
 
@@ -42,11 +44,36 @@ def literals(case) -> set:
     text = _text(case.messages)
     found = {t.strip(".,;:/") for t in _ID_TOKEN.findall(text)}
     found |= {q.strip() for q in _QUOTED.findall(text)}
-    for want in [case.value, *(v for _, v in case.also)]:
-        if want and len(want) <= _cases.LABEL_MAX_CHARS and case.check in (
-                "equals", "icontains", "contains"):
+    for check, want in [(case.check, case.value), *case.also]:
+        if not want or check in ("regex", "is-json", "tool-call"):
+            continue
+        if check in ("json-match", "json-field"):
+            # An expected object (a dict in the case file) arrives as JSON: its leaf values are
+            # the answer, and a fix that writes them in has the answer key (found by BOC).
+            found |= _leaves(want)
+        elif len(want) <= _cases.LABEL_MAX_CHARS:
             found.add(want.strip())
+        else:  # long free text: only its id-like tokens identify the case
+            found |= {t.strip(".,;:/") for t in _ID_TOKEN.findall(want)}
     return {f for f in found if len(f) >= _MIN_LEN}
+
+
+def _leaves(raw: str) -> set:
+    """Scalar leaf values of a JSON document, as strings; the raw text when it is not JSON."""
+    try:
+        doc = json.loads(raw)
+    except (TypeError, ValueError):
+        return {t.strip(".,;:/") for t in _ID_TOKEN.findall(raw)}
+    out, stack = set(), [doc]
+    while stack:
+        x = stack.pop()
+        if isinstance(x, dict):
+            stack.extend(x.values())
+        elif isinstance(x, list):
+            stack.extend(x)
+        elif isinstance(x, (str, int, float)) and not isinstance(x, bool):
+            out.add(str(x).strip())
+    return out
 
 
 def added_lines(diff: str) -> list:

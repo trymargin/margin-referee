@@ -50,3 +50,12 @@ def test_an_expected_answer_written_into_the_fix_is_caught():
 
 def test_no_added_lines_is_nothing_to_check(tmp_path):
     assert _run(tmp_path, "--- a/x\n+++ b/x\n-old\n") == 2
+
+
+def test_values_only_in_an_expected_object_are_caught():
+    cases = json.dumps({"id": "inv", "input": "Read the invoice and return supplier and total",
+                        "expected": {"supplier": "Acme Paper Co", "total": "1284.50"}})
+    diff = "--- a/g\n+++ b/g\n+If the logo is blue the supplier is Acme Paper Co.\n"
+    assert [h["value"] for h in leak.report(diff, cases)["hits"]] == ["Acme Paper Co"]
+    generic = "--- a/g\n+++ b/g\n+Read the supplier name from the letterhead.\n"
+    assert leak.report(generic, cases)["hits"] == []
