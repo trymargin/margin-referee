@@ -261,6 +261,11 @@ def cases(data: dict, key: str, threshold: float) -> tuple[dict, dict, dict]:
     return out, reasons, counts
 
 
+def _critical(e: dict) -> str:
+    """``"critical"`` when the run's metadata marks it ``"critical": true`` (MAR-1778)."""
+    return "critical" if e["metadata"].get("critical") is True else ""
+
+
 def _labels(data: dict, of: Callable[[dict], str], splits: bool = False) -> dict:
     split = {}
     if splits:
@@ -319,7 +324,10 @@ def compare(baseline: dict, candidate: dict, *, key: str, threshold: float = 1.0
         seg_of={**_labels(baseline, experiments.segment_of, True),
                 **_labels(candidate, experiments.segment_of, True)},
         group_of={**_labels(baseline, experiments.group_of),
-                  **_labels(candidate, experiments.group_of)})
+                  **_labels(candidate, experiments.group_of)},
+        # MAR-1778: a run whose metadata says ``"critical": true``
+        critical_cases=tuple(sorted({*_labels(baseline, _critical),
+                                     *_labels(candidate, _critical)})))
     links = case_links(candidate, v.get("worse_cases") or [], candidate.get("ui"))
     if links:  # MAR-2354: each worse case opens on its candidate run in LangSmith
         v["case_links"] = links

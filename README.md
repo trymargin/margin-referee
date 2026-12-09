@@ -169,6 +169,23 @@ margin-referee fit cases.jsonl --results runs.jsonl
 twice: its first argument reads the baseline rows and its second the candidate rows.
 
 
+## Can the cases tell right from wrong? `controls`
+
+A case set can fail a correct answer and pass a wrong one, and comparing two models will not show
+it, because both are graded by the same broken case. Before a suite decides anything, score
+answers whose verdict you already know: the reference answer (and a correct one written a
+different way) must pass; the unchanged output and a plausible wrong answer must fail. `controls`
+reads those scored results and names the cases that get it backwards. It reads files only and
+calls no model.
+
+```
+margin-referee controls --must-pass reference.jsonl --must-fail unchanged.jsonl \
+  --must-fail wrong.jsonl --cases cases.jsonl
+```
+
+Exit 0 every control held, 1 a case fails a correct answer or passes a wrong one, 2 no
+known-correct or no known-wrong answer could be graded (both are needed to show anything). With `--cases`, it also lists cases no wrong answer was tried on.
+
 ## Does a fix teach to the test? `leak`
 
 When an agent writes the fix, the cheapest way to pass the eval is to write the eval into the
@@ -242,6 +259,23 @@ string and no `check` is an `equals` label of up to 80 characters. Every check t
 
 The JSON checks parse the answer as it comes. An answer wrapped in a code fence is a fail, so say
 "no code fences" in the prompt your cases use, or the check will grade the fence.
+
+### Critical cases
+
+A pass rate counts every miss alike, but a wrong refund is not a wrong greeting. Mark the cases
+that must never newly fail with `"critical": true` on the row (or `metadata.critical: true`):
+
+```
+{"id": "refund-1", "input": "Refund order 88 twice?", "check": "icontains", "expected": "already refunded", "critical": true}
+```
+
+If the candidate fails a critical case the baseline passed, the verdict is `do_not_ship` (exit 1,
+got worse) whatever its overall pass rate, and `why` names the case: `1 critical case newly fails:
+refund-1`. The verdict carries a `critical_cases` block either way. Only the literal `true` counts;
+the referee never infers which cases are critical. A critical case both sides fail blocks nothing,
+because the change did not cause it. `replay --cases-out` keeps the marking in
+`metadata.critical`, so `check` on that file gives the same answer. This is separate from
+`--critical SEGMENT`, which asks a whole segment to be proven to hold.
 
 `examples/cases.example.jsonl` has one case for each check above (eight, so you can copy the line
 you need). `margin-referee fit examples/cases.example.jsonl` runs on it.

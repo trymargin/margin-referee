@@ -97,6 +97,12 @@ def groups(events: Iterable[dict]) -> dict:
     return {_key(e): group_of(e) for e in _roots(events) if group_of(e)}
 
 
+def critical_keys(events: Iterable[dict]) -> tuple:
+    """The case keys whose root span says ``metadata.critical`` is ``true`` (MAR-1778)."""
+    return tuple(sorted({_key(e) for e in _roots(events) if isinstance(e.get("metadata"), dict)
+                         and e["metadata"].get("critical") is True}))
+
+
 def segments(events: Iterable[dict]) -> dict:
     """``{case key: segment}`` for the root spans that carry one."""
     return {_key(e): segment_of(e) for e in _roots(events) if segment_of(e)}
@@ -222,7 +228,9 @@ def compare(baseline: list[dict], candidate: list[dict], *, scorer: str, thresho
               scored_by=scoring.UNKNOWN,
               cost_missing_why="the exports carry no estimated_cost",
               seg_of={**segments(baseline), **segments(candidate)},
-              group_of={**groups(baseline), **groups(candidate)})
+              group_of={**groups(baseline), **groups(candidate)},
+              critical_cases=tuple(sorted({*critical_keys(baseline),
+                                           *critical_keys(candidate)})))
     v.update(scorer=scorer, threshold=threshold, unscored={"baseline": b_unscored,
              "candidate": c_unscored}, spend_usd=0.0)
     return v

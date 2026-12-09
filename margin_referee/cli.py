@@ -453,7 +453,8 @@ def _replay_one(a, parsed, base, cand, change: str, tools, cap: float, others: i
     v = replay.verdict(res, tried, {c.id: c.segment for c in parsed.cases},
                        tuple(a.critical or ()), {c.id: c.weight for c in parsed.cases},
                        {c.id: c.group for c in parsed.cases if c.group}, rules=a.rules_obj,
-                       forced=a.forced, max_drop=md)
+                       forced=a.forced, max_drop=md,
+                       critical_cases=tuple(c.id for c in parsed.cases if c.critical))
     v.update(answer=ANSWER.get(v["decision"], v["decision"]))
     _bar(v, md)
     v.update(baseline=base.label, candidate=label, ungraded=len(parsed.ungraded),
@@ -662,6 +663,28 @@ def _noise_line(p: dict) -> str:
         ref = f"referee {p['decision']}"
     return (f"  {p['baseline']} vs {p['candidate']}: {p['cases']} cases, "
             f"{p['difference_points']:+.2f} points, naive rule {naive}, {ref}")
+
+
+def _controls(a) -> int:
+    """Grade answers whose verdict is known. 0 every control held, 1 a case rejects a correct
+    answer or accepts a wrong one, 2 nothing could be read or graded."""
+    from margin_referee import checkup, controls
+    read = dict(scorer=a.scorer, threshold=a.threshold, run_suffix=a.run_suffix)
+    try:
+        good = [r for f in a.must_pass or []
+                for r in checkup.read_results(pathlib.Path(f).read_text(), **read)]
+        bad = [r for f in a.must_fail or []
+               for r in checkup.read_results(pathlib.Path(f).read_text(), **read)]
+        ids = ([c.id for c in cases_mod.parse(pathlib.Path(a.cases).read_text()).cases]
+               if a.cases else None)
+    except (OSError, UnicodeDecodeError) as e:
+        print(f"controls could not read a file: {e}", file=sys.stderr)
+        return 2
+    r = controls.report(good, bad, ids)
+    print(json.dumps(r, indent=1) if a.json else controls.plain(r))
+    if r["rejects_a_correct_answer"] or r["accepts_a_wrong_answer"]:
+        return 1
+    return 0 if r["holds"] else 2
 
 
 def _leak(a) -> int:
@@ -1025,6 +1048,21 @@ def main(argv=None) -> int:
                         "how often it flips between runs of the same system")
     n.add_argument("--splits", type=int, default=20, help="how many halvings (default 20)")
     n.add_argument("--json", action="store_true", help="print the whole report as JSON")
+    cn = sub.add_parser("controls", help="can the cases tell right from wrong? grades answers "
+                        "whose verdict you already know: correct ones must pass, the unchanged "
+                        "output and plausible wrong ones must fail (free, runs nothing)",
+                        epilog="exit codes: 0 every control held, 1 a case fails a correct "
+                               "answer or passes a wrong one, 2 no known-correct or no known-wrong answer could be graded")
+    cn.add_argument("--must-pass", action="append", metavar="FILE",
+                    help="scored results of known-correct answers (repeatable)")
+    cn.add_argument("--must-fail", action="append", metavar="FILE",
+                    help="scored results of known-wrong answers, such as the unchanged output "
+                         "or a plausible wrong fix (repeatable)")
+    cn.add_argument("--cases", help="the case file: lists cases no wrong answer was tried on")
+    cn.add_argument("--scorer")
+    cn.add_argument("--threshold", type=float, default=1.0)
+    cn.add_argument("--run-suffix", metavar="SEP")
+    cn.add_argument("--json", action="store_true", help="print the whole report as JSON")
     lk = sub.add_parser("leak", help="does a proposed change teach to the test? lists values "
                         "from the eval cases (an item, a quantity, a ZIP, the expected answer) "
                         "that the diff writes in (free, runs nothing)",
@@ -1103,7 +1141,7 @@ def main(argv=None) -> int:
     try:
         return {"fit": _fit, "audit": _audit, "replay": _replay,
                 "draft-tool-cases": _draft_tool_cases,
-                "check": _check, "judge": _judge, "noise": _noise, "trend": _trend, "leak": _leak, "hurdle": _hurdle,
+                "check": _check, "judge": _judge, "noise": _noise, "trend": _trend, "leak": _leak, "controls": _controls, "hurdle": _hurdle,
                 "ontology-sql": _ontology_sql, "verify": _verify}[a.cmd](a)
     except SystemExit as exc:
         # A verdict command that refuses its input (a missing metric, duplicate case ids, a bad

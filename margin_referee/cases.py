@@ -52,6 +52,10 @@ class Case:
     #: The case's labels (``tags`` or ``metadata.tags``: a list, or one comma-separated string).
     #: Read only to match a clause's named concerns against labels (``checkup.clause_gap``).
     tags: tuple = ()
+    #: The team marked this case critical (``"critical": true`` or ``metadata.critical``,
+    #: MAR-1778): a candidate that fails it where the baseline passed is refused whatever its
+    #: pass rate. Only the literal ``true`` counts; a severity is never inferred.
+    critical: bool = False
 
 
 @dataclass
@@ -202,6 +206,14 @@ def _weight(row) -> Optional[float]:
     return None
 
 
+def _critical(row) -> bool:
+    """True only when the row or its metadata says ``"critical": true`` (MAR-1778)."""
+    if not isinstance(row, dict):
+        return False
+    meta = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+    return row.get("critical") is True or meta.get("critical") is True
+
+
 def _row(i: int, row: dict, out: Parsed) -> None:
     cid = str(row.get("id") or row.get("case_id") or f"case-{i}")
     msgs = _messages(row.get("messages") or row.get("input") or row.get("inputs"))
@@ -231,7 +243,7 @@ def _row(i: int, row: dict, out: Parsed) -> None:
         out.cases.append(Case(cid, msgs, check, str(row.get("expected", row.get("value", ""))),
                               row.get("response_format"), row.get("max_tokens"),
                               segment=_segment(row), weight=_weight(row), group=_group(row),
-                              tags=_tags(row),
+                              tags=_tags(row), critical=_critical(row),
                               **call))
         return
     keys = ("expected", "expectedOutput", "expected_output", "outputs", "output")
@@ -242,7 +254,7 @@ def _row(i: int, row: dict, out: Parsed) -> None:
         out.cases.append(Case(cid, msgs, "json-match", json.dumps(expected),
                               row.get("response_format"), row.get("max_tokens"),
                               segment=_segment(row), weight=_weight(row), group=_group(row),
-                              tags=_tags(row),
+                              tags=_tags(row), critical=_critical(row),
                               **call))
         return
     label = _label(expected)
@@ -250,7 +262,8 @@ def _row(i: int, row: dict, out: Parsed) -> None:
         out.ungraded.append((cid, "expected answer is free text, which needs a judge"))
         return
     out.cases.append(Case(cid, msgs, "equals", label, segment=_segment(row),
-                          weight=_weight(row), group=_group(row), tags=_tags(row), **call))
+                          weight=_weight(row), group=_group(row), tags=_tags(row),
+                          critical=_critical(row), **call))
 
 
 def _promptfoo(doc: dict, out: Parsed) -> None:
@@ -281,7 +294,8 @@ def _promptfoo(doc: dict, out: Parsed) -> None:
                                   # only metadata: a prompt variable named weight is not traffic
                                   weight=_weight({"metadata": tc.get("metadata")}),
                                   group=_group({"metadata": tc.get("metadata")}),
-                                  tags=_tags({"metadata": tc.get("metadata")})))
+                                  tags=_tags({"metadata": tc.get("metadata")}),
+                                  critical=_critical({"metadata": tc.get("metadata")})))
 
 
 def _bad_regex(pattern: str) -> bool:

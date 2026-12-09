@@ -246,10 +246,12 @@ def verdict(res: Result, candidates: int = 1, seg_of: Optional[dict] = None,
             critical: tuple = (), weight_of: Optional[dict] = None,
             group_of: Optional[dict] = None,
             rules: Optional[rules_mod.Rules] = None, forced: bool = False,
-            max_drop: Optional[float] = None) -> dict:
+            max_drop: Optional[float] = None, critical_cases: tuple = ()) -> dict:
     """The verdict on a replay: :func:`margin_referee.decide.decide` on what the run gathered.
-    ``rules`` are the release rules the run checked its answers against."""
+    ``rules`` are the release rules the run checked its answers against; ``critical_cases`` the
+    case ids the file marked critical (MAR-1778)."""
     return decide(evidence_of(res, candidates, seg_of=seg_of, critical=critical,
+                              critical_cases=critical_cases,
                               weight_of=weight_of, group_of=group_of, rules=rules,
                               rule_fails=dict(res.rule_fails) if rules is not None else None,
                               forced=forced, max_drop=max_drop))
@@ -274,12 +276,14 @@ def case_rows(res: Result, cases: list, baseline: str, candidate: str) -> list:
     ``scores`` and ``metrics.estimated_cost`` are the Braintrust shape ``check`` reads (scorer
     ``passed``). A case a side could not answer is a row with ``passed: null`` and an ``error``."""
     seg = {c.id: c.segment for c in cases}
+    crit = {c.id for c in cases if c.critical}  # MAR-1778: carried so ``check`` honours it
     label = {"baseline": baseline, "candidate": candidate}
 
     def row(case, side, run, passed, cost, **more):
         return {"id": case, "dataset_record_id": case, "segment": seg.get(case, ""),
                 "side": side, "model": label[side], "run": run, "passed": passed, "cost": cost,
-                "metadata": {"segment": seg.get(case, "")}, **more}
+                "metadata": {"segment": seg.get(case, ""),
+                             **({"critical": True} if case in crit else {})}, **more}
     rows = [row(c, side, run, bool(sc), co, scores={"passed": float(sc)},
                 metrics={"estimated_cost": co}) for c, side, run, sc, co in res.records]
     rows += [row(c, side, 1, None, None, error=why) for c, side, why in res.unanswered]

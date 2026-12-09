@@ -69,6 +69,10 @@ class Evidence:
     stopped_early: Optional[dict] = None
     seg_of: Optional[dict] = None
     critical: tuple = ()
+    #: Case ids the team marked critical (MAR-1778, a case row's ``"critical": true``): any one
+    #: the candidate fails where the baseline passed is ``do_not_ship`` whatever the pass rate.
+    #: Not ``critical`` above, which names release-critical segments. Empty: no such rule.
+    critical_cases: tuple = ()
     weight_of: Optional[dict] = None
     group_of: Optional[dict] = None
     runs: dict = field(default_factory=dict)
@@ -192,6 +196,36 @@ def apply_segments(v: dict, segs: list) -> dict:
         v["why"] = (f"it holds overall, but the release-critical segment {s['segment']} has "
                     f"{s['cases']} case(s) and is not proven to hold on its own; it needs about "
                     f"{s['cases_needed']}")
+    return v
+
+
+def critical_terms(pairs: list, critical_cases) -> Optional[dict]:
+    """The team's critical cases on the paired results (MAR-1778): which ones the candidate
+    failed where the baseline passed. None when no case is marked critical."""
+    crit = {str(c) for c in critical_cases if str(c)}
+    if not crit:
+        return None
+    paired = [(cid, b, c) for cid, b, c in pairs if cid in crit]
+    newly = sorted(cid for cid, b, c in paired if b >= 1 and c < 1)
+    n = len(newly)
+    said = (f"{n} critical case{' newly fails' if n == 1 else 's newly fail'}: "
+            + ", ".join(newly[:rules_mod.SHOWN]) + (", ..." if n > rules_mod.SHOWN else "")
+            if n else f"no critical case newly fails ({len(paired)} of {len(crit)} paired)")
+    return {"declared": len(crit), "paired": len(paired), "newly_failed": n,
+            "newly_failed_cases": newly[:rules_mod.SHOWN], "summary": said}
+
+
+def apply_critical(v: dict, block: Optional[dict]) -> dict:
+    """A critical case the candidate newly fails makes the verdict ``do_not_ship`` whatever the
+    score, and the reason names it. Nothing else moves; no block, no change."""
+    if block is None:
+        return v
+    v["critical_cases"] = block
+    if block["newly_failed"]:
+        v["why"] = (f"{v['why']}; also, {block['summary']}" if v["decision"] == "do_not_ship"
+                    else f"{block['summary']}: a critical case that newly fails blocks the ship "
+                         "whatever the pass rate")
+        v["decision"], v["promoted"] = "do_not_ship", False
     return v
 
 
@@ -712,6 +746,7 @@ def decide(ev: Evidence) -> dict:
     if ev.rules is not None:
         v = rules_mod.apply(v, rules_mod.terms(ev.rules, ev.pairs, ev.rule_fails,
                                                ev.group_of))
+    v = apply_critical(v, critical_terms(ev.pairs, ev.critical_cases))
     v = apply_preflight(v, ev.preflight, ev.refused)
     from margin_referee import scoring
     v = apply_judge(v, judge_terms(model_judge=ev.scored_by == scoring.MODEL_JUDGE,
