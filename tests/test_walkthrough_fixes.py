@@ -96,6 +96,154 @@ def test_a_cases_out_file_feeds_noise_and_check_as_it_is(tmp_path, monkeypatch, 
     assert json.loads(capsys.readouterr().out)["models"] == ["base", "cand"]
 
 
+def _replay(f, out, *more):
+    return cli.main(["replay", str(f), "--baseline", "base", "--candidate", "cand", "--cap", "1",
+                     "--anyway", "--repeats", "2", "--no-early-stop", "--cases-out", str(out), *more])
+
+
+def test_a_cases_out_file_keeps_what_the_old_model_said(tmp_path, monkeypatch, capsys):
+    """The January 14 page tells people to save the old model's answers with this file."""
+    f, before, after = tmp_path / "cases.jsonl", tmp_path / "before.jsonl", tmp_path / "after.jsonl"
+    _write_cases(f, 12)
+    _fake_endpoints(monkeypatch, tmp_path, Fake(0.01), Fake(
+        0.001, lambda i, limit, nth: f"no, try {nth}" if i == 3 else None))
+    assert _replay(f, before) == 2
+    rows = [json.loads(x) for x in before.read_text().splitlines()]
+    assert all(isinstance(r["answer"], str) and r["answer"] for r in rows)
+    said = [r["answer"] for r in rows if r["id"] == "c3" and r["side"] == "candidate"]
+    assert len(said) == len(set(said)) == 2 and all(x.startswith("no, try") for x in said)
+    # later: the old model's saved side against another candidate's new run
+    _fake_endpoints(monkeypatch, tmp_path, Fake(0.01), Fake(
+        0.001, lambda i, limit, nth: "no" if i in (1, 2) else None))
+    assert _replay(f, after) == 2
+    capsys.readouterr()
+    assert cli.main(["check", str(before), str(after), "--scorer", "passed"]) == 2
+    assert json.loads(capsys.readouterr().out)["lost"] == 2
+
+
+def test_an_old_answer_is_kept_when_the_new_model_gave_none(tmp_path, monkeypatch, capsys):
+    f, out = tmp_path / "cases.jsonl", tmp_path / "before.jsonl"
+    _write_cases(f, 12)
+
+    def fails(i, limit, nth):
+        if i == 5:
+            raise RuntimeError("503")
+    _fake_endpoints(monkeypatch, tmp_path, Fake(0.01), Fake(0.001, fails))
+    _replay(f, out)
+    capsys.readouterr()
+    rows = [json.loads(x) for x in out.read_text().splitlines()]
+    kept = [r for r in rows if r["id"] == "c5" and r["side"] == "baseline"]
+    assert len(kept) == 2 and all(r["answer"] and r["passed"] is True for r in kept)
+    assert [r["error"] for r in rows if r["id"] == "c5" and r["side"] == "candidate"]
+    cli.main(["check", str(out), str(out), "--scorer", "passed"])
+    v = json.loads(capsys.readouterr().out)
+    assert (v["cases"], v["lost"], v["won"]) == (11, 0, 0)
+    # a later candidate that answers is compared with the kept grade: all twelve cases
+    after = tmp_path / "after.jsonl"
+    _fake_endpoints(monkeypatch, tmp_path, Fake(0.01), Fake(0.001))
+    _replay(f, after)
+    capsys.readouterr()
+    cli.main(["check", str(out), str(after), "--scorer", "passed"])
+    assert json.loads(capsys.readouterr().out)["cases"] == 12
+
+
+def _tried(old, new, repeats=2):
+    """One case; ``old`` and ``new`` list what each call does: an answer, or None for a timeout."""
+    from margin_referee import replay
+    from margin_referee.cases import Case
+
+    def side(script):
+        left = list(script)
+
+        def chat(*_a, **_k):
+            text = left.pop(0) if left else None
+            if text is None:
+                raise TimeoutError("503")
+            return type("R", (), dict(text=text, finish_reason="stop", cost_usd=0.001,
+                                      tool_calls=None))()
+        return chat
+    case = Case(id="c0", messages=[{"role": "user", "content": "q"}], check="contains", value="yes")
+    answers = {}
+    res = replay.run([case], side(old), side(new), cap_usd=1, repeats=repeats, answers=answers)
+    assert not res.pairs
+    rows = replay.case_rows(res, [case], "old", "new", answers)
+    return {s: [(r["passed"], r.get("answer"), bool(r.get("error"))) for r in rows if r["side"] == s]
+            for s in ("baseline", "candidate")}
+
+
+def test_a_grade_is_kept_only_from_a_side_that_finished_every_run():
+    whole, gone = [(True, "yes", False)] * 2, [(None, None, True)]
+    # the old model finished, the new one never answered: its grade is kept for the next candidate
+    assert _tried(["yes", "yes"], []) == {"baseline": whole, "candidate": gone}
+    # both down, the new one after one good run: one pass of two is not a pass
+    assert _tried([], ["yes"]) == {"baseline": gone, "candidate": [(None, "yes", True)]}
+    # the second try failed: what the first one kept stays
+    assert _tried(["yes", "yes", None], [])["baseline"] == whole
+    # the old model failed first, then finished on the second try
+    assert _tried([None, "yes", "yes"], []) == {"baseline": whole, "candidate": gone}
+    # each finished, on different tries: never a pair, and the old model's grade is the one kept
+    for old, new in (["yes", "yes", None], [None, "yes", "yes"]), ([None, "yes", "yes"], ["yes"] * 2):
+        got = _tried(old, new)
+        assert got["baseline"] == whole and not any(p for p, _, _ in got["candidate"])
+
+
+def test_check_agrees_with_the_replay_that_wrote_the_file_on_tool_calls():
+    """A tool call with no text is an answer. Under ``output`` check read it as an empty reply."""
+    from margin_referee import experiments, replay
+    from margin_referee.cases import Case
+
+    class R:
+        finish_reason, cost_usd = "stop", 0.001
+
+        def __init__(self, text):
+            self.text = text
+            self.tool_calls = [{"function": {"name": "search", "arguments": "{}"}}]
+    cs = [Case(id=f"c{i}", messages=[{"role": "user", "content": str(i)}], check="tool-call",
+               value="search") for i in range(120)]
+    answers = {}
+    res = replay.run(cs, lambda *a, **k: R("Looking it up."), lambda *a, **k: R(""), cap_usd=9,
+                     answers=answers)
+    rows = replay.case_rows(res, cs, "old", "new", answers)
+    assert replay.verdict(res)["decision"].startswith("ship")
+    v = experiments.compare(replay.side_events(rows, "baseline"),
+                            replay.side_events(rows, "candidate"), scorer="passed")
+    assert v["decision"].startswith("ship"), v
+    assert {r["answer"] for r in rows if r["side"] == "candidate"} == {""}
+
+
+def test_a_bad_output_path_is_refused_before_any_spend(tmp_path, monkeypatch, capsys):
+    f = tmp_path / "cases.jsonl"
+    _write_cases(f, 12)
+
+    def never(*_a, **_k):
+        raise AssertionError("a model was called")
+    _fake_endpoints(monkeypatch, tmp_path, never, never)
+    for path in (tmp_path / "gone" / "x.jsonl", tmp_path):
+        assert _replay(f, path) == 3
+        assert "nothing was run" in capsys.readouterr().err
+    _fake_endpoints(monkeypatch, tmp_path, Fake(0.01), Fake(0.001))
+    assert _replay(f, "/dev/null") == 2                 # a device is a fine place to write
+    _fake_endpoints(monkeypatch, tmp_path, never, never)
+    assert _replay(f, tmp_path / "ok.jsonl", "--receipt", str(tmp_path / "gone" / "r.json")) == 3
+
+
+def test_a_file_that_cannot_be_saved_never_costs_the_verdict(tmp_path, monkeypatch, capsys):
+    f = tmp_path / "cases.jsonl"
+    _write_cases(f, 12)
+    _fake_endpoints(monkeypatch, tmp_path, Fake(0.01), Fake(0.001))
+    real = cli.pathlib.Path.write_text
+
+    def full(self, *a, **k):
+        if self.name in ("b.jsonl", "r.json"):
+            raise OSError(28, "No space left on device")
+        return real(self, *a, **k)
+    monkeypatch.setattr(cli.pathlib.Path, "write_text", full)
+    assert _replay(f, tmp_path / "b.jsonl", "--receipt", str(tmp_path / "r.json")) == 2
+    out = capsys.readouterr()
+    assert json.loads(out.out)["decision"] == "not_enough_evidence"
+    assert out.err.count("The verdict stands") == 2 and "wrote" not in out.err
+
+
 def test_the_case_format_example_parses_and_fit_runs_on_it(capsys):
     parsed = cases_mod.parse(EXAMPLE.read_text())
     assert parsed.ungraded == []

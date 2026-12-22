@@ -48,6 +48,16 @@ from margin_referee import decide as decide_mod
 from margin_referee import endpoints, replay, stats
 
 
+def _save(path, text: str) -> bool:
+    """Write one output file. A run that was paid for keeps its verdict when the file fails."""
+    try:
+        pathlib.Path(path).write_text(text)
+        return True
+    except OSError as exc:
+        print(f"could not write {path}: {exc}. The verdict stands", file=sys.stderr)
+        return False
+
+
 def _write_receipt(a, v: dict, baseline: str, candidate: str, cases_digest=None,
                    path=None) -> None:
     """``--receipt``: this verdict as an UNSIGNED receipt. Nobody signed it and it says so."""
@@ -59,7 +69,8 @@ def _write_receipt(a, v: dict, baseline: str, candidate: str, cases_digest=None,
     st = receipt.statement(v, baseline=baseline, candidate=candidate, issuer="self",
                            assurance_level="self-run", cases_digest=cases_digest,
                            created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
-    pathlib.Path(path).write_text(json.dumps(receipt.envelope(st), indent=1) + "\n")
+    if not _save(path, json.dumps(receipt.envelope(st), indent=1) + "\n"):
+        return
     print(f"wrote an UNSIGNED receipt to {path} (self-run: your own claim, signed by "
           "nobody)", file=sys.stderr)
 
@@ -442,11 +453,12 @@ def _replay_one(a, parsed, base, cand, change: str, tools, cap: float, others: i
         # counted before the run: an early stop is corrected for every candidate tried
         replay.record_and_count(parsed.cases, base.label, label)
     base_chat, cand_chat = endpoints.chat_for(base), endpoints.chat_for(cand)
+    answers = {} if cases_out else None
     res = cases_mod.checked_run(
         lambda cs, **kw: replay.run(cs, base_chat, cand_chat, candidate_system=prompt,
                                     repeats=a.repeats, early_stop=not a.no_early_stop,
                                     candidates=tried, candidate_tools=tools,
-                                    rules=a.rules_obj, max_drop=md, **kw),
+                                    rules=a.rules_obj, max_drop=md, answers=answers, **kw),
         parsed.cases, cap_usd=cap, floor=floor, anyway=a.anyway, max_tokens=a.max_tokens,
         candidates=tried, max_drop=md,
         balance=lambda: endpoints.credit_left(base, cand))
@@ -464,9 +476,9 @@ def _replay_one(a, parsed, base, cand, change: str, tools, cap: float, others: i
         print(f"refused before spend: {res.refused}", file=sys.stderr)
         return _exit(v), v  # 3: the decision is refused_before_spend
     if cases_out:
-        pathlib.Path(cases_out).write_text("".join(
-            json.dumps(r) + "\n" for r in replay.case_rows(res, parsed.cases, base.label, label)))
-        print(f"wrote {len(res.records)} per-case result(s) to {cases_out}", file=sys.stderr)
+        rows = replay.case_rows(res, parsed.cases, base.label, label, answers)
+        if _save(cases_out, "".join(json.dumps(r) + "\n" for r in rows)):
+            print(f"wrote {len(rows)} per-case result(s) to {cases_out}", file=sys.stderr)
     _write_receipt(a, v, base.label, label, hashlib.sha256(
         " ".join(sorted(replay.case_fps(parsed.cases))).encode()).hexdigest()[:16],
         path=receipt_path)
@@ -941,8 +953,8 @@ def main(argv=None) -> int:
     r.add_argument("--cap", type=float, required=True, help="the most this replay may spend, USD")
     r.add_argument("--price", type=float, metavar="USD", help="what one outcome (a ticket, a task) sells for: adds gross margin per resolved outcome on each side")
     r.add_argument("--cases-out", metavar="FILE",
-                   help="write every case, side and run (id, segment, passed, cost, model) as "
-                        "JSONL; `noise` and `check` read it as it is (with --models, one file "
+                   help="write every case, side and run (id, segment, passed, cost, "
+                        "model, and the model's answer) as JSONL; `noise` and `check` read it as it is (with --models, one file "
                         "per model, named FILE.<model>.jsonl)")
     r.add_argument("--candidate-system", help="test a prompt change: the candidate's system prompt")
     r.add_argument("--candidate-tools", metavar="FILE.json",
@@ -1220,6 +1232,15 @@ def main(argv=None) -> int:
     key.add_argument("--key", help="the issuer's Ed25519 public key, base64")
     key.add_argument("--key-url", help="an https URL publishing it as JSON {public_key}")
     a = ap.parse_args(argv)
+    refused = 3 if a.cmd in VERDICT_COMMANDS else 2
+    for path in (getattr(a, "cases_out", None), getattr(a, "receipt", None)):
+        if not path:
+            continue
+        there = pathlib.Path(path)   # an existing file (or /dev/null) by itself, else its folder
+        if there.is_dir() or not os.access(there if there.exists() else there.parent, os.W_OK):
+            print(f"{a.cmd}: cannot write {path} (is there a folder {there.parent}?); nothing "
+                  "was run", file=sys.stderr)
+            return refused
     try:
         return {"fit": _fit, "audit": _audit, "replay": _replay,
                 "draft-tool-cases": _draft_tool_cases,
@@ -1227,11 +1248,18 @@ def main(argv=None) -> int:
                 "ontology-sql": _ontology_sql, "verify": _verify}[a.cmd](a)
     except SystemExit as exc:
         # A verdict command that refuses its input (a missing metric, duplicate case ids, a bad
-        # flag pair) judged nothing: 3, never 1, which CI reads as got worse.
-        if a.cmd in VERDICT_COMMANDS and isinstance(exc.code, str):
+        # flag pair) judged nothing: 3, never 1, which CI reads as got worse. The commands that
+        # give no verdict say 2.
+        if isinstance(exc.code, str):
             print(exc.code, file=sys.stderr)
-            exc.code = 3
+            exc.code = refused
         raise
+    except (OSError, UnicodeDecodeError) as exc:
+        # A mistyped file name judged nothing. A traceback here exited 1: got worse, to CI.
+        # Anything else (a closed pipe while the verdict prints) is only named.
+        why = f"no file at {exc.filename}" if isinstance(exc, FileNotFoundError) else exc
+        print(f"{a.cmd}: {why}", file=sys.stderr)
+        return refused
     except (TypeError, KeyError, AttributeError, IndexError) as exc:
         # A file shaped wrongly enough to break a reader (a list where a name belongs) judged
         # nothing either. Without this a traceback exited 1, which CI reads as got worse.

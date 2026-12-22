@@ -233,9 +233,9 @@ def test_a_refused_input_exits_3_never_1(tmp_path, capsys):
             cli.main(argv)
         assert exc.value.code == 3, argv
         assert capsys.readouterr().err.strip() == str(exc.value)
-    with pytest.raises(SystemExit) as exc:  # judge is not a ship verdict: its codes stand
+    with pytest.raises(SystemExit) as exc:  # judge is not a ship verdict: 2, "cannot tell"
         cli.main(["judge", str(BASE), str(CAND), str(CAND)])
-    assert isinstance(exc.value.code, str)
+    assert exc.value.code == 2   # a bare string exits 1, which judge uses for "scores moved"
 
 
 def test_the_help_states_the_codes(capsys):

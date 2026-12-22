@@ -152,8 +152,15 @@ Exit codes for `replay`: 0 holds up, 1 got worse, 2 too close to call or no case
 
 `replay --cases-out runs.jsonl` writes one JSONL row for every case, side and run: `id`,
 `segment`, `side` (`baseline` or `candidate`), `model`, `run` (1 to `--repeats`), `passed` and
-`cost` in USD. A case a side could not answer has `passed: null` and an `error`. With `--models`,
+`cost` in USD, plus the model's `answer` and any `tool_calls`. The file holds real answers, so keep
+it where you keep customer data. A case a side could not answer has `passed: null` and an `error`. With `--models`,
 each model gets its own file, `runs.<model>.jsonl`.
+
+Before a model is shut down, run this with `--no-early-stop` and keep the file: you cannot ask the
+old model again. Without that flag a run stops as soon as the candidate has clearly lost. A run also
+stops at `--cap`, or when too many cases get no answer, so check that every case is in the file. Later, replay another
+candidate with a baseline that still answers and `--cases-out after.jsonl`;
+`check before.jsonl after.jsonl --scorer passed` compares it with the old model's saved results.
 
 `noise` and `check` read that file as it is, so you never write a runner:
 

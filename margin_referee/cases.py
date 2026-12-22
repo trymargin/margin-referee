@@ -218,7 +218,7 @@ def _row(i: int, row: dict, out: Parsed) -> None:
     cid = str(row.get("id") or row.get("case_id") or f"case-{i}")
     msgs = _messages(row.get("messages") or row.get("input") or row.get("inputs"))
     if msgs is None:
-        out.ungraded.append((cid, "no input messages"))
+        out.ungraded.append((cid, "no input: a case needs \"input\" (text) or \"messages\""))
         return
     tools, choice = row.get("tools"), row.get("tool_choice")
     if tools is not None and tool_list(tools) is None:

@@ -69,7 +69,7 @@ def with_system(messages: list, system: Optional[str]) -> list:
 
 
 def _one(case: Case, side: str, chat: Callable, system: Optional[str], max_tokens: int,
-         tools: Optional[list] = None, rules=None):
+         tools: Optional[list] = None, rules=None, kept: Optional[list] = None):
     """One call for one side: ``(score, cost, error, release rules broken)``. ``tools``
     replaces the case's own tool list when given (``[]`` offers none); ``run`` gives it to the
     candidate only. ``tool_choice`` is sent only together with tools."""
@@ -86,10 +86,14 @@ def _one(case: Case, side: str, chat: Callable, system: Optional[str], max_token
     if r.finish_reason == "length":
         return None, r.cost_usd, "cut off by the output limit", []
     calls = getattr(r, "tool_calls", None)
+    if kept is not None:
+        kept.append({"answer": r.text, **({"tool_calls": calls} if calls else {})})
     try:
         passed = grade(r.text, case, calls)
     except Exception as exc:  # noqa: BLE001 - a check that cannot run grades nothing
         return None, r.cost_usd, f"check failed: {type(exc).__name__}: {exc}"[:200], []
+    if kept is not None:
+        kept[-1].update(passed=passed, cost=r.cost_usd)
     broke = rules_mod.failures(rules, r.text, calls, offered_names(tools)) if rules else []
     return (1.0 if passed else 0.0), r.cost_usd, None, broke
 
@@ -103,20 +107,27 @@ def offered_names(tools: Optional[list]) -> Optional[list]:
 
 
 def _side(case: Case, side: str, chat: Callable, system: Optional[str], max_tokens: int,
-          repeats: int, tools: Optional[list] = None, rules=None):
+          repeats: int, tools: Optional[list] = None, rules=None,
+          answers: Optional[dict] = None):
     """``(strict score, mean cost of one run, total cost, error, each run's score, rules
     broken)``: the side passes only when all ``repeats`` runs passed (pass^k), and breaks a
     rule when any run broke it. One run with no answer drops it."""
     scores, costs, total, broke = [], [], 0.0, []
+    kept = None if answers is None else []
     for _ in range(max(1, repeats)):
         score, cost, err, b = _one(case, side, chat, system, max_tokens,
-                                   case.tools if tools is None else tools, rules)
+                                   case.tools if tools is None else tools, rules, kept)
         total += cost
         if err:
+            if kept:   # part of a side is not a grade, and never replaces a side kept whole
+                answers.setdefault((case.id, side), [
+                    {k: v for k, v in x.items() if k not in ("passed", "cost")} for x in kept])
             return None, 0.0, total, err, [], [], []
         scores.append(score)
         costs.append(cost)
         broke += [x for x in b if x not in broke]
+    if kept is not None:
+        answers[case.id, side] = kept
     return min(scores), total / len(scores), total, None, scores, broke, costs
 
 
@@ -126,7 +137,7 @@ def run(cases: list, baseline_chat: Callable, candidate_chat: Callable, *, cap_u
         candidates: int = 1, candidate_tools: Optional[list] = None,
         seed: Optional[Result] = None, floor: Optional[int] = None,
         rules: Optional[rules_mod.Rules] = None,
-        max_drop: Optional[float] = None) -> Result:
+        max_drop: Optional[float] = None, answers: Optional[dict] = None) -> Result:
     """Both sides on every case until the next batch could cross ``cap_usd``.
 
     ``repeats`` runs each case that many times per side (spend scales with it; the cap prices a
@@ -142,7 +153,8 @@ def run(cases: list, baseline_chat: Callable, candidate_chat: Callable, *, cap_u
     each case left unanswered by a transient error, or by the output limit, is tried once more
     (``cases.retries``). ``seed`` is a result to continue from: the smoke cases, already run.
     With ``rules``, each answer is also checked against the release rules (``rule_fails``).
-    ``max_drop`` is the team's own bar: the early stop reads a loss against it."""
+    ``max_drop`` is the team's own bar: the early stop reads a loss against it. ``answers``, when
+    given, is filled with ``{(case id, side): [each run's answer, tool calls, passed, cost]}``."""
     out = seed or Result()
     out.max_tokens = max(out.max_tokens, max_tokens)
     i = start = len(out.pairs) + len(out.unanswered)
@@ -155,9 +167,10 @@ def run(cases: list, baseline_chat: Callable, candidate_chat: Callable, *, cap_u
                                 max_drop=max_drop)
 
     def pair(case, limit=max_tokens):
-        b = _side(case, "baseline", baseline_chat, None, limit, repeats, rules=rules)
+        b = _side(case, "baseline", baseline_chat, None, limit, repeats, rules=rules,
+                  answers=answers)
         c = _side(case, "candidate", candidate_chat, candidate_system, limit, repeats,
-                  candidate_tools, rules)
+                  candidate_tools, rules, answers)
         return case, b, c
 
     def take(case, b, c):
@@ -270,11 +283,17 @@ def evidence_of(res: Result, candidates: int = 1, **context) -> Evidence:
                     **context)
 
 
-def case_rows(res: Result, cases: list, baseline: str, candidate: str) -> list:
+def case_rows(res: Result, cases: list, baseline: str, candidate: str,
+              answers: Optional[dict] = None) -> list:
     """Per-case results as rows ``noise``, ``check`` and ``fit --results`` read as they are: one
     per case, side and run, with the case id, segment, ``passed``, cost and the model's label.
     ``scores`` and ``metrics.estimated_cost`` are the Braintrust shape ``check`` reads (scorer
-    ``passed``). A case a side could not answer is a row with ``passed: null`` and an ``error``."""
+    ``passed``). With ``answers`` (see ``run``) a row also carries the model's ``answer``, and its
+    ``tool_calls`` when it made any, so an old model's answers outlive the model. The key is not
+    ``output``: ``check`` applies its release rules to that, and reads a tool call with no text as
+    an empty reply. A side that answered a case the other side did not keeps its own result, so an
+    old model's grade is there for the next candidate.
+    A case a side could not answer is a row with ``passed: null`` and an ``error``."""
     seg = {c.id: c.segment for c in cases}
     crit = {c.id for c in cases if c.critical}  # MAR-1778: carried so ``check`` honours it
     label = {"baseline": baseline, "candidate": candidate}
@@ -284,9 +303,29 @@ def case_rows(res: Result, cases: list, baseline: str, candidate: str) -> list:
                 "side": side, "model": label[side], "run": run, "passed": passed, "cost": cost,
                 "metadata": {"segment": seg.get(case, ""),
                              **({"critical": True} if case in crit else {})}, **more}
+    def said(case, side, run):
+        kept = (answers or {}).get((case, side)) or []
+        got = kept[run - 1] if len(kept) >= run else {}
+        return {k: v for k, v in got.items() if k not in ("passed", "cost")}
     rows = [row(c, side, run, bool(sc), co, scores={"passed": float(sc)},
-                metrics={"estimated_cost": co}) for c, side, run, sc, co in res.records]
-    rows += [row(c, side, 1, None, None, error=why) for c, side, why in res.unanswered]
+                metrics={"estimated_cost": co}, **said(c, side, run))
+            for c, side, run, sc, co in res.records]
+    for c, failed, why in res.unanswered:
+        got = {s: (answers or {}).get((c, s)) or [] for s in ("baseline", "candidate")}
+        whole = {s for s, xs in got.items() if xs and all("passed" in x for x in xs)}
+        if len(whole) == 2:
+            # Whole on different tries, so the replay never paired them. The old model may be
+            # gone tomorrow: its grade is the one to keep.
+            whole.discard("candidate")
+            failed, why = "candidate", "the two sides finished on different tries"
+        for s, xs in got.items():
+            if s in whole:
+                rows += [row(c, s, n, x["passed"], x["cost"], **said(c, s, n),
+                             scores={"passed": float(x["passed"])},
+                             metrics={"estimated_cost": x["cost"]}) for n, x in enumerate(xs, 1)]
+            elif s == failed or failed in whole or xs:
+                rows += [row(c, s, n, None, None, **said(c, s, n), error=why if s == failed
+                             else "gave no complete answer") for n in range(1, max(1, len(xs)) + 1)]
     return rows
 
 
