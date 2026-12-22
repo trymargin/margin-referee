@@ -234,7 +234,7 @@ case set the fix never saw: `leak` catches the literal, the held-out cases catch
 
 ## Did the run do what it says it did? `runs`
 
-`runs` reads whole agent runs and flags five things, most harmful first:
+`runs` reads whole agent runs and flags six things:
 
 1. A claim with no receipt. The run says it sent, posted or flagged something, and no
    successful step backs it up.
@@ -250,8 +250,18 @@ case set the fix never saw: `leak` catches the literal, the held-out cases catch
 4. A retry the same way after an error (same step, model and `args_sha`), two or more times.
    One retry is allowed.
 5. A step that timed out, was never redone, and a run that still says `done`.
+6. A follow-up sent after the person had already written back since your last message to them, with
+   no person approving it in that run since. It looks across runs. Put `contact` (your own id for
+   the person, never printed) on every send to them, not only the chaser; `follow_up: true` on the
+   chaser; a span of kind `reply` when they write back; and `at` (an ISO date and time) on replies,
+   sends and approvals. An ordinary response to a reply is not flagged, and it counts as the answer.
+   So does the first chaser: a second one after it is not flagged again. `follow_ups_not_checked`
+   says how many the log could not settle: no replies recorded, no times to order them, no
+   `contact`, or an answer of yours that may never have arrived. Every send to the person, the
+   chaser and your answers alike, must have a name that reads as an outward action (`email.send`),
+   or be listed in `--outward`, which replaces the built-in words.
 
-Each run lists its spans (`span_id`, `kind`: llm / tool / check / human, `name`, `status`, and
+Each run lists its spans (`span_id`, `kind`: llm / tool / check / human / reply, `name`, `status`, and
 optionally `retry_of`, `args_sha`, `idempotency_key`, `model`). A check span adds `required` and `passed`, and a
 human span adds `decision`. The run also lists its `claims`, each as
 `{claim_type, receipt_span_id}`.

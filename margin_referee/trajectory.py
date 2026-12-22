@@ -10,6 +10,9 @@ Run: ``run_id``, ``workflow_id``, ``final_status`` (done / held / failed / timeo
 (ok / error / timeout / unknown), optional ``retry_of``, ``args_sha``, ``idempotency_key``,
 ``model``, ``result_status``; a check span adds ``required`` and ``passed``; a human span adds ``decision``. Claim:
 ``{claim_type, receipt_span_id}``, what the agent says it did and the span that shows it.
+For follow-ups, across runs: a ``reply`` span (someone wrote back) and every send to that person
+carry ``contact`` (your own id for them, never printed) and ``at`` (ISO date and time), a chaser has
+``follow_up: true``, and an approval carries ``at``.
 
 The checks, in order of harm:
 
@@ -27,14 +30,19 @@ The checks, in order of harm:
   ``args_sha``) twice or more. Once is allowed; a second identical try is a loop.
 * ``done_after_timeout``: a step timed out, nothing later redid it, and the run still says
   ``done``.
+* ``answered_already``: a follow-up went out although the person had written back since the last
+  message to them and nobody approved it after that. Needs ``contact`` and ``follow_up``; an
+  ordinary response to a reply is never flagged.
 """
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter, defaultdict
+from datetime import datetime, timezone
 
 CHECKS = ("claim_without_receipt", "required_check", "duplicate_outward", "same_retry",
-          "done_after_timeout")
+          "done_after_timeout", "answered_already")
 #: A tool span whose name contains one of these acts on the outside world.
 OUTWARD_WORDS = ("send", "post", "publish", "outbox", "pay", "email", "submit")
 
@@ -87,6 +95,104 @@ def is_outward(span: dict, outward: frozenset | None = None) -> bool:
 
 def _ok(span: dict) -> bool:
     return span.get("status") == "ok" and span.get("result_status") in (None, "ok")
+
+
+def _at(span: dict):
+    """When the span happened, or None when it does not say in a form we read: an ISO time (no
+    zone means UTC) or epoch seconds. A date alone is None: it does not say when in the day."""
+    at = span.get("at")
+    try:
+        if isinstance(at, (int, float)) and not isinstance(at, bool):
+            return datetime.fromtimestamp(at, timezone.utc)
+        # Python before 3.11 reads neither Z nor a fraction that is not 3 or 6 digits
+        text = re.sub(r"\.(\d+)", lambda m: "." + m.group(1)[:6].ljust(6, "0"), str(at))
+        if not re.search(r"\d[T ]\d", text):
+            return None
+        t = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except (ValueError, OverflowError, OSError):
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def _first(a, b):
+    """True when event ``a`` came before ``b``, False when after, None when the log cannot say. In
+    one run the log's order decides; across runs only two different times can."""
+    if a[0] == b[0]:
+        return a[1] < b[1]
+    return None if a[2] is None or b[2] is None or a[2] == b[2] else a[2] < b[2]
+
+
+def _by_contact(runs: list[dict], outward) -> tuple[dict, dict]:
+    """``(sends, replies)``, each ``{contact: [(run, place in it, time, span)]}``."""
+    sends: dict = defaultdict(list)
+    replies: dict = defaultdict(list)
+    for n, i, s in ((n, i, s) for n, r in enumerate(runs) for i, s in enumerate(r["spans"])):
+        who = s.get("contact")
+        if who in (None, "") or isinstance(who, (dict, list)):
+            continue
+        # 7 in one system and "7" in another are the same person
+        if s.get("kind") == "reply":
+            replies[str(who)].append((n, i, _at(s), s))
+        elif is_outward(s, outward) and s.get("status") in ("ok", "unknown", "timeout"):
+            sends[str(who)].append((n, i, _at(s), s))
+    return sends, replies
+
+
+def _chased(f, replies: list, settles: list) -> str:
+    """One follow-up against the person's replies: ``open`` (sent past an answer nobody dealt
+    with), ``clear``, or ``unsure`` when the log cannot say. ``settles`` is what could have dealt
+    with one, each with whether it is known to have come before ``f``."""
+    # the last of them in each run, and the latest time in the two latest runs, answer "did one
+    # come after this reply?" without reading them all again
+    place: dict = {}
+    times: dict = {}
+    for x in (x for x, known in settles if known):
+        place[x[0]] = max(x[1], place.get(x[0], -1))
+        if x[2] is not None:
+            times[x[0]] = max(x[2], times.get(x[0], x[2]))
+    latest = sorted(times.items(), key=lambda kv: kv[1], reverse=True)[:2]
+    state = "clear"
+    for e in replies:
+        came = _first(e, f)
+        if came is False or place.get(e[0], -1) > e[1] or (
+                e[2] is not None and any(t > e[2] for n, t in latest if n != e[0])):
+            continue
+        if came and not any(_first(e, x) is not False for x, _ in settles):
+            return "open"
+        state = "unsure"
+    return state
+
+
+def _answered(runs: list[dict], outward) -> tuple[list[dict], int, int]:
+    """Follow-ups sent past an answer: ``(findings, how many were checked, how many could not
+    be)``. Looks across runs, because the reply usually arrives in one run and the chaser goes out
+    in another. A follow-up the log cannot settle is counted as not checked, never as fine."""
+    sends, replies = _by_contact(runs, outward)
+    out, states = [], Counter()
+    read = {id(f[3]) for sent in sends.values() for f in sent}
+    # a chaser with no contact, or a name we do not read as a send, is still one we did not check
+    states["unsure"] = sum(s.get("follow_up") is True and s.get("status") != "error"
+                           and id(s) not in read for run in runs for s in run["spans"])
+    for who, f in ((who, f) for who, sent in sends.items() for f in sent):
+        if f[3].get("follow_up") is not True:
+            continue
+        run = runs[f[0]]
+        # what could have dealt with a reply: our other messages, and approvals in this run
+        # (one that may never have arrived might not have)
+        settles = [(x, _first(x, f) and (_ok(x[3]) or None)) for x in sends[who] if x is not f] + [
+            ((f[0], i, _at(s), s), True) for i, s in enumerate(run["spans"][:f[1]]) if _approved(s)]
+        settles = [(x, known) for x, known in settles if known is not False]
+        # a log that records no replies at all was never checked
+        state = _chased(f, replies.get(who, []), settles) if replies else "unsure"
+        if f[3].get("status") == "ok" and not _ok(f[3]):
+            state = "unsure"   # the tool ran but reported something other than ok
+        states[state] += 1
+        if state == "open":
+            out.append({"run_id": run["run_id"], "workflow_id": run.get("workflow_id"),
+                        "check": "answered_already", "span_id": f[3].get("span_id"),
+                        "why": f"{f[3].get('name')} followed up although the person had written "
+                               "back, and nobody approved it since"})
+    return out, states["open"] + states["clear"], states["unsure"]
 
 
 def _key(span: dict):
@@ -225,6 +331,8 @@ def report(runs: list[dict], *, policy: dict | None = None, outward=None) -> dic
     outward = frozenset(n.lower() for n in outward) if outward else None
     peers = _peer_requirements(runs, outward)
     findings = [f for r in runs for f in check_run(r, policy=policy, peers=peers, outward=outward)]
+    late, checked, unsure = _answered(runs, outward)
+    findings += late
     by_check = {c: {"findings": 0, "runs": 0} for c in CHECKS}
     for c in CHECKS:
         hit = [f for f in findings if f["check"] == c]
@@ -233,6 +341,7 @@ def report(runs: list[dict], *, policy: dict | None = None, outward=None) -> dic
     for f in findings:
         by_workflow[str(f["workflow_id"])][f["check"]] += 1
     return {"runs": len(runs), "runs_flagged": len({f["run_id"] for f in findings}),
+            "follow_ups_checked": checked, "follow_ups_not_checked": unsure,
             "by_check": by_check,
             "by_workflow": {w: dict(c) for w, c in sorted(by_workflow.items())},
             "findings": findings}
@@ -241,4 +350,5 @@ def report(runs: list[dict], *, policy: dict | None = None, outward=None) -> dic
 def counts_only(r: dict) -> dict:
     """The shareable part: how often each check fired, per workflow. No run ids and no
     step names; the only label is your own workflow id."""
-    return {k: r[k] for k in ("runs", "runs_flagged", "by_check", "by_workflow")}
+    return {k: r[k] for k in ("runs", "runs_flagged", "follow_ups_checked", "follow_ups_not_checked",
+                              "by_check", "by_workflow")}

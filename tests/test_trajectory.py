@@ -219,3 +219,106 @@ def test_an_unknown_send_sent_again_without_a_shared_key_may_have_happened_twice
                {**ok, **bare, "retry_of": "2"}) == ["duplicate_outward"] * 2
     assert run(unknown, {"status": "error"}) == []                         # the second did not go out
     assert run({**unknown, "name": "crm.lookup"}, {**ok, "name": "crm.lookup"}) == []   # not a send
+
+
+def _send(at=None, contact="p1", follow_up=True, **more):
+    return {"kind": "tool", "name": "email.send", "status": "ok", "contact": contact, "at": at,
+            "follow_up": follow_up, **more}
+
+
+def _reply(at=None, contact="p1"):
+    return {"kind": "reply", "name": "inbox", "status": "ok", "contact": contact, "at": at}
+
+
+OK = {"kind": "human", "name": "review", "decision": "approved"}
+
+
+def _late(*runs):
+    """How many follow-ups were flagged, checked, and could not be checked."""
+    r = trajectory.report([{"run_id": f"r{i}", "final_status": "held", "spans": list(spans)}
+                           for i, spans in enumerate(runs)])
+    return (r["by_check"]["answered_already"]["findings"], r["follow_ups_checked"],
+            r["follow_ups_not_checked"])
+
+
+T9, T10, T11, T12 = (f"2026-12-22T{h}:00:00Z" for h in ("09", "10", "11", "12"))
+
+
+def test_a_follow_up_after_an_answer_is_flagged_in_one_run_or_across_runs():
+    assert _late([_reply(), _send()]) == (1, 1, 0)
+    assert _late([_send(T11)], [_reply(T10)]) == (1, 1, 0)                  # any order in the file
+    assert _late([_send(T9)], [_reply(T10)]) == (0, 1, 0)                   # the answer came later
+    assert _late([_reply(T10, "p2")], [_send(T11)]) == (0, 1, 0)            # somebody else wrote
+    # 10:30 in Chicago is 16:30 UTC, after a 16:00Z reply
+    assert _late([_reply("2026-12-22T16:00:00Z")], [_send("2026-12-22T10:30:00-06:00")]) == (1, 1, 0)
+    assert _late([_reply(1000)], [_send(2000)]) == (1, 1, 0)                # epoch seconds
+    assert _late([_reply("2026-12-22T10:00:00.1Z")], [_send("2026-12-22T10:00:00.25Z")]) == (1, 1, 0)
+
+
+def test_what_the_log_cannot_settle_is_not_checked_and_never_reads_as_clean(tmp_path, capsys):
+    assert _late([_send()], [_send()]) == (0, 0, 2)                         # no reply is recorded
+    assert _late([_send()], [_reply()]) == (0, 0, 1)                        # no times
+    assert _late([_send(T10)], [_reply(T10)]) == (0, 0, 1)                  # the same moment
+    assert _late([_send("12/22/2026")], [_reply(T10)]) == (0, 0, 1)         # not a time we read
+    # our answer, or the approval, has no time: it may have come before the reply
+    assert _late([_reply(T10)], [_send(follow_up=False)], [_send(T12)]) == (0, 0, 1)
+    assert _late([_reply(T10)], [OK, _send(T12)]) == (0, 0, 1)
+    f = tmp_path / "runs.json"
+    f.write_text(json.dumps({"run_id": "r", "spans": [_send()]}))
+    for more in ([], ["--counts-only"]):   # the second is the one people share
+        assert cli.main(["runs", str(f), *more]) == 0
+        said = capsys.readouterr().out
+        assert "1 follow-up(s) NOT checked" in said and "checked against replies" not in said
+    for more in ([], ["--counts-only"]):
+        assert cli.main(["runs", str(f), "--json", *more]) == 0
+        assert json.loads(capsys.readouterr().out)["follow_ups_not_checked"] == 1
+
+
+def test_a_follow_up_we_cannot_read_is_counted_as_not_checked():
+    for odd in ({"contact": None}, {"contact": {"id": 1}}, {"name": "gmail.reply_thread"},
+                {"result_status": "accepted"}, {"status": None}):
+        assert _late([_reply(), {**_send(), **odd}]) == (0, 0, 1), odd
+    assert _late([_reply(), {**_send(), "status": "error"}]) == (0, 0, 0)   # it never went out
+
+
+def test_our_answer_settles_a_reply_only_when_it_is_known_to_have_gone_out():
+    for lost in ({"status": "timeout"}, {"status": "unknown"}, {"result_status": "accepted"}):
+        ours = {**_send(follow_up=False), **lost}
+        assert _late([_reply(), ours, _send()]) == (0, 0, 1), lost
+    assert _late([_reply(), {**_send(follow_up=False), "status": "error"}, _send()]) == (1, 1, 0)
+
+
+def test_a_date_with_no_time_does_not_order_anything():
+    assert _late([_reply("2026-12-22")], [_send(T11)]) == (0, 0, 1)
+    assert _late([_reply(T10)], [_send("2026-12-22")]) == (0, 0, 1)
+
+
+def test_a_contact_is_the_same_person_as_a_number_or_as_text():
+    assert _late([_reply(contact=7), _send(contact="7")]) == (1, 1, 0)
+
+
+def test_a_reply_we_answered_or_a_person_approved_past_is_not_an_open_one():
+    assert _late([_reply(), _send(follow_up=False)]) == (0, 0, 0)           # just a response
+    assert _late([_reply(), _send(follow_up=False), _send()]) == (0, 1, 0)  # answered, then chased
+    assert _late([_reply(), OK, _send()]) == (0, 1, 0)
+    assert _late([OK, _reply(), _send()]) == (1, 1, 0)                      # approved before it came
+    assert _late([_reply(T11)], [{**OK, "at": T10}, _send(T12)]) == (1, 1, 0)
+    assert _late([_reply(T10)], [{**OK, "at": T11}, _send(T12)]) == (0, 1, 0)
+    # in one run the log's order wins over a time that disagrees with it
+    assert _late([_send(T12, follow_up=False), _reply(T10), _send(T11)]) == (1, 1, 0)
+
+
+def test_a_follow_up_finding_never_prints_the_contact(tmp_path, capsys):
+    f = tmp_path / "runs.json"
+    f.write_text(json.dumps({"run_id": "r", "spans": [_reply(contact="ana@shop.test"),
+                                                      _send(contact="ana@shop.test")]}))
+    for more in ([], ["--json"], ["--counts-only"], ["--json", "--counts-only"]):
+        assert cli.main(["runs", str(f), *more]) == 1
+        assert "ana@shop.test" not in "".join(capsys.readouterr())
+
+
+def test_a_log_that_already_used_these_names_is_read_as_before():
+    odd = [{"kind": "tool", "name": "email.send", "status": "ok", "contact": {"id": 1}, "at": "noon"},
+           {"kind": "llm", "name": "x", "status": "ok", "contact": ["a"], "at": True}]
+    assert trajectory.load(json.dumps({"run_id": "r", "spans": odd}))
+    assert _late(odd) == (0, 0, 0)

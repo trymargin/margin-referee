@@ -766,6 +766,13 @@ def _runs(a) -> int:
         for f in r["findings"]:
             print(f"run {f['run_id']}: {f['check']}: {f['why']}")
         print(f"{r['runs_flagged']} of {r['runs']} runs flagged")
+    if not a.json:   # both text forms: "0 findings" alone would read as clean
+        if r["follow_ups_checked"]:
+            print(f"{r['follow_ups_checked']} follow-up(s) checked against replies")
+        if r["follow_ups_not_checked"]:
+            print(f"{r['follow_ups_not_checked']} follow-up(s) NOT checked: the log has no replies, "
+                  "no times to put them in order, no contact, or an answer of yours "
+                  "that may not have arrived")
     return 1 if r["findings"] else 0
 
 
