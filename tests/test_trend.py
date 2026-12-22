@@ -70,3 +70,43 @@ def test_langfuse_numeric_scores_use_the_threshold(tmp_path):
     p = tmp_path / "scores.json"
     p.write_text(json.dumps(rows))
     assert cli.main(["trend", str(p), "--source", "langfuse", "--threshold", "0.5"]) == 0
+
+
+def test_abstentions_scored_as_passes_hide_a_regression(tmp_path):
+    # A scorer that gives "insufficient_evidence" a passing grade (Warp's test-quality rubric
+    # does, so those runs skip self-improvement). On the last day the graded runs fall from
+    # 90% to 70%, but a flood of ungradable runs props the pass rate up.
+    rows = []
+    for d in range(1, 21):
+        rows += [{"date": f"2026-11-{d:02d}", "label": "well_tested" if i < 36 else "missing"}
+                 for i in range(40)]
+        rows += [{"date": f"2026-11-{d:02d}", "label": "insufficient_evidence"}] * 20
+    rows += [{"date": "2026-11-21", "label": "well_tested" if i < 28 else "missing"}
+             for i in range(40)]
+    rows += [{"date": "2026-11-21", "label": "insufficient_evidence"}] * 120
+    p = tmp_path / "scored.jsonl"
+    p.write_text("\n".join(json.dumps(r) for r in rows))
+    as_pass = ["trend", str(p), "--pass-values", "well_tested,insufficient_evidence"]
+    assert cli.main(as_pass) == 0  # read the way the rubric scores it: looks like noise
+    left_out = ["trend", str(p), "--pass-values", "well_tested",
+                "--abstain-values", "insufficient_evidence"]
+    assert cli.main(left_out) == 1
+    r = trend.report(trend.read(str(p), pass_values={"well_tested"},
+                                abstain_values={"insufficient_evidence"}))
+    assert r["abstained"] == 20 * 20 + 120
+    assert r["recent"]["runs"] == 40 and r["baseline"]["runs"] == 800
+
+
+def test_a_label_without_pass_values_is_refused(tmp_path):
+    p = tmp_path / "scored.jsonl"
+    p.write_text(json.dumps({"date": "2026-11-01", "label": "well_tested"}))
+    assert cli.main(["trend", str(p)]) == 2
+
+
+def test_a_trailing_comma_names_no_empty_label(tmp_path):
+    p = tmp_path / "scored.csv"
+    p.write_text("date,pass,label\n2026-11-01,true,\n2026-11-01,,insufficient_evidence\n"
+                 "2026-11-02,true,\n")
+    assert cli._labels("insufficient_evidence, ") == {"insufficient_evidence"}
+    r = trend.read(str(p), abstain_values=cli._labels("insufficient_evidence,"))
+    assert r.abstained == 1 and r["2026-11-01"] == [1, 1]

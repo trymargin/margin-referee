@@ -42,6 +42,19 @@ def _called(row: dict) -> tuple:
     return (name or None), (args if isinstance(args, dict) else {})
 
 
+def _reply(row: dict) -> Optional[dict]:
+    """The model's reply a trace export records beside the request: ``output`` (a message, or a
+    list of them, as Langfuse writes a generation) or OpenAI's ``choices[0].message``."""
+    out = row.get("output")
+    if isinstance(out, list) and out:
+        out = out[-1]
+    choices = row.get("choices") or (out.get("choices") if isinstance(out, dict) else None)
+    if isinstance(choices, list) and choices and isinstance(choices[0], dict) \
+            and isinstance(choices[0].get("message"), dict):
+        return choices[0]["message"]
+    return out if isinstance(out, dict) else None
+
+
 def _expected(name: str, args: dict) -> tuple:
     """``(the check's expected value, the argument names left out of it)``. An argument is
     checked only when the grader's own parser reads it back exactly; a nested value, or one
@@ -85,9 +98,19 @@ def draft(tools: list, log_text: str) -> dict:
         if msgs is None:
             out["skipped"].append((n, "no request text"))
             continue
+        name, args = _called(row)
+        reply = _reply(row)
+        if name is None and reply is not None:
+            name, args = _called(reply)
+        if len(msgs) > 1 and msgs[-1].get("role") == "assistant" and _called(msgs[-1])[0]:
+            # A chat log keeps the call in its last assistant turn. That turn is an answer, so it
+            # always leaves the input (a case that shows the model its own reply cannot fail),
+            # and it names the expected call only when the log records no reply of its own.
+            if name is None and reply is None:
+                name, args = _called(msgs[-1])
+            msgs = msgs[:-1]
         case = {"id": str(row.get("id") or f"line-{n}"), "input": msgs, "tools": tools,
                 **{k: row[k] for k in PASSED if k in row}, "draft": True, "source_line": n}
-        name, args = _called(row)
         why: Optional[str] = None
         if name is None:
             why = "the log records no called tool"

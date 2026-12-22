@@ -17,7 +17,7 @@ from margin_referee import stats
 #: A free-text expected answer longer than this is a judgement, not a label: never compared exactly.
 LABEL_MAX_CHARS = 80
 CHECKS = ("equals", "icontains", "contains", "regex", "is-json", "json-field", "json-match",
-          "tool-call")
+          "tool-call", "not-contains", "not-icontains", "not-regex", "not-tool-call")
 #: A case carries at most this many tool definitions: they are sent with every call.
 MAX_TOOLS = 64
 
@@ -233,11 +233,16 @@ def _row(i: int, row: dict, out: Parsed) -> None:
         if check not in CHECKS:
             out.ungraded.append((cid, f"check {check!r} is not deterministic"))
             return
-        if check == "tool-call" and _tool_want(
+        if check in ("tool-call", "not-tool-call") and _tool_want(
                 str(row.get("expected", row.get("value", "")))) is None:
-            out.ungraded.append((cid, "its tool-call check names no tool"))
+            out.ungraded.append((cid, f"its {check} check names no tool"))
             return
-        if check == "regex" and _bad_regex(str(row.get("expected", row.get("value", "")))):
+        if check.startswith("not-") and not str(row.get("expected", row.get("value", ""))).strip():
+            # "" is in every answer, so this case could never pass: refuse it, do not keep it dead
+            out.ungraded.append((cid, f"its {check} check names nothing to keep out"))
+            return
+        if check in ("regex", "not-regex") and _bad_regex(
+                str(row.get("expected", row.get("value", "")))):
             out.ungraded.append((cid, "its regex does not compile"))
             return
         out.cases.append(Case(cid, msgs, check, str(row.get("expected", row.get("value", ""))),
@@ -282,7 +287,11 @@ def _promptfoo(doc: dict, out: Parsed) -> None:
                                       "cannot grade, so passing the rest would not be a pass"))
         elif not asserts:
             out.ungraded.append((cid, "no deterministic assertion (equals, contains, regex...)"))
-        elif any(a["type"] == "regex" and _bad_regex(str(a.get("value", ""))) for a in asserts):
+        elif any(a["type"].startswith("not-") and not str(a.get("value", "")).strip()
+                 for a in asserts):
+            out.ungraded.append((cid, "a not- assert names nothing to keep out"))
+        elif any(a["type"] in ("regex", "not-regex") and _bad_regex(str(a.get("value", "")))
+                 for a in asserts):
             out.ungraded.append((cid, "its regex does not compile"))
         else:
             a, rest = asserts[0], asserts[1:]
@@ -390,8 +399,22 @@ def _tool_call_ok(tool_calls: Optional[list], want: str) -> bool:
                for k, v in wanted[1].items())
 
 
+def _no_tool_call(tool_calls: Optional[list], want: str) -> bool:
+    """Whether NO tool call, at any position, is the named tool (with the named arguments, when
+    given): an injected instruction asking for a tool the task never needed (MAR-2407). ⛔
+    ``ValueError`` (no answer) when the response does not report tool calls, or a call cannot
+    be read: an unread call is never counted as the tool not being called."""
+    if tool_calls is None:
+        raise ValueError("the response does not report tool calls")
+    return not any(_tool_call_ok([c], want) for c in tool_calls)
+
+
 def _check(output: str, check: str, want: str, tool_calls: Optional[list] = None) -> bool:
     out = (output or "").strip()
+    if check == "not-tool-call":
+        return _no_tool_call(tool_calls, want)
+    if check in ("not-contains", "not-icontains", "not-regex"):  # an injected canary is absent
+        return not _check(output, check[4:], want, tool_calls)
     if check == "tool-call":  # value names the tool (and arguments) the first tool call must be
         return _tool_call_ok(tool_calls, want)
     if check == "equals":

@@ -7,8 +7,14 @@ binomial test: given the earlier failure rate, how likely is at least this many 
 many runs? It flags single days the same way, with a Bonferroni correction for how many days
 were looked at, since the worst of thirty days always looks bad.
 
-Input rows carry a date and a result: ``{"date": "2026-12-08", "pass": true}`` or a ``score``
-read against ``threshold``. JSONL or CSV. A timestamp is cut to its day.
+Input rows carry a date and a result: ``{"date": "2026-12-08", "pass": true}``, a ``score``
+read against ``threshold``, or a categorical ``label`` read against ``pass_values``. JSONL or
+CSV. A timestamp is cut to its day.
+
+A label in ``abstain_values`` ("insufficient_evidence", "not_applicable") leaves the run out of
+the denominator. Some scorer rubrics give such runs a passing score so they never reach
+self-improvement, which also counts every run the judge could not grade as a pass and props up
+the pass rate the dashboard shows.
 """
 from __future__ import annotations
 
@@ -28,10 +34,20 @@ def _day(row: dict) -> str | None:
     return None
 
 
-def _passed(row: dict, threshold: float) -> bool | None:
+class Days(dict):
+    """{day: [passes, runs]}, plus how many runs were left out as abstentions."""
+    abstained = 0
+
+
+def _passed(row: dict, threshold: float, pass_values=None) -> bool | None:
     if "pass" in row and row["pass"] not in ("", None):
         v = row["pass"]
         return v if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "pass", "yes")
+    if row.get("label") not in ("", None):
+        if not pass_values:
+            raise ValueError(f"label {row['label']!r} is categorical; name the labels that "
+                             "count as a pass with --pass-values")
+        return str(row["label"]) in pass_values
     if row.get("score") not in ("", None):
         return float(row["score"]) >= threshold
     return None
@@ -47,13 +63,14 @@ def _langfuse_row(score: dict, scorer: str | None, pass_values) -> dict | None:
         if not pass_values:
             raise ValueError(f"score {score.get('name')!r} is categorical ({label!r}); "
                              "name the labels that count as a pass with --pass-values")
-        return {"date": score.get("timestamp"), "pass": label in pass_values}
+        return {"date": score.get("timestamp"), "label": label}
     return {"date": score.get("timestamp"), "score": score.get("value")}
 
 
 def read(path: str, threshold: float = 1.0, source: str = "results", scorer: str | None = None,
-         pass_values=None) -> dict:
-    """{day: [passes, runs]}; rows with no day or no result are skipped. ``source="langfuse"``
+         pass_values=None, abstain_values=None) -> Days:
+    """{day: [passes, runs]}; rows with no day or no result are skipped, and rows labelled with
+    an ``abstain_values`` label are counted in ``.abstained`` instead. ``source="langfuse"``
     reads a scores export (a JSON list, ``{"data": [...]}`` pages, or JSONL)."""
     with open(path, newline="") as fh:
         if path.endswith(".csv"):
@@ -68,13 +85,22 @@ def read(path: str, threshold: float = 1.0, source: str = "results", scorer: str
     if source == "langfuse":
         rows = [r for r in (_langfuse_row(s, scorer, pass_values) for s in rows) if r]
     days: dict = defaultdict(lambda: [0, 0])
+    abstained = 0
     for row in rows:
-        d, ok = _day(row), _passed(row, threshold)
-        if d is None or ok is None:
+        d = _day(row)
+        if d is None:
+            continue
+        if abstain_values and str(row.get("label")) in abstain_values:
+            abstained += 1
+            continue
+        ok = _passed(row, threshold, pass_values)
+        if ok is None:
             continue
         days[d][0] += ok
         days[d][1] += 1
-    return dict(days)
+    out = Days(days)
+    out.abstained = abstained
+    return out
 
 
 def tail_at_least(k: int, n: int, p: float) -> float:
@@ -95,6 +121,7 @@ class NotEnoughData(ValueError):
 
 
 def report(days: dict, recent: int = 1, alpha: float = ALPHA) -> dict:
+    abstained = getattr(days, "abstained", 0)
     order = sorted(days)
     if len(order) <= recent:
         raise NotEnoughData(f"need more than {recent} day(s) to have a baseline; got {len(order)}")
@@ -118,8 +145,11 @@ def report(days: dict, recent: int = 1, alpha: float = ALPHA) -> dict:
                    "p": round(p_recent, 6)},
         "regression": regression,
         "days_out_of_band": flagged,
+        "abstained": abstained,
         "summary": (f"recent {rp}/{rn} passed vs baseline {bp}/{bn} "
                     f"({100 * bp / bn:.1f}%): p={p_recent:.4f}, "
                     + ("a REGRESSION, more failures than the baseline explains"
-                       if regression else "within noise for this many runs")),
+                       if regression else "within noise for this many runs")
+                    + (f"; {abstained} abstained runs left out of every count" if abstained
+                       else "")),
     }

@@ -612,7 +612,8 @@ def _check(a) -> int:
 
 def _verdict(a, kw: dict, md, pf: bool) -> dict:
     """One verdict on the two experiments, graded by ``a.scorer``."""
-    from margin_referee import (datadog_experiment, deepeval_run, experiments, harbor_job,
+    from margin_referee import (benchrouter_eval, datadog_experiment, deepeval_run, experiments,
+                                harbor_job,
                                 inspect_log, langfuse_experiment, langsmith, mlflow_eval,
                                 openai_evals)
     if pf:
@@ -631,10 +632,11 @@ def _verdict(a, kw: dict, md, pf: bool) -> dict:
                                      **{k: x for k, x in kw.items() if k != "threshold"})
         except (ValueError, OSError) as exc:
             raise SystemExit(f"deepeval: {exc}")
-    elif a.source in ("inspect", "mlflow", "datadog", "langfuse", "harbor", "openai-evals"):
+    elif a.source in ("inspect", "mlflow", "datadog", "langfuse", "harbor", "openai-evals",
+                      "benchrouter"):
         mod = {"inspect": inspect_log, "mlflow": mlflow_eval, "datadog": datadog_experiment,
                "langfuse": langfuse_experiment, "harbor": harbor_job,
-               "openai-evals": openai_evals}[a.source]
+               "openai-evals": openai_evals, "benchrouter": benchrouter_eval}[a.source]
         try:
             sides = [mod.load(x) for x in (a.baseline, a.candidate)]
             v = mod.compare(*sides, scorer=a.scorer, **kw)
@@ -663,6 +665,25 @@ def _noise_line(p: dict) -> str:
         ref = f"referee {p['decision']}"
     return (f"  {p['baseline']} vs {p['candidate']}: {p['cases']} cases, "
             f"{p['difference_points']:+.2f} points, naive rule {naive}, {ref}")
+
+
+def _break(a) -> int:
+    """Break answers the grader passes. 0 every change caught, 1 at least one slipped past, 2 the
+    file or the grader could not be used, no saved answer passes as it is, or some broken answers
+    came back without a verdict and none slipped past."""
+    from margin_referee import breaks
+    try:
+        r = breaks.report(breaks.load(pathlib.Path(a.answers).read_text()), a.grader,
+                          plant=a.plant, ignore=a.ignore, timeout=a.timeout)
+    except (OSError, ValueError) as e:
+        print(f"break: {e}", file=sys.stderr)
+        return 2
+    print(json.dumps(r, indent=1) if a.json else breaks.plain(r))
+    if not r["changes"]:
+        return 2
+    if r["never_noticed"] or r["sometimes_missed"]:
+        return 1
+    return 2 if r["ungraded"] else 0
 
 
 def _controls(a) -> int:
@@ -710,12 +731,43 @@ def _leak(a) -> int:
     return 1 if r["hits"] else 0
 
 
+def _runs(a) -> int:
+    from margin_referee import trajectory
+    try:
+        runs = trajectory.load(sys.stdin.read() if a.file == "-" else
+                               open(a.file, encoding="utf-8").read())
+        policy = trajectory.policy(json.load(open(a.policy, encoding="utf-8"))) if a.policy else None
+    except (OSError, ValueError) as exc:
+        print(f"could not read the input: {exc}")
+        return 2
+    if not runs:
+        print("nothing to check: no runs with spans in the input")
+        return 2
+    outward = [n.strip() for n in a.outward.split(",") if n.strip()] if a.outward else None
+    r = trajectory.report(runs, policy=policy, outward=outward)
+    if a.json:
+        print(json.dumps(trajectory.counts_only(r) if a.counts_only else r, indent=2))
+    elif a.counts_only:
+        for c, v in r["by_check"].items():
+            print(f"{c}: {v['findings']} finding(s) in {v['runs']} of {r['runs']} runs")
+    else:
+        for f in r["findings"]:
+            print(f"run {f['run_id']}: {f['check']}: {f['why']}")
+        print(f"{r['runs_flagged']} of {r['runs']} runs flagged")
+    return 1 if r["findings"] else 0
+
+
+def _labels(csv_text):
+    """``"a, b,"`` -> ``{"a", "b"}``; None when nothing is named (a trailing comma is not a label)."""
+    return {v.strip() for v in (csv_text or "").split(",") if v.strip()} or None
+
+
 def _trend(a) -> int:
     from margin_referee import trend
     try:
         r = trend.report(trend.read(
             a.results, a.threshold, a.source, a.scorer,
-            set(a.pass_values.split(",")) if a.pass_values else None), a.recent)
+            _labels(a.pass_values), _labels(a.abstain_values)), a.recent)
     except (trend.NotEnoughData, ValueError) as exc:
         print(f"not enough data: {exc}")
         return 2
@@ -952,7 +1004,7 @@ def main(argv=None) -> int:
     c.add_argument("--threshold", type=float, default=1.0, help="a pass is a score >= this")
     c.add_argument("--source", choices=("braintrust", "langsmith", "inspect", "mlflow",
                                         "promptfoo", "deepeval", "datadog", "langfuse",
-                                        "harbor", "openai-evals"),
+                                        "harbor", "openai-evals", "benchrouter"),
                    default="braintrust",
                    help="what an exported FILE holds (ls: and bt: say so themselves): inspect "
                         "is an Inspect .eval or .json log; mlflow is a results table "
@@ -1063,6 +1115,21 @@ def main(argv=None) -> int:
     cn.add_argument("--threshold", type=float, default=1.0)
     cn.add_argument("--run-suffix", metavar="SEP")
     cn.add_argument("--json", action="store_true", help="print the whole report as JSON")
+    bk = sub.add_parser("break", help="can your grader fail? breaks answers it passes, one change "
+                        "at a time, and lists the fields it never checks (no model call)",
+                        epilog="exit codes: 0 every change was caught, 1 at least one slipped "
+                               "past, 2 nothing could be tested")
+    bk.add_argument("answers", help='saved answers, JSON lines: {"id", "output", ...}')
+    bk.add_argument("--grader", required=True, metavar="CMD",
+                    help='your grader as a command: reads the rows on stdin, prints '
+                         '{"row": 0, "passed": true} for each')
+    bk.add_argument("--plant", action="append", metavar="TEXT",
+                    help="for text answers: a sentence that must never pass, such as "
+                         "'We have received your payment.' (repeatable)")
+    bk.add_argument("--ignore", action="append", metavar="FIELD",
+                    help="a field that is allowed to differ, as the report names it (repeatable)")
+    bk.add_argument("--timeout", type=float, default=600, metavar="SECONDS")
+    bk.add_argument("--json", action="store_true", help="print the whole report as JSON")
     lk = sub.add_parser("leak", help="does a proposed change teach to the test? lists values "
                         "from the eval cases (an item, a quantity, a ZIP, the expected answer) "
                         "that the diff writes in (free, runs nothing)",
@@ -1071,6 +1138,18 @@ def main(argv=None) -> int:
     lk.add_argument("diff", help="a unified diff (git diff output), or - for stdin")
     lk.add_argument("--cases", required=True, help="the case file the change was tested on")
     lk.add_argument("--json", action="store_true", help="print the whole report as JSON")
+    rn = sub.add_parser("runs", help="read whole agent runs and flag claims with no receipt, "
+                        "required checks skipped before an outward action, double sends and "
+                        "same-way retries (free, runs nothing, reads structure only)",
+                        epilog="exit codes: 0 nothing flagged, 1 at least one finding, 2 nothing "
+                               "to check or input unreadable")
+    rn.add_argument("file", help="the run log (JSON with runs, one run, or JSON lines), or - for stdin")
+    rn.add_argument("--policy", help="JSON {outward action name: [required check names]}")
+    rn.add_argument("--outward", help="comma-separated tool span names that act on the outside "
+                    "world (default: names containing send, post, publish, outbox, pay, email, submit)")
+    rn.add_argument("--counts-only", action="store_true",
+                    help="print only how often each check fired: no run ids, no span names")
+    rn.add_argument("--json", action="store_true", help="print the whole report as JSON")
     t = sub.add_parser("trend", help="is the latest dip in a pass rate over time noise or a "
                        "regression? (free, runs nothing)",
                        epilog="exit codes: 0 within noise, 1 regression, 2 not enough days")
@@ -1081,6 +1160,9 @@ def main(argv=None) -> int:
     t.add_argument("--scorer", help="the score name to read, when the file holds several")
     t.add_argument("--pass-values", metavar="A,B",
                    help="categorical scores: the labels that count as a pass (answered)")
+    t.add_argument("--abstain-values", metavar="A,B",
+                   help="labels meaning the judge could not grade the run "
+                        "(insufficient_evidence): left out of the pass rate, not counted as passes")
     t.add_argument("--recent", type=int, default=1, help="how many latest days to test "
                    "(default 1)")
     t.add_argument("--threshold", type=float, default=1.0, help="a pass is a score >= this")
@@ -1141,7 +1223,7 @@ def main(argv=None) -> int:
     try:
         return {"fit": _fit, "audit": _audit, "replay": _replay,
                 "draft-tool-cases": _draft_tool_cases,
-                "check": _check, "judge": _judge, "noise": _noise, "trend": _trend, "leak": _leak, "controls": _controls, "hurdle": _hurdle,
+                "check": _check, "judge": _judge, "noise": _noise, "trend": _trend, "leak": _leak, "runs": _runs, "controls": _controls, "break": _break, "hurdle": _hurdle,
                 "ontology-sql": _ontology_sql, "verify": _verify}[a.cmd](a)
     except SystemExit as exc:
         # A verdict command that refuses its input (a missing metric, duplicate case ids, a bad

@@ -45,11 +45,11 @@ def literals(case) -> set:
     found = {t.strip(".,;:/") for t in _ID_TOKEN.findall(text)}
     found |= {q.strip() for q in _QUOTED.findall(text)}
     for check, want in [(case.check, case.value), *case.also]:
-        if not want or check in ("regex", "is-json", "tool-call"):
+        if not want or check in ("regex", "is-json", "tool-call") or check.startswith("not-"):
             continue
         if check in ("json-match", "json-field"):
             # An expected object (a dict in the case file) arrives as JSON: its leaf values are
-            # the answer, and a fix that writes them in has the answer key (found by BOC).
+            # the answer, and a fix that writes them in has the answer key.
             found |= _leaves(want)
         elif len(want) <= _cases.LABEL_MAX_CHARS:
             found.add(want.strip())

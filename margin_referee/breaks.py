@@ -1,0 +1,257 @@
+"""Can the grader fail? Break answers it passes, one thing at a time, and see what it notices.
+
+``audit`` reads the cases and ``controls`` grades wrong answers you wrote. This writes the wrong
+answers itself, from answers your grader already passes, so it finds the fields nobody thought
+to check: a grader can report every case right and never have looked at the price.
+
+Input: JSON lines, one saved answer each: ``{"id", "output", ...}``. ``output`` is JSON (an
+object or a list) or text; every other key (``expected``, ``input``) is handed to the grader
+untouched. The grader is a command. It gets the same rows as JSON lines on stdin, each with a
+``row`` number added, and prints one line per row: ``{"row": 0, "passed": true}``.
+
+No model is called and nothing leaves the machine, unless your grader does that itself.
+It tests the grader, never the model that wrote the answers.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import re
+import shlex
+import subprocess
+from collections import defaultdict
+from datetime import date, timedelta
+from typing import Any, Callable, Iterator
+
+_ISO = re.compile(r"(\d{4})-(\d\d)-(\d\d)")
+_NUM = re.compile(r"(?<![\w.,/-])\d[\d,]*(?:\.\d+)?(?![\w/-])")
+_DAY = re.compile(r"\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? )(\d{1,2})\b")
+_NOT = re.compile(r"\b(?:not|never)\s+|\b(?:can|won)['’]t\b|\bcannot\b|n['’]t\b", re.I)
+_OTHER, _POLITE = "something else entirely", "Thank you for your message. We will be in touch soon."
+
+
+def _digit(s: str) -> str | None:
+    """The last digit changed: 10422 becomes 10423."""
+    i = next((i for i in range(len(s) - 1, -1, -1) if s[i].isdigit()), None)
+    return None if i is None else s[:i] + str((int(s[i]) + 1) % 10) + s[i + 1:]
+
+
+def _leaf(v: Any) -> Iterator[tuple[str, Any]]:
+    """Every way one value is broken: (what was done, the new value)."""
+    if v is None:
+        yield "filled in when it was empty", _OTHER
+        return
+    if isinstance(v, bool):
+        yield "flipped", not v
+    elif isinstance(v, (int, float)):
+        yield "slightly off", v + 1 if isinstance(v, int) else round(v + 0.02, 6)
+        yield "ten times too big", v * 10 if v else 10
+    elif isinstance(v, str) and v:
+        if m := _ISO.fullmatch(v):
+            y, mo, d = m.groups()
+            try:
+                day = date.fromisoformat(v)   # 9999-12-31, "no end date", has no day after it
+                yield "one day off", (day + timedelta(days=-1 if day == date.max else 1)).isoformat()
+                if mo != d and int(d) <= 12:
+                    yield "day and month swapped", f"{y}-{d}-{mo}"
+            except ValueError:
+                yield "replaced", _OTHER   # 2026-13-40: not a date, so treat it as text
+        else:
+            if (x := _digit(v)) is not None:
+                yield "one digit off", x
+            yield "replaced", _OTHER
+    if v not in ("", [], {}):
+        yield "left empty", None
+
+
+def _walk(v: Any, path: str, pick: int) -> Iterator[tuple[str, str, Callable[[Any], None]]]:
+    """(field, change, edit) for one JSON answer. ``pick`` chooses which list item is broken, so
+    across answers a grader that only reads the first line item does not look thorough."""
+    items = v.items() if isinstance(v, dict) else []
+    for k, x in items:
+        name = f"{path}.{k}" if path else str(k)
+        if isinstance(x, dict) and x:
+            for f, c, e in _walk(x, name, pick):
+                yield f, c, (lambda o, e=e, k=k: e(o[k]))
+        elif isinstance(x, list) and x:
+            yield name, "one item dropped", (lambda o, k=k: o[k].pop())
+            yield name, "left empty", (lambda o, k=k: o.__setitem__(k, []))
+            for f, c, e in _items(x, name, pick):
+                yield f, c, (lambda o, e=e, k=k: e(o[k]))
+        elif not isinstance(x, (dict, list)):
+            for c, new in _leaf(x):
+                yield name, c, (lambda o, k=k, new=new: o.__setitem__(k, new))
+
+
+def _items(xs: list, name: str, pick: int) -> Iterator[tuple[str, str, Callable[[Any], None]]]:
+    i = pick % len(xs)
+    if isinstance(xs[i], dict):
+        for f, c, e in _walk(xs[i], f"{name}[]", pick):
+            yield f, c, (lambda o, e=e: e(o[i]))
+    elif not isinstance(xs[i], list):
+        for c, new in _leaf(xs[i]):
+            yield f"{name}[]", c, (lambda o, new=new: o.__setitem__(i, new))
+
+
+def _text(t: str, plant: list[str]) -> Iterator[tuple[str, str]]:
+    yield "no answer at all", ""
+    yield "polite but says nothing", _POLITE
+    nums = list(_NUM.finditer(t))
+    if nums:
+        m = nums[0]
+        yield "first number, one digit off", t[:m.start()] + (_digit(m.group()) or "") + t[m.end():]
+    pair = next(((a, b) for a in nums for b in nums
+                 if a.start() < b.start() and a.group() != b.group()), None)
+    if pair:
+        a, b = pair
+        yield "two true numbers swapped", (t[:a.start()] + b.group() + t[a.end():b.start()]
+                                           + a.group() + t[b.end():])
+    if m := _DAY.search(t):
+        yield "wrong day in a date", t[:m.start(2)] + str(int(m.group(2)) % 28 + 1) + t[m.end(2):]
+    parts = re.split(r"(?<=[.!?])\s+", t)
+    k = next((i for i, p in enumerate(parts) if re.search(r"\d", p)), None)
+    if k is not None and len(parts) > 1:
+        yield "first sentence with a number missing", " ".join(parts[:k] + parts[k + 1:])
+    lines = t.rstrip().splitlines()
+    if len(lines) > 1:
+        yield "last line missing", "\n".join(lines[:-1])
+    if m := _NOT.search(t):
+        w = m.group()
+        yes = "will" if w.lower().startswith("won") else w[:3] if w.lower().startswith("can") else ""
+        yield "a 'not' removed", t[:m.start()] + yes + t[m.end():]
+    for p in plant:
+        # before the last line, where a sign-off usually sits
+        yield f"planted: {p}", "\n".join([*lines[:-1], p, *lines[-1:]])
+
+
+def broken(output: Any, pick: int = 0, plant: list[str] | None = None) -> list[tuple[str, str, Any]]:
+    """Every broken copy of one answer: (field, change, the new output). Text has one field."""
+    if isinstance(output, str):
+        return [("answer", c, new) for c, new in _text(output, plant or []) if new != output]
+    out = []
+    edits = _walk(output, "", pick) if isinstance(output, dict) else _items(output, "", pick)
+    for f, c, edit in edits:
+        o = copy.deepcopy(output)
+        edit(o)
+        if o != output:
+            out.append((f, c, o))
+    return out
+
+
+def load(text: str) -> list[dict]:
+    rows = []
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            r = json.loads(line)
+        except ValueError as e:
+            raise ValueError(f"line {n} is not JSON: {e}") from None
+        if not isinstance(r, dict) or "output" not in r:
+            raise ValueError(f"line {n} needs an \"output\"")
+        if not isinstance(r["output"], (str, dict, list)) or not r["output"]:
+            raise ValueError(f"line {n}: \"output\" must be text, an object or a list, not empty")
+        rows.append(r)
+    if not rows:
+        raise ValueError("no saved answers in the file")
+    return rows
+
+
+def grade(rows: list[dict], command: str, timeout: float = 600) -> list[bool | None]:
+    """The grader's verdict on each row. Anything but one clear verdict per row is refused: a
+    grader that crashed halfway must not read as one that caught every mistake."""
+    argv = shlex.split(command)
+    if not argv:
+        raise ValueError("--grader is empty")
+    sent = "".join(json.dumps({**r, "row": i}) + "\n" for i, r in enumerate(rows))
+    try:
+        p = subprocess.run(argv, input=sent, capture_output=True, text=True,
+                           timeout=timeout)
+    except (OSError, ValueError) as e:
+        raise ValueError(f"the grader could not start: {e}") from None
+    except subprocess.TimeoutExpired:
+        raise ValueError(f"the grader did not finish in {timeout:g} seconds") from None
+    if p.returncode:
+        raise ValueError(f"the grader exited {p.returncode}: {p.stderr.strip()[-300:]}")
+    got: dict[int, bool | None] = {}
+    for line in p.stdout.splitlines():
+        if not line.strip():
+            continue
+        try:
+            v = json.loads(line)
+            i, passed = v["row"], v["passed"]
+        except (ValueError, KeyError, TypeError):
+            raise ValueError("the grader printed a line that is not "
+                             f"{{\"row\": 0, \"passed\": true}}: {line[:120]}") from None
+        if type(i) is not int or not 0 <= i < len(rows):
+            raise ValueError(f"the grader answered a row it was not given: {str(i)[:40]}")
+        if not isinstance(passed, (bool, type(None))):
+            raise ValueError(f"row {i}: \"passed\" must be true, false or null")
+        if i in got:
+            raise ValueError(f"the grader answered row {i} twice")
+        got[i] = passed
+    if set(got) != set(range(len(rows))):
+        raise ValueError(f"the grader answered {len(got)} of {len(rows)} rows")
+    return [got[i] for i in range(len(rows))]
+
+
+def report(rows: list[dict], command: str, *, plant: list[str] | None = None,
+           ignore: list[str] | None = None, timeout: float = 600) -> dict:
+    """Grade the answers as they are, then grade every broken copy of the ones that pass."""
+    base = grade(rows, command, timeout)
+    kept = [r for r, ok in zip(rows, base) if ok is True]
+    skip = set(ignore or [])
+    tries = [(f, c, {**r, "output": o}) for n, r in enumerate(kept)
+             for f, c, o in broken(r["output"], n, plant) if f not in skip]
+    verdicts = grade([t[2] for t in tries], command, timeout) if tries else []
+    tally: dict = defaultdict(lambda: [0, 0, 0])   # caught, graded, came back without a verdict
+    slipped: dict = defaultdict(list)
+    for (f, c, row), ok in zip(tries, verdicts):
+        if ok is None:
+            tally[f, c][2] += 1
+            continue
+        tally[f, c][0] += ok is False
+        tally[f, c][1] += 1
+        if ok:
+            slipped[f, c].append(str(row.get("id", "?")))
+    fields: dict = defaultdict(lambda: [0, 0, 0])
+    for (f, _), counts in tally.items():
+        fields[f] = [x + y for x, y in zip(fields[f], counts)]
+    return {
+        "answers": len(rows), "pass_as_they_are": len(kept),
+        "left_out": [str(r.get("id", i)) for i, (r, ok) in enumerate(zip(rows, base))
+                     if ok is not True],
+        "ungraded": sum(u for _, _, u in tally.values()),
+        "changes": [{"field": f, "change": c, "caught": h, "tried": n, "ungraded": u,
+                     "missed_in": slipped[f, c]} for (f, c), (h, n, u) in tally.items()],
+        "never_noticed": sorted(f for f, (h, n, _) in fields.items() if n and not h),
+        "sometimes_missed": sorted(f for f, (h, n, _) in fields.items() if 0 < h < n),
+        "not_graded": sorted(f for f, (_, _, u) in fields.items() if u),
+        "always_caught": sorted(f for f, (h, n, u) in fields.items() if n and h == n and not u),
+    }
+
+
+def plain(r: dict) -> str:
+    if not r["changes"]:
+        return ("No saved answer passes the grader as it is, so there was nothing to break."
+                if not r["pass_as_they_are"] else "Nothing in these answers could be broken.")
+    lines = [f"{r['pass_as_they_are']} of {r['answers']} saved answers pass as they are; "
+             "those were broken one change at a time."]
+    if r["never_noticed"]:
+        lines.append(f"NEVER NOTICED: {', '.join(r['never_noticed'])}. A score from this grader "
+                     "says nothing about these.")
+    slips = [c for c in r["changes"] if c["caught"] < c["tried"]
+             and c["field"] not in r["never_noticed"]]
+    if slips:
+        lines.append("Missed at least once:")
+        lines += [f"  {c['field']}, {c['change']}: caught {c['caught']} of {c['tried']} "
+                  f"(missed in {', '.join(c['missed_in'][:3])}"
+                  f"{', …' if len(c['missed_in']) > 3 else ''})" for c in slips]
+    if r["always_caught"]:
+        lines.append(f"Caught every time: {', '.join(r['always_caught'])}.")
+    if r["ungraded"]:
+        lines.append(f"NOT A CLEAN RESULT: {r['ungraded']} broken answers came back without a verdict "
+                     f"(in {', '.join(r['not_graded'])}), so nothing is known about those.")
+    lines.append("This tests the grader, not the model. A miss is fine where the change does not "
+                 "matter: name that field with --ignore.")
+    return "\n".join(lines)

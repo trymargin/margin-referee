@@ -100,9 +100,9 @@ def test_the_case_format_example_parses_and_fit_runs_on_it(capsys):
     parsed = cases_mod.parse(EXAMPLE.read_text())
     assert parsed.ungraded == []
     assert sorted(c.check for c in parsed.cases) == sorted(cases_mod.CHECKS)
-    assert cli.main(["fit", str(EXAMPLE)]) == 2  # eight cases: too few, and it says so
+    assert cli.main(["fit", str(EXAMPLE)]) == 2  # twelve cases: too few, and it says so
     out = capsys.readouterr()
-    assert json.loads(out.out)["graded"] == 8
+    assert json.loads(out.out)["graded"] == 12
 
 
 def test_the_readme_documents_every_check_and_uses_the_site_words():
