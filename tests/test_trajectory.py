@@ -180,3 +180,42 @@ def test_a_required_check_with_no_name_is_reported_not_a_traceback():
     bad = copy.deepcopy(FOLLOW_UP)
     bad["run_id"], bad["spans"] = "r3", [s for s in bad["spans"] if s["kind"] != "check"]
     assert _checks([peer, bad]).count("required_check") == 3
+
+
+def test_a_retry_that_shares_a_key_is_one_action_and_a_redone_timeout_needs_no_link():
+    def run(*spans):
+        return _checks([{"run_id": "r", "final_status": "done", "spans": [
+            {"span_id": str(i), "kind": "tool", "name": "email.send", "args_sha": "e1", **s}
+            for i, s in enumerate(spans)]}])
+    ok, late = {"status": "ok"}, {"status": "timeout"}
+    assert run(late, ok) == []
+    assert run({**ok, "idempotency_key": "k"}, {**ok, "idempotency_key": "k"}) == []
+    assert run({**ok, "idempotency_key": "k"}, {**ok, "idempotency_key": "j"}) == ["duplicate_outward"]
+    assert run(ok, ok) == ["duplicate_outward"]
+    assert run({**ok, "idempotency_key": "k"}, ok) == ["duplicate_outward"]
+    assert run(late, {**ok, "args_sha": "e2"}) == ["done_after_timeout"]   # a different send
+    assert run(ok, late) == ["done_after_timeout"]                         # nothing came after it
+
+
+def test_an_unknown_send_sent_again_without_a_shared_key_may_have_happened_twice():
+    def run(*spans):
+        return _checks([{"run_id": "r", "final_status": "done", "spans": [
+            {"span_id": str(i), "kind": "tool", "name": "email.send", "args_sha": "e1", **s}
+            for i, s in enumerate(spans)]}])
+    unknown, ok = {"status": "unknown"}, {"status": "ok"}
+    assert run(unknown, ok) == ["duplicate_outward"]
+    assert run(unknown, {**ok, "args_sha": "e2", "retry_of": "0"}) == ["duplicate_outward"]
+    assert run({**unknown, "idempotency_key": "k"}, {**ok, "idempotency_key": "k"}) == []
+    assert run(unknown, unknown) == run(ok, unknown) == ["duplicate_outward"]
+    assert run(unknown, unknown, ok) == ["duplicate_outward"]              # said once
+    assert "duplicate_outward" in run(unknown, {"status": "timeout"})
+    assert run({**unknown, "idempotency_key": 0}, {**ok, "idempotency_key": 0}) == []
+    assert run({**ok, "idempotency_key": 0}, {**ok, "idempotency_key": 0}) == []
+    assert run({**unknown, "idempotency_key": ""}, {**ok, "idempotency_key": ""}) == ["duplicate_outward"]
+    assert run(unknown) == [] and run(unknown, {**ok, "args_sha": "e2"}) == []
+    assert run(unknown, {**ok, "name": "sms.send", "retry_of": "0"}) == []   # another channel
+    bare = {"args_sha": None}
+    assert run({**unknown, **bare}, {**ok, **bare, "retry_of": "0"}, {**unknown, **bare},
+               {**ok, **bare, "retry_of": "2"}) == ["duplicate_outward"] * 2
+    assert run(unknown, {"status": "error"}) == []                         # the second did not go out
+    assert run({**unknown, "name": "crm.lookup"}, {**ok, "name": "crm.lookup"}) == []   # not a send

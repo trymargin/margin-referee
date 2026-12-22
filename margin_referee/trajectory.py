@@ -7,8 +7,8 @@ can run this on its own traces and share just the counts.
 
 Run: ``run_id``, ``workflow_id``, ``final_status`` (done / held / failed / timeout), ``spans``,
 ``claims``. Span: ``span_id``, ``kind`` (llm / tool / check / human), ``name``, ``status``
-(ok / error / timeout), optional ``retry_of``, ``args_sha``, ``model``, ``result_status``; a
-check span adds ``required`` and ``passed``; a human span adds ``decision``. Claim:
+(ok / error / timeout / unknown), optional ``retry_of``, ``args_sha``, ``idempotency_key``,
+``model``, ``result_status``; a check span adds ``required`` and ``passed``; a human span adds ``decision``. Claim:
 ``{claim_type, receipt_span_id}``, what the agent says it did and the span that shows it.
 
 The checks, in order of harm:
@@ -20,7 +20,9 @@ The checks, in order of harm:
   recorded no ``passed``, did not pass. Skipped means the policy (``--policy``) or
   the other runs of the same workflow run that check before that action and this run did not.
 * ``duplicate_outward``: the same outward action (same name, same ``args_sha``) succeeded twice
-  in one run: a double email, a double posting.
+  in one run: a double email, a double posting. Tries that share an ``idempotency_key`` are one.
+  Also the same send tried twice with no shared key when either outcome is ``unknown``: both may
+  have gone out.
 * ``same_retry``: after an error the run retried the same way (same name, model and
   ``args_sha``) twice or more. Once is allowed; a second identical try is a loop.
 * ``done_after_timeout``: a step timed out, nothing later redid it, and the run still says
@@ -58,7 +60,8 @@ def load(text: str) -> list[dict]:
         if not isinstance(claims, list) or not all(isinstance(x, dict) for x in claims + r["spans"]):
             raise ValueError(f"run {r['run_id']}: every span and every claim must be an object")
         for x, keys in [(r, ("run_id", "workflow_id"))] + [
-                (x, ("span_id", "retry_of", "receipt_span_id", "name", "model", "args_sha"))
+                (x, ("span_id", "retry_of", "receipt_span_id", "name", "model", "args_sha",
+                     "idempotency_key"))
                 for x in claims + r["spans"]]:
             if bad := next((k for k in keys if isinstance(x.get(k), (dict, list))), None):
                 raise ValueError(f"run {r['run_id']}: {bad} must be text or a number")
@@ -84,6 +87,12 @@ def is_outward(span: dict, outward: frozenset | None = None) -> bool:
 
 def _ok(span: dict) -> bool:
     return span.get("status") == "ok" and span.get("result_status") in (None, "ok")
+
+
+def _key(span: dict):
+    """The idempotency key, or None. 0 is a key; an empty string is not."""
+    key = span.get("idempotency_key")
+    return None if key == "" else key
 
 
 def _approved(span: dict) -> bool:
@@ -155,11 +164,32 @@ def check_run(run: dict, *, policy: dict | None = None, peers: dict | None = Non
                  f"the run says done but {f.get('name')} did not pass and nobody approved it since")
 
     # 3. the same outward action twice
-    acts = Counter((s.get("name"), s.get("args_sha")) for s in spans
-                   if is_outward(s, outward) and _ok(s) and s.get("args_sha"))
-    for (name, sha), n in acts.items():
-        if n > 1:
+    # tries that share an idempotency key are one action: the far side drops the repeat
+    acts: dict = defaultdict(set)
+    for i, s in enumerate(spans):
+        if is_outward(s, outward) and _ok(s) and s.get("args_sha"):
+            key = _key(s)
+            acts[s.get("name"), s["args_sha"]].add(("span", i) if key is None else ("key", key))
+    for (name, _), tries in acts.items():
+        if (n := len(tries)) > 1:
             flag("duplicate_outward", None, f"{name} with the same arguments succeeded {n} times")
+
+    # the same send tried twice, at least one outcome unknown, and no key to make them one
+    sends = [s for s in spans if is_outward(s, outward)
+             and (_ok(s) or s.get("status") in ("unknown", "timeout"))]
+    said = set()
+    for i, s in enumerate(sends):
+        for x in sends[i + 1:]:
+            if x.get("name") != s.get("name"):
+                continue   # a text message after an email is a second channel, not a second email
+            linked = s.get("span_id") is not None and x.get("retry_of") == s["span_id"]
+            same = s.get("args_sha") and x.get("args_sha") == s["args_sha"]
+            what = (s.get("name"), s.get("args_sha") or s.get("span_id"))
+            if "unknown" in (s.get("status"), x.get("status")) and (linked or same) \
+                    and not (_key(s) is not None and _key(s) == _key(x)) and what not in said:
+                said.add(what)
+                flag("duplicate_outward", x.get("span_id"), f"{s.get('name')} was sent again with "
+                     "no shared key and an unknown outcome, so it may have happened twice")
 
     # 4. retrying the same way after an error, twice or more
     def sig(s):
@@ -181,8 +211,11 @@ def check_run(run: dict, *, policy: dict | None = None, peers: dict | None = Non
     # 5. done after a timeout nothing redid
     if run.get("final_status") == "done":
         redone = {s.get("retry_of") for s in spans if s.get("retry_of") and _ok(s)}
-        for s in spans:
-            if s.get("status") == "timeout" and s.get("span_id") not in redone:
+        for i, s in enumerate(spans):
+            again = s.get("args_sha") and any(   # redone, though the log does not link the two
+                _ok(x) and (x.get("name"), x.get("args_sha")) == (s.get("name"), s["args_sha"])
+                for x in spans[i + 1:])
+            if s.get("status") == "timeout" and s.get("span_id") not in redone and not again:
                 flag("done_after_timeout", s.get("span_id"),
                      f"{s.get('name')} timed out, was not redone, and the run says done")
     return out
