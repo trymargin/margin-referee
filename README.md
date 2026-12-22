@@ -197,7 +197,7 @@ known-correct or no known-wrong answer could be graded (both are needed to show 
 
 A grader can report every case right and never have looked at the price. `break` takes saved
 answers your grader already passes, changes one thing at a time (a digit, a date, an empty field, a
-dropped line item, two numbers swapped), grades them again and lists the fields it never noticed.
+dropped line item, two numbers swapped, a wrong name in a greeting), grades them again and lists the fields it never noticed.
 
 ```
 margin-referee break answers.jsonl --grader "python grade.py"

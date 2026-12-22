@@ -136,3 +136,65 @@ def test_a_row_the_grader_was_not_given_is_refused(tmp_path, row):
     g.write_text(f"import json\nprint(json.dumps({{'row': {row}, 'passed': True}}))\n")
     with pytest.raises(ValueError, match="not given"):
         breaks.grade(_rows({"a": 1}), f"{sys.executable} {g}")
+
+
+@pytest.mark.parametrize("text, want", [
+    ("Hi Dana,\nyour order is in.", {"wrong name in the greeting": "Hi Jordan,\nyour order is in."}),
+    ("Dear Ms. Ortiz: hello.", {"wrong name in the greeting": "Dear Ms. Jordan: hello."}),
+    ("Hello José,\nthanks, José!", {"wrong name in the greeting": "Hello Jordan,\nthanks, José!",
+                                    "wrong name later on": "Hello José,\nthanks, Jordan!"}),
+    ("Hi Jordan, ok.", {"wrong name in the greeting": "Hi Morgan, ok."}),
+    ("Hi there, ok.", {}), ("Hello team,\nok.", {}), ("Hi, your bill is in.", {}),
+    ("Dana, hi.", {}), ("The answer is Dear Lord.", {}),
+    ("Hi, Thanks for writing.", {}), ("Hello, I can help.", {}), ("Dear Hiring Manager,\nhi.", {}),
+    ("Good afternoon, The order shipped.", {}), ("Hi Support Team,\nhi.", {}), ("Hi Support, hi.", {}),
+    ("Dear Valued Customer,\nhi.", {}), ("Hello World.", {}),
+    ("Dear Prof. Lee,\nhi.", {"wrong name in the greeting": "Dear Prof. Jordan,\nhi."}),
+    ("Dear John Smith,\nhi.", {"wrong name in the greeting": "Dear Jordan,\nhi."}),
+    ("Hello Bay & Pine Dental,\nhi.", {"wrong name in the greeting": "Hello Jordan,\nhi."}),
+    ("Hi Dana,\nDana-Farber called.", {"wrong name in the greeting": "Hi Jordan,\nDana-Farber called."}),
+    ("Good morning Priya!", {"wrong name in the greeting": "Good morning Jordan!"}),
+])
+def test_a_wrong_name_is_planted_where_a_message_names_someone(text, want):
+    got = {c: o for _, c, o in breaks.broken(text) if "name" in c}
+    assert got == want
+
+
+def test_more_than_one_pair_of_numbers_is_swapped_and_a_miss_names_the_answer_once(tmp_path):
+    text = "Invoice 10 is $20.50, invoice 30 is $40.75 and 5 are late."
+    later = [o for _, c, o in breaks.broken(text) if c == "two later numbers swapped"]
+    assert len(later) == 2 and len(set(later)) == 2 and text not in later
+    assert all(sorted(breaks._NUM.findall(o)) == sorted(breaks._NUM.findall(text)) for o in later)
+    r = breaks.report([{"id": "m1", "output": text}], _grader(tmp_path, "True"))
+    row = next(c for c in r["changes"] if c["change"] == "two later numbers swapped")
+    assert (row["tried"], row["missed_in"]) == (2, ["m1"])
+
+
+@pytest.mark.parametrize("text", ["Rooms 5, 6 and 7 are free.", "It is 1,000 today, was 1000.0 before.",
+                                  "Pick 3 or 4.", "Plans are $5, $10 and $15."])
+def test_a_swap_that_says_the_same_thing_is_not_planted(text):
+    assert not [c for _, c, _ in breaks.broken(text) if "swapped" in c]
+
+
+def test_a_long_list_of_numbers_does_not_stall():
+    import time
+    start = time.perf_counter()
+    for text in (", ".join(map(str, range(5000))), " x ".join(["7"] * 5000), "1 and " * 5000 + "2",
+                 "7" * 50000, ",".join(["1"] * 25000), "1" + " " * 50000 + "2", "1, " * 20000):
+        breaks.broken(text)
+    assert time.perf_counter() - start < 3
+
+
+@pytest.mark.parametrize("text, want", [
+    ("You owe 50, 20 is paid.", "You owe 20, 50 is paid."),
+    ("In 2026, 14 orders came.", "In 14, 2026 orders came."),
+    ("Rooms 5, 6 and 7 cost $80.", "Rooms 80, 6 and 7 cost $5."),
+])
+def test_a_swap_that_changes_a_fact_is_planted(text, want):
+    assert want in [o for _, c, o in breaks.broken(text) if "swapped" in c]
+
+
+def test_a_greeting_that_ends_in_a_period_keeps_it():
+    got = {c: o for _, c, o in breaks.broken("Hi Dana.\nThanks, Dana. Ask Mary-Dana.") if "name" in c}
+    assert got == {"wrong name in the greeting": "Hi Jordan.\nThanks, Dana. Ask Mary-Dana.",
+                   "wrong name later on": "Hi Dana.\nThanks, Jordan. Ask Mary-Dana."}

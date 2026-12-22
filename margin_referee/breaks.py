@@ -24,9 +24,35 @@ from datetime import date, timedelta
 from typing import Any, Callable, Iterator
 
 _ISO = re.compile(r"(\d{4})-(\d\d)-(\d\d)")
-_NUM = re.compile(r"(?<![\w.,/-])\d[\d,]*(?:\.\d+)?(?![\w/-])")
+_NUM = re.compile(r"(?<![\w.,/-])\d(?:[\d,]*\d)?(?:\.\d+)?(?![\w/-])")
 _DAY = re.compile(r"\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? )(\d{1,2})\b")
 _NOT = re.compile(r"\b(?:not|never)\s+|\b(?:can|won)['’]t\b|\bcannot\b|n['’]t\b", re.I)
+#: "Hi Dana,", "Dear Ms. Ortiz:" or "Hello Bay Street Dental,": capitalised words, then punctuation
+#: or a new line. "Hello, I can help" and "Dear Hiring Manager," name nobody, and a grader that
+#: passes them is right, so any word of _NOBODY means no name. A missed plant costs less than a good
+#: grader blamed.
+_HELLO = re.compile(
+    r"\A\s*(?:hi|hello|hey|dear|good (?:morning|afternoon|evening))[ ,]+"
+    r"(?:(?:mr|mrs|ms|mx|dr|prof)\.?[ ]+)?"
+    r"(?-i:([^\W\d_a-z][\w’'.-]*(?:[ ](?:&[ ])?[^\W\d_a-z][\w’'.-]*){0,4}))"
+    r"(?=[ \t]*(?:[,:!\u2014\u2013\r\n]|\Z))", re.I)
+_NOBODY = frozenset(
+    "there all team everyone everybody sir sirs madam both folks guys again thanks i valued customer "
+    "customers client clients member members parent parents resident residents applicant applicants "
+    "candidate guest guests professor support sales billing accounts hiring manager department office "
+    "admissions committee staff owner homeowner tenant tenants patient patients student students user "
+    "subscriber reader friend friends neighbor neighbors colleague colleagues happy merry world "
+    "thank sorry yes no good account holder policyholder cardholder vendor supplier partner partners "
+    "donor volunteer volunteers director editor human resources traveler shopper families family gang "
+    "y'all buddy boss mom dad great sure absolutely congratulations welcome unfortunately "
+    "colleagues".split())
+#: A plain list, "5, 6 and 7", "$5 or $10": the order of its items says nothing. The gaps are
+#: bounded and it never starts inside a number, so a page of digits stays quick.
+_N = r"[$€£]?\d(?:[\d,]*\d)?(?:\.\d+)?"
+_JOIN = r"\s{0,2},?\s{0,2}(?:and|or|&)\s{1,2}"
+_LIST = re.compile(rf"(?<![\d.,])(?:{_N}(?:\s?,\s{{1,2}}{_N}){{2,}}(?:{_JOIN}{_N})?"
+                   rf"|{_N}(?:\s?,\s{{1,2}}{_N})?{_JOIN}{_N})")
+_NAMES = ("Jordan", "Morgan")
 _OTHER, _POLITE = "something else entirely", "Thank you for your message. We will be in touch soon."
 
 
@@ -93,6 +119,26 @@ def _items(xs: list, name: str, pick: int) -> Iterator[tuple[str, str, Callable[
             yield f"{name}[]", c, (lambda o, new=new: o.__setitem__(i, new))
 
 
+def _swaps(t: str, nums: list) -> list[tuple[re.Match, re.Match]]:
+    """Pairs of numbers whose swap changes what the text says: the first number with the first that
+    differs from it, then neighbours. Not 1,000 with 1000.0, and not two items of one list."""
+    lists = [m.span() for m in _LIST.finditer(t)]
+    value = [float(m.group().replace(",", "")) for m in nums]
+    home, k = [], 0   # which list each number sits in, if any
+    for m in nums:
+        while k < len(lists) and lists[k][1] <= m.start():
+            k += 1
+        home.append(k if k < len(lists) and lists[k][0] <= m.start() else -1 - len(home))
+
+    def differ(a, b):
+        return value[a] != value[b] and home[a] != home[b]
+    n = len(nums)
+    first = next(((0, b) for b in range(1, n) if differ(0, b)), None)
+    pairs = [(a, a + 1) for a in range(n - 1) if differ(a, a + 1)]
+    chosen = [first] if first else pairs[:1]
+    return [(nums[a], nums[b]) for a, b in chosen + [p for p in pairs if p not in chosen][:2]]
+
+
 def _text(t: str, plant: list[str]) -> Iterator[tuple[str, str]]:
     yield "no answer at all", ""
     yield "polite but says nothing", _POLITE
@@ -100,12 +146,19 @@ def _text(t: str, plant: list[str]) -> Iterator[tuple[str, str]]:
     if nums:
         m = nums[0]
         yield "first number, one digit off", t[:m.start()] + (_digit(m.group()) or "") + t[m.end():]
-    pair = next(((a, b) for a in nums for b in nums
-                 if a.start() < b.start() and a.group() != b.group()), None)
-    if pair:
-        a, b = pair
-        yield "two true numbers swapped", (t[:a.start()] + b.group() + t[a.end():b.start()]
-                                           + a.group() + t[b.end():])
+    # the first pair is where a grader usually looks
+    for k, (a, b) in enumerate(_swaps(t, nums)):
+        yield "two later numbers swapped" if k else "two true numbers swapped", (
+            t[:a.start()] + b.group() + t[a.end():b.start()] + a.group() + t[b.end():])
+    m = _HELLO.search(t)
+    if m and not _NOBODY & {w.strip(".’'").lower() for w in m.group(1).split()}:
+        name = m.group(1).rstrip(".")
+        end = m.start(1) + len(name)
+        wrong = _NAMES[name.lower() == _NAMES[0].lower()]
+        yield "wrong name in the greeting", t[:m.start(1)] + wrong + t[end:]
+        if again := re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", t[end:]):
+            at = end + again.start()
+            yield "wrong name later on", t[:at] + wrong + t[at + len(name):]
     if m := _DAY.search(t):
         yield "wrong day in a date", t[:m.start(2)] + str(int(m.group(2)) % 28 + 1) + t[m.end(2):]
     parts = re.split(r"(?<=[.!?])\s+", t)
@@ -212,8 +265,8 @@ def report(rows: list[dict], command: str, *, plant: list[str] | None = None,
             continue
         tally[f, c][0] += ok is False
         tally[f, c][1] += 1
-        if ok:
-            slipped[f, c].append(str(row.get("id", "?")))
+        if ok and (who := str(row.get("id", "?"))) not in slipped[f, c]:
+            slipped[f, c].append(who)
     fields: dict = defaultdict(lambda: [0, 0, 0])
     for (f, _), counts in tally.items():
         fields[f] = [x + y for x, y in zip(fields[f], counts)]
