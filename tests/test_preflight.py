@@ -241,6 +241,31 @@ def test_the_cli_exits_3_with_the_reason_first_and_records_nothing(
     assert base.calls == 41 and ledger.exists()
 
 
+def test_estimate_prints_the_price_runs_two_cases_and_records_nothing(
+        tmp_path, monkeypatch, capsys):
+    f = tmp_path / "cases.jsonl"
+    f.write_text("\n".join(json.dumps({"id": f"c{i}", "input": f"q{i}", "expected": "yes"})
+                           for i in range(120)))
+    ledger = tmp_path / "ledger.json"
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    monkeypatch.setattr(replay.record_and_count, "__defaults__", (ledger,))
+    base, cand = Fake(0.01), Fake(0.001)
+    monkeypatch.setattr(endpoints, "chat_for",
+                        lambda ep: base if ep.model == "base/m" else cand)
+    monkeypatch.setattr(endpoints, "credit_left", lambda *_: None)
+    argv = ["replay", str(f), "--baseline", "base/m", "--candidate", "cand/m", "--cap", "1"]
+    assert cli.main(argv + ["--estimate"]) == 0                 # over the cap, and still priced
+    out = json.loads(capsys.readouterr().out)
+    assert out == {"estimate_usd": pytest.approx(1.584), "cases": 120, "cap_usd": 1.0,
+                   "fits_cap": False, "spent_usd": pytest.approx(0.022)}
+    assert base.calls == cand.calls == 2 and not ledger.exists()
+    argv[-1] = "5"
+    cli.main(argv)                                              # a full run says it first
+    assert capsys.readouterr().err.startswith("this run should cost about $1.584 for 120 cases")
+    with pytest.raises(SystemExit, match="one model at a time"):
+        cli.main(["replay", str(f), "--models", "a,b", "--cap", "1", "--estimate"])
+
+
 def test_the_key_balance_is_the_lower_of_the_key_limit_and_the_account_credit(monkeypatch):
     ep = endpoints.parse({"kind": "openrouter", "model": "m/x", "api_key": "k"})
     data = {"key": {"limit_remaining": 4.0}, "credits": {"total_credits": 10, "total_usage": 9}}

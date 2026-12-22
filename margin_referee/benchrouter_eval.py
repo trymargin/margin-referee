@@ -13,10 +13,12 @@ and applies the referee's bar, so a switch on a few cases reads "too close to ca
 
 A file is the ``--json`` output of ``benchrouter evals model`` (``detail.latest_eval.results``),
 the ``latest_eval`` object alone, or a list of result rows. A row has ``case_id``, ``outcome``
-(``pass`` or another value), optional ``critical`` and optional ``result.score`` /
-``result.error``. ``--scorer outcome`` reads ``outcome``; ``--scorer score`` reads
-``result.score`` against ``--threshold``. A row whose outcome is neither pass nor fail, or that
-errored, is unanswered: it is left out of the comparison and counted, never read as a fail.
+(``pass``, or ``assertion_failure`` for an answer its scorer failed), optional ``critical`` and
+``result`` with ``pass``, ``score``, ``error`` and ``cost_usd``. ``--scorer outcome`` reads
+``result.pass``, or ``outcome`` when there is none; ``--scorer score`` reads ``result.score``
+against ``--threshold``. A row that errored, or says neither pass nor fail, is unanswered: it is
+left out of the comparison and counted, never read as a fail. ``cost_usd`` is the model's own
+cost for that case, without a judge's.
 Rows marked ``critical`` on either side are critical cases.
 """
 from __future__ import annotations
@@ -27,7 +29,7 @@ from typing import Optional
 from margin_referee import experiments, scoring
 
 OUTCOME, SCORE = "outcome", "score"
-_FAIL = {"fail", "failed", "false"}
+_FAIL = {"assertion_failure", "fail", "failed", "false"}
 
 
 def parse(text: str) -> dict:
@@ -67,6 +69,8 @@ def _outcome(row: dict, scorer: str, threshold: float):
         if not isinstance(s, (int, float)) or isinstance(s, bool):
             return "the case has no numeric result.score"
         return 1.0 if s >= threshold else 0.0
+    if isinstance(res.get("pass"), bool):
+        return float(res["pass"])
     o = str(row.get("outcome") or "").lower()
     if o == "pass":
         return 1.0
@@ -75,13 +79,28 @@ def _outcome(row: dict, scorer: str, threshold: float):
     return f"the case's outcome is '{o or 'none'}'"
 
 
+def _cost(row: dict):
+    c = (row.get("result") or {}).get("cost_usd")
+    return float(c) if isinstance(c, (int, float)) and not isinstance(c, bool) and c >= 0 else None
+
+
+def _same_cases(baseline: dict, candidate: dict) -> None:
+    """Refuse two versions of one case, in either file: they are two different questions."""
+    seen: dict = {}
+    for r in baseline["rows"] + candidate["rows"]:
+        version = r.get("case_version")
+        if version and seen.setdefault(str(r.get("case_id")), version) != version:
+            raise ValueError(f"case {r['case_id']} changed between the runs; "
+                             "export both models from the same version of the eval")
+
+
 def cases(side: dict, scorer: str, threshold: float) -> tuple:
     per: dict = {}
     for r in side["rows"]:
         k = r.get("case_id")
         if not k:
             raise ValueError("a result row has no case_id")
-        per.setdefault(str(k), []).append((_outcome(r, scorer, threshold), None))
+        per.setdefault(str(k), []).append((_outcome(r, scorer, threshold), _cost(r)))
     out, reasons = experiments.combine(per)
     crit = {str(r["case_id"]) for r in side["rows"] if r.get("critical")}
     return out, reasons, crit
@@ -93,8 +112,8 @@ def compare(baseline: dict, candidate: dict, *, scorer: str, threshold: float = 
     if scorer not in (OUTCOME, SCORE):
         raise ValueError(f"--scorer for BenchRouter is '{OUTCOME}' or '{SCORE}', got '{scorer}'")
     if rules:
-        raise ValueError("BenchRouter's stored results carry no outputs, so release rules "
-                         "cannot be checked; drop --rules")
+        raise ValueError("release rules are not checked on BenchRouter results; drop --rules")
+    _same_cases(baseline, candidate)
     b, b_why, b_crit = cases(baseline, scorer, threshold)
     c, c_why, c_crit = cases(candidate, scorer, threshold)
     v = experiments.judge(
@@ -103,7 +122,7 @@ def compare(baseline: dict, candidate: dict, *, scorer: str, threshold: float = 
         scored_by=scoring.UNKNOWN, critical=critical,
         critical_cases=tuple(sorted(b_crit | c_crit)),
         stopped=stopped, cost_missing="not_recorded",
-        cost_missing_why="BenchRouter stores a run's total cost, not a cost per case")
+        cost_missing_why="some results carry no cost_usd")
     v.update(scorer=scorer, threshold=threshold, source="benchrouter", spend_usd=0.0,
              unscored={"baseline": len(b_why), "candidate": len(c_why)},
              models={"baseline": baseline.get("model"), "candidate": candidate.get("model")},

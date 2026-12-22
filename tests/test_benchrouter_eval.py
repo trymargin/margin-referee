@@ -1,5 +1,6 @@
 """`check --source benchrouter`: the referee's bar on results a BenchRouter route already stored."""
 import json
+import os
 
 import pytest
 
@@ -70,3 +71,37 @@ def test_bad_input_is_refused():
     with pytest.raises(ValueError):
         br.compare({"rows": [{"case_id": "x", "outcome": "pass"}]},
                    {"rows": [{"case_id": "x", "outcome": "pass"}]}, scorer="accuracy")
+
+
+def _real():
+    """What CLI 0.4.5 printed on 2026-12-22 for 100 made-up refund cases, trimmed to the fields read."""
+    with open(os.path.join(os.path.dirname(__file__), "benchrouter_real.json")) as f:
+        d = json.load(f)
+    return br.parse(json.dumps(d["base"])), br.parse(json.dumps(d["cand"]))
+
+
+def test_a_real_export_reads_its_wrong_answers_as_wrong_and_its_costs():
+    base, cand = _real()
+    assert "assertion_failure" in {r["outcome"] for r in base["rows"]}
+    v = br.compare(base, cand, scorer="outcome")
+    assert (v["cases"], v["unanswered"]) == (100, 0)
+    assert (v["baseline_passed"], v["candidate_passed"], v["won"], v["lost"]) == (73, 100, 27, 0)
+    assert (v["quality"], v["cost"]) == ("holds", "cheaper")
+    assert v["baseline_cost_per_case"] == pytest.approx(0.000202, abs=1e-5)
+
+
+def test_two_versions_of_a_case_are_not_compared():
+    base, cand = _real()
+    cand["rows"][5]["case_version"] = "sha256:other"
+    with pytest.raises(ValueError, match="changed between"):
+        br.compare(base, cand, scorer="outcome")
+    base, cand = _real()                                     # two versions inside one export
+    base["rows"].append({**base["rows"][5], "case_version": "sha256:other"})
+    with pytest.raises(ValueError, match="changed between"):
+        br.compare(base, cand, scorer="outcome")
+
+
+def test_an_outcome_label_alone_still_reads():
+    side = {"rows": [{"case_id": "a", "outcome": "assertion_failure"}, {"case_id": "b", "outcome": "?"}]}
+    out, why, _ = br.cases(side, "outcome", 1.0)
+    assert out == {"a": (0.0, None)} and set(why) == {"b"}

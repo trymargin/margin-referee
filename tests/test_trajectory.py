@@ -295,6 +295,12 @@ def test_a_date_with_no_time_does_not_order_anything():
 
 def test_a_contact_is_the_same_person_as_a_number_or_as_text():
     assert _late([_reply(contact=7), _send(contact="7")]) == (1, 1, 0)
+    assert _late([_reply(contact=7.0), _send(contact=7)]) == (1, 1, 0)
+
+
+def test_a_follow_up_marked_with_the_word_true_is_still_one():
+    assert _late([_reply(), _send(follow_up="true")]) == (1, 1, 0)
+    assert _late([_reply(), _send(follow_up="false")]) == (0, 0, 0)
 
 
 def test_a_reply_we_answered_or_a_person_approved_past_is_not_an_open_one():

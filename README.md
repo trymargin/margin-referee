@@ -130,6 +130,12 @@ code is 3.
    what your key can still spend. If the estimate is more than that, the run stops. If the
    balance cannot be read, the output says `balance not checked` and the run goes on.
 
+The estimate is printed before the full run starts. To see the price and stop there, add
+`--estimate`: it runs the two smoke cases, prints the estimate as JSON and exits 0. A real run
+afterwards pays for those two cases again. A suite too small for a verdict is still refused with
+no price unless you add `--anyway`, and `fits_cap` compares the price with `--cap`, not with what
+your key has left.
+
 The two smoke cases are the first two cases of the full run, so a run that goes ahead pays
 for nothing twice.
 
@@ -393,6 +399,8 @@ JSONL case the tools the call offers and say which tool it should call:
   `name=lookup_order;args.order_id=A1042`. Values compare as text, ignoring case.
 - No tool call is a fail. A call whose arguments cannot be read, or an endpoint that does not
   report tool calls, leaves the case unanswered. It is never counted as a pass.
+- Field descriptions in a structured output are prompts too. `replay` does not change those for
+  you: run your app before and after the edit, then compare the two exports with `check`.
 
 Then put the new tool list in a file and replay with `--candidate-tools`. The candidate gets
 that list in place of each case's tools; the baseline keeps the case's own. The model can stay
@@ -914,8 +922,9 @@ margin-referee check base.json cand.json --source benchrouter --scorer outcome
 `--scorer outcome` reads each case's pass or fail. `--scorer score --threshold 0.8` reads its
 graded score. A case that errored is left out and counted, never read as a fail, and rows marked
 critical are critical cases. On 20 cases, a move from 16 to 18 passes is a "beat" for the router
-and too close to call here. The stored results carry no per-case cost, so the verdict covers
-quality and the JSON keeps each run's total cost.
+and too close to call here. Cost comes from each case's `cost_usd`, the model's own cost without a
+judge's. If a case changed between the two runs, the check refuses instead of comparing two
+different questions. Tested on real output of their CLI 0.4.5.
 
 ## The verdict on a Hurdle suite
 

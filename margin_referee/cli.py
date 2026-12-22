@@ -375,7 +375,26 @@ def _judge(a) -> int:
     return 0 if v["comparable_across_graders"] else 1 if v["moves"] else 2
 
 
+class _PriceOnly(Exception):
+    """``--estimate``: the price is known, and the full run was not asked for."""
+
+
+def _price(a, cases: int, cap: float, est: float, spent: float) -> None:
+    """Say what the full run should cost before it is paid for."""
+    usd = cases_mod._usd
+    line = f"this run should cost about {usd(est)} for {cases} cases (cap {usd(cap)})"
+    if a.estimate:
+        print(json.dumps({"estimate_usd": round(est, 6), "cases": cases, "cap_usd": cap,
+                          "fits_cap": est <= cap, "spent_usd": round(spent, 6)}, indent=1))
+        print(f"{line}. Nothing more was run; finding this out cost {usd(spent)}", file=sys.stderr)
+        raise _PriceOnly
+    print(line, file=sys.stderr)
+
+
 def _replay(a) -> int:
+    if a.estimate and a.models:
+        raise SystemExit("--estimate prices one model at a time: name it as --baseline and "
+                         "--candidate instead of --models")
     a.rules_obj = _rules(a)
     a.max_drop_frac = _max_drop(a)
     text = pathlib.Path(a.file).read_text()
@@ -398,9 +417,12 @@ def _replay(a) -> int:
         change += "+tools:" + hashlib.sha256(
             json.dumps(tools, sort_keys=True).encode()).hexdigest()[:10]
     if not a.models:
-        code, v = _replay_one(a, parsed, _endpoint(a.baseline_endpoint, a.baseline),
-                              _endpoint(a.candidate_endpoint, a.candidate), change, tools,
-                              a.cap, 0, a.receipt, a.cases_out)
+        try:
+            code, v = _replay_one(a, parsed, _endpoint(a.baseline_endpoint, a.baseline),
+                                  _endpoint(a.candidate_endpoint, a.candidate), change, tools,
+                                  a.cap, 0, a.receipt, a.cases_out)
+        except _PriceOnly:
+            return 0
         _with_margin(a, v)
         print(json.dumps(v, indent=1))
         _report(v)
@@ -448,8 +470,8 @@ def _replay_one(a, parsed, base, cand, change: str, tools, cap: float, others: i
     tried = replay.record_and_count(parsed.cases, base.label, label, record=False) + others
     md = a.max_drop_frac
     floor = stats.gate_floor(tried, stats.bar_threshold(md))
-    if a.anyway or not cases_mod.size_refusal(len(parsed.cases), floor,
-                                              cases_mod.units(parsed.cases), tried, md):
+    if not a.estimate and (a.anyway or not cases_mod.size_refusal(
+            len(parsed.cases), floor, cases_mod.units(parsed.cases), tried, md)):
         # counted before the run: an early stop is corrected for every candidate tried
         replay.record_and_count(parsed.cases, base.label, label)
     base_chat, cand_chat = endpoints.chat_for(base), endpoints.chat_for(cand)
@@ -461,7 +483,8 @@ def _replay_one(a, parsed, base, cand, change: str, tools, cap: float, others: i
                                     rules=a.rules_obj, max_drop=md, answers=answers, **kw),
         parsed.cases, cap_usd=cap, floor=floor, anyway=a.anyway, max_tokens=a.max_tokens,
         candidates=tried, max_drop=md,
-        balance=lambda: endpoints.credit_left(base, cand))
+        balance=lambda: endpoints.credit_left(base, cand),
+        on_estimate=lambda est, spent: _price(a, len(parsed.cases), cap, est, spent))
     v = replay.verdict(res, tried, {c.id: c.segment for c in parsed.cases},
                        tuple(a.critical or ()), {c.id: c.weight for c in parsed.cases},
                        {c.id: c.group for c in parsed.cases if c.group}, rules=a.rules_obj,
@@ -958,6 +981,9 @@ def main(argv=None) -> int:
     r.add_argument("--baseline", default="")
     r.add_argument("--candidate", default="")
     r.add_argument("--cap", type=float, required=True, help="the most this replay may spend, USD")
+    r.add_argument("--estimate", action="store_true",
+                   help="run the first two cases on both sides, print what the full run should "
+                        "cost, and stop")
     r.add_argument("--price", type=float, metavar="USD", help="what one outcome (a ticket, a task) sells for: adds gross margin per resolved outcome on each side")
     r.add_argument("--cases-out", metavar="FILE",
                    help="write every case, side and run (id, segment, passed, cost, "

@@ -122,6 +122,16 @@ def _first(a, b):
     return None if a[2] is None or b[2] is None or a[2] == b[2] else a[2] < b[2]
 
 
+def _who(contact) -> str:
+    """7, 7.0 and "7" are one person."""
+    whole = isinstance(contact, float) and contact.is_integer()
+    return str(int(contact) if whole else contact)
+
+
+def _chaser(span: dict) -> bool:
+    return str(span.get("follow_up")).lower() == "true"
+
+
 def _by_contact(runs: list[dict], outward) -> tuple[dict, dict]:
     """``(sends, replies)``, each ``{contact: [(run, place in it, time, span)]}``."""
     sends: dict = defaultdict(list)
@@ -132,9 +142,9 @@ def _by_contact(runs: list[dict], outward) -> tuple[dict, dict]:
             continue
         # 7 in one system and "7" in another are the same person
         if s.get("kind") == "reply":
-            replies[str(who)].append((n, i, _at(s), s))
+            replies[_who(who)].append((n, i, _at(s), s))
         elif is_outward(s, outward) and s.get("status") in ("ok", "unknown", "timeout"):
-            sends[str(who)].append((n, i, _at(s), s))
+            sends[_who(who)].append((n, i, _at(s), s))
     return sends, replies
 
 
@@ -171,10 +181,10 @@ def _answered(runs: list[dict], outward) -> tuple[list[dict], int, int]:
     out, states = [], Counter()
     read = {id(f[3]) for sent in sends.values() for f in sent}
     # a chaser with no contact, or a name we do not read as a send, is still one we did not check
-    states["unsure"] = sum(s.get("follow_up") is True and s.get("status") != "error"
+    states["unsure"] = sum(_chaser(s) and s.get("status") != "error"
                            and id(s) not in read for run in runs for s in run["spans"])
     for who, f in ((who, f) for who, sent in sends.items() for f in sent):
-        if f[3].get("follow_up") is not True:
+        if not _chaser(f[3]):
             continue
         run = runs[f[0]]
         # what could have dealt with a reply: our other messages, and approvals in this run
@@ -190,8 +200,8 @@ def _answered(runs: list[dict], outward) -> tuple[list[dict], int, int]:
         if state == "open":
             out.append({"run_id": run["run_id"], "workflow_id": run.get("workflow_id"),
                         "check": "answered_already", "span_id": f[3].get("span_id"),
-                        "why": f"{f[3].get('name')} followed up although the person had written "
-                               "back, and nobody approved it since"})
+                        "why": f"{f[3].get('name')} was sent or attempted as a follow-up although "
+                               "the person had written back, and nobody approved it since"})
     return out, states["open"] + states["clear"], states["unsure"]
 
 

@@ -714,7 +714,8 @@ def smoke_refusal(unanswered: list, stopped: str, max_tokens: int) -> str:
 def checked_run(run: Callable, cases: list, *, cap_usd: float, floor: int,
                 anyway: bool = False, balance: Optional[Callable] = None,
                 show_balance: bool = True, max_tokens: int = 8192,
-                candidates: int = 1, max_drop: Optional[float] = None):
+                candidates: int = 1, max_drop: Optional[float] = None,
+                on_estimate: Optional[Callable] = None):
     """Can this replay reach a verdict? Asked before the full run is paid for (2026-11-27,
     after five paid runs in one week ended ``not_enough_evidence`` for a reason knowable first).
 
@@ -726,7 +727,8 @@ def checked_run(run: Callable, cases: list, *, cap_usd: float, floor: int,
       after the run's own one retry refuses the rest, with the exact error.
     * budget: the smoke cases' mean cost times every case, plus ``BUDGET_MARGIN``, against the
       cap and against ``balance()`` (what the key can still spend; None is no limit; an error
-      is "balance not checked" and never blocks).
+      is "balance not checked" and never blocks). ``on_estimate(estimate, spent)`` is told the
+      price first, whether or not the run then goes ahead.
 
     The result carries ``preflight`` and, when refused, ``refused`` (the reason). The smoke
     cases are the first cases of the full run, so a run that goes ahead pays for nothing twice.
@@ -755,6 +757,8 @@ def checked_run(run: Callable, cases: list, *, cap_usd: float, floor: int,
     pf["smoke"] = "ok"
     est = smoke.answered_usd / max(1, min(n, SMOKE_CASES)) * n * BUDGET_MARGIN
     pf["estimate_usd"] = round(est, 6)
+    if on_estimate:
+        on_estimate(est, smoke.spend_usd)
     if est > cap_usd:
         return done(smoke, "budget", f"the full run is estimated at {_usd(est)} ({n} cases "
                     f"at the smoke cases' mean cost, plus {BUDGET_MARGIN - 1:.0%}) and the cap "
