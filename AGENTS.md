@@ -12,6 +12,9 @@ or `not_enough_evidence`. No account, no backend, no telemetry.
 
 ## Calling it for a person
 
+0. **New to the repository?** `margin-referee start` lists the cases, saved runs and model names
+   it finds and prints the next command. It only reads files. `margin-referee suggest <model>`
+   names models to try; say they are untested until `replay` or `check` gives a verdict.
 1. **Always run `fit` first.** It is free and calls no model:
    `margin-referee fit cases.jsonl`. If it says the cases cannot decide, report that and stop.
 2. **Two runs the team already scored:** `margin-referee check <baseline> <candidate> --scorer <name>`

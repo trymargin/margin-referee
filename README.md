@@ -4,6 +4,14 @@ The verdict on an AI change, from your own eval cases: holds up, got worse, or t
 free CLI your agent or CI can call; Margin is the hosted version with receipts, agent keys and spend
 caps.
 
+**Start with one line.** Paste this into your coding agent, inside your repository:
+
+> Can I safely switch AI models here? Run `uvx margin-referee start` and follow what it prints.
+
+`start` finds the test cases, saved eval runs and model names in the folder and prints the next
+command. It only reads files: no account, no key, nothing sent, nothing spent. Without `uv`, use
+`pip install margin-referee`, then `margin-referee start`.
+
 A new model, prompt or tool can pass your evals and still break a customer, and two scores side by
 side cannot tell a real change from noise. Eval platforms now label their own compares better or
 worse; this is a second opinion from a tool that sells no model and no eval platform, with its method
@@ -109,6 +117,21 @@ guarantee for the strict all-runs-pass statistic.
   lists the candidate's cases cut off by the output limit; those cases are left unanswered, never
   graded as fails, and `why` says to re-run with a higher `--max-tokens`. Neither field changes
   the decision.
+
+## Which model to try: `suggest`
+
+```
+margin-referee suggest openai/gpt-4.1
+```
+
+It names up to two models to try (`--limit`, at most five): the newest from the same lab, then the
+newest from others, one per lab, from a fixed list of ten labs. Each is newer than yours, answers
+in text, has no end date listed and costs no more than yours at three input tokens to one output.
+`--any-price` drops the cost rule, and so does your model having an end date listed, because then
+it has to be replaced. The list is OpenRouter's public one and needs no key.
+
+It is a list to test, not a recommendation: nothing here measures quality. Each model you try
+raises the cases a verdict needs (125 for two), and the output says how many.
 
 ## Runs that cannot reach a verdict are refused before they spend
 
@@ -897,7 +920,7 @@ margin-referee check jobs/no-skill jobs/skill-v2 --source harbor --scorer reward
 ```
 
 Each trial's `result.json` is read. A task pairs by its name and checksum. When a job ran several agents (Claude Code, Codex, Cursor), a task pairs per agent and each agent is a segment: a change proven worse on one agent does not ship, whatever the pooled reading. With `-k` trials, a task passes only if every trial passed.
-`--scorer` is required and names the reward key: `reward`, unless your `reward.json` writes others. A task edited between the jobs is reported as changed, and a trial directory with no `result.json` makes `check` refuse the job rather than judge a task on its other trials. A trial with
+`--scorer` is required and names the reward key: `reward`, unless your `reward.json` writes others. A task edited between the jobs is reported as changed, and a trial directory with no `result.json`, or a job that ran fewer trials than it planned, makes `check` refuse the job rather than judge what did run: stopping when the numbers look good is how a weak change passes. A trial with
 no reward, a missing key, or an exception other than the agent timing out is unanswered; a
 timeout the verifier still graded counts, because running out of time is the agent's result.
 Cost is each trial's `agent_result.cost_usd`; without it no saving is claimed. The verdict lists the skills each side's agent was given (`skills`): each skill's content digest from the trial's `lock.json` when Harbor wrote one, else the `config.agent.skills` entries, so a skill comparison names the exact versions it compared.

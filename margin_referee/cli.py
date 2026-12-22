@@ -930,9 +930,49 @@ def _ontology_sql(a) -> int:
     return _exit(v)
 
 
+def _start(a) -> int:
+    """What this folder has to check a change with, and the next command. Free, reads only."""
+    from margin_referee import start
+    root = pathlib.Path(a.folder)
+    if not root.is_dir():
+        print(f"start needs a folder, and {a.folder!r} is not one", file=sys.stderr)
+        return 2
+    found = start.look(root)
+    found["next"] = start.next_step(found)
+    print(json.dumps(found, indent=1))
+    print(f"NEXT: {found['next']}", file=sys.stderr)
+    return 0
+
+
+def _suggest(a) -> int:
+    """Models worth trying against the one in use. A starting list, never a verdict."""
+    from margin_referee import start
+    try:
+        s = start.suggest(start.catalogue(), a.model, limit=a.limit, any_price=a.any_price)
+    except (OSError, ValueError) as exc:
+        print(f"suggest: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(s, indent=1))
+    names = ", ".join(t["model"] for t in s["try"]) or "nothing newer fits these rules"
+    ends = f"{s['model']} is listed as ending on {s['ends']}. " if s["ends"] else ""
+    print(f"{ends}To try: {names} ({s['basis']}). Trying {len(s['try'])} takes about "
+          f"{s['cases_needed']} cases for a verdict", file=sys.stderr)
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="margin-referee", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
+    st = sub.add_parser("start", help="what this repository has to check a change with, and the "
+                        "next command (free, reads files only)")
+    st.add_argument("folder", nargs="?", default=".", help="the repository (default: here)")
+    sg = sub.add_parser("suggest", help="models to try against the one you run now, from "
+                        "OpenRouter's public list (free, no key)")
+    sg.add_argument("model", help="the model you run now, e.g. openai/gpt-4.1")
+    sg.add_argument("--limit", type=int, default=2, choices=range(1, 6), metavar="1-5",
+                    help="how many to name (default 2; each one more needs more cases)")
+    sg.add_argument("--any-price", action="store_true",
+                    help="include models that cost more than the one you run now")
     f = sub.add_parser("fit", help="what, if anything, blocks a verdict on this eval set? (free)",
                        epilog="exit codes: 0 nothing blocks a verdict, 2 something does (the "
                               "suite is too small, cases errored or are missing, a judge or a "
@@ -972,6 +1012,11 @@ def main(argv=None) -> int:
     u.add_argument("--threshold", type=float, default=1.0)
     u.add_argument("--run-suffix", metavar="SEP")
     r = sub.add_parser("replay", help="run both models on the cases and get the verdict",
+                       description="Sends each case to both models and grades the answers. On "
+                                   "OpenRouter it needs OPENROUTER_API_KEY (a key from "
+                                   "https://openrouter.ai/keys), and the case text goes to "
+                                   "OpenRouter and the model's provider. It costs money, never "
+                                   "more than --cap; --estimate prices it first.",
                        epilog="exit codes: 0 holds up (with or without a cost saving), 1 got "
                               "worse, 2 too close to call, not enough evidence or no case can "
                               "be graded, 3 refused before spend (too few cases, a smoke case "
@@ -1275,7 +1320,7 @@ def main(argv=None) -> int:
                   "was run", file=sys.stderr)
             return refused
     try:
-        return {"fit": _fit, "audit": _audit, "replay": _replay,
+        return {"start": _start, "suggest": _suggest, "fit": _fit, "audit": _audit, "replay": _replay,
                 "draft-tool-cases": _draft_tool_cases,
                 "check": _check, "judge": _judge, "noise": _noise, "trend": _trend, "leak": _leak, "runs": _runs, "controls": _controls, "break": _break, "hurdle": _hurdle,
                 "ontology-sql": _ontology_sql, "verify": _verify}[a.cmd](a)

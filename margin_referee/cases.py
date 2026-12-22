@@ -272,8 +272,12 @@ def _row(i: int, row: dict, out: Parsed) -> None:
 
 
 def _promptfoo(doc: dict, out: Parsed) -> None:
-    rows = (doc.get("results") or {}).get("results") or []
-    for i, r in enumerate(rows):
+    results = doc.get("results")
+    rows = results.get("results") if isinstance(results, dict) else None
+    for i, r in enumerate(rows if isinstance(rows, list) else []):
+        if not isinstance(r, dict):
+            out.ungraded.append((f"case-{i}", "not a result row"))
+            continue
         cid = str((r.get("testCase") or {}).get("description") or r.get("id") or f"case-{i}")
         msgs = _messages((r.get("prompt") or {}).get("raw"))
         every = (r.get("testCase") or {}).get("assert") or []

@@ -59,6 +59,17 @@ def test_a_trial_with_no_result_refuses_the_job_rather_than_vanishing(tmp_path):
         hj.load(d)
 
 
+def test_a_job_stopped_early_is_refused_rather_than_read_on_the_tasks_that_ran(tmp_path):
+    """Both jobs stopped at 120 of 300 used to read "holds up" on the 120 (2026-12-22)."""
+    path = job(tmp_path, "half", [trial(i, 1.0) for i in range(3)])
+    record = tmp_path / "half" / "result.json"
+    record.write_text(json.dumps({"n_total_trials": 5}))
+    with pytest.raises(ValueError, match="ran 3 of 5 planned trials"):
+        hj.load(path)
+    record.write_text(json.dumps({"n_total_trials": 3}))
+    assert len(hj.load(path)) == 3
+
+
 def test_a_negative_or_nan_cost_is_no_cost():
     assert hj._cost({"agent_result": {"cost_usd": float("nan")}}) is None
     assert hj._cost({"agent_result": {"cost_usd": -1}}) is None
