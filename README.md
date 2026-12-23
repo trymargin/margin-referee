@@ -195,7 +195,7 @@ candidate with a baseline that still answers and `--cases-out after.jsonl`;
 
 ```
 margin-referee replay cases.jsonl --baseline openai/gpt-4.1 --candidate openai/gpt-6-luna \
-    --cap 1 --repeats 2 --cases-out runs.jsonl
+    --candidate-reasoning none --cap 1 --repeats 2 --cases-out runs.jsonl
 margin-referee noise runs.jsonl                      # the baseline's two runs (--side candidate for the other)
 margin-referee check runs.jsonl runs.jsonl --scorer passed
 margin-referee fit cases.jsonl --results runs.jsonl
@@ -1080,9 +1080,11 @@ what a person decided to ship.
   model, key: a fine-tune, vLLM, a self-hosted model). Your credential is used for that run only,
   and you give your own per-token price, so a negotiated discount counts. OpenAI's newer models
   refuse `max_tokens` and temperature 0, and take tools in Chat Completions only with reasoning
-  off: `replay` changes the setting the endpoint names. The summary, the result (`adjusted`) and the
+  off: `replay` changes the setting the endpoint names. To choose the reasoning effort yourself, pass
+  `--candidate-reasoning none` (or `"reasoning_effort"` in the endpoint JSON): test the one you
+  will ship. The summary, the result (`adjusted`) and the
   receipt (`requestAdjustments`) say which. Azure's `azure_openai` address predates the reasoning
-  setting, so for tool cases on a newer model use `openai_compatible` with
+  setting, so for tool cases, or to choose an effort, on a newer model use `openai_compatible` with
   `https://<resource>.openai.azure.com/openai/v1`. The price:
   `"price": {"input_per_mtok": 2.5, "output_per_mtok": 10, "cached_input_per_mtok": 0.25}`.
   The cached rate is optional. Without it, a prompt-cache read is priced as fresh input, which

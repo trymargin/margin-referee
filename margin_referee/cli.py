@@ -189,13 +189,15 @@ def _audit(a) -> int:
     return 1 if v["issues"] else 0
 
 
-def _endpoint(raw, model: str):
+def _endpoint(raw, model: str, effort: str = ""):
     if raw:
-        return endpoints.parse(json.loads(raw))
+        d = json.loads(raw)
+        return endpoints.parse({**d, "reasoning_effort": effort} if effort else d)
     key = os.environ.get("OPENROUTER_API_KEY", "")
     if not key:
         raise SystemExit("set OPENROUTER_API_KEY, or pass an endpoint for a model in your account")
-    return endpoints.parse({"kind": "openrouter", "model": model, "api_key": key})
+    return endpoints.parse({"kind": "openrouter", "model": model, "api_key": key,
+                            "reasoning_effort": effort})
 
 
 def _rules(a):
@@ -422,8 +424,10 @@ def _replay(a) -> int:
             json.dumps(tools, sort_keys=True).encode()).hexdigest()[:10]
     if not a.models:
         try:
-            code, v = _replay_one(a, parsed, _endpoint(a.baseline_endpoint, a.baseline),
-                                  _endpoint(a.candidate_endpoint, a.candidate), change, tools,
+            code, v = _replay_one(a, parsed,
+                                  _endpoint(a.baseline_endpoint, a.baseline, a.baseline_reasoning),
+                                  _endpoint(a.candidate_endpoint, a.candidate,
+                                            a.candidate_reasoning), change, tools,
                                   a.cap, 0, a.receipt, a.cases_out)
         except _PriceOnly:
             return 0
@@ -435,9 +439,10 @@ def _replay(a) -> int:
     if not models or not change:
         raise SystemExit("--models runs one change on each caller model: name the models and "
                          "pass --candidate-tools or --candidate-system")
-    if a.baseline or a.candidate or a.baseline_endpoint or a.candidate_endpoint:
+    if (a.baseline or a.candidate or a.baseline_endpoint or a.candidate_endpoint
+            or a.baseline_reasoning or a.candidate_reasoning):
         raise SystemExit("--models names both sides (each model, before and after the change): "
-                         "drop --baseline, --candidate and the endpoint options")
+                         "drop --baseline, --candidate and the endpoint and reasoning options")
     verdicts, codes = [], []
     for m in models:
         ep = _endpoint(None, m)
@@ -1070,6 +1075,11 @@ def main(argv=None) -> int:
                         "--cap is split evenly between them")
     r.add_argument("--candidate-endpoint", help="JSON: a model in your own account")
     r.add_argument("--baseline-endpoint", help="JSON: a model in your own account")
+    for side in ("candidate", "baseline"):
+        r.add_argument(f"--{side}-reasoning", choices=endpoints.EFFORTS, default="",
+                       metavar="EFFORT", help=f"the {side}'s reasoning effort: "
+                       f"{', '.join(endpoints.EFFORTS)}. Test the one you will ship; unset, the "
+                       "model runs at its own default")
     r.add_argument("--critical", action="append", metavar="SEGMENT",
                    help="a segment that is a release criterion (repeatable)")
     r.add_argument("--repeats", type=int, default=1, choices=range(1, 6), metavar="1-5",

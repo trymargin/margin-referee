@@ -263,7 +263,7 @@ def test_models_exits_by_every_model_s_answer(tmp_path, monkeypatch, decisions, 
         v = {"decision": next(answers)}
         return cli._exit(v), v
     monkeypatch.setattr(cli, "_replay_one", one)
-    monkeypatch.setattr(cli, "_endpoint", lambda raw, model: model)
+    monkeypatch.setattr(cli, "_endpoint", lambda raw, model, *_: model)
     models = ",".join(f"m/{i}" for i in range(len(decisions)))
     assert cli.main(["replay", str(f), "--models", models, "--candidate-tools", str(tools),
                      "--cap", "1"]) == code
@@ -307,7 +307,7 @@ def test_models_carries_the_price_into_every_model_s_verdict(tmp_path, monkeypat
              "baseline_cost_per_case": 0.01, "candidate_cost_per_case": 0.01, "repeats": 3}
         return cli._exit(v), v
     monkeypatch.setattr(cli, "_replay_one", one)
-    monkeypatch.setattr(cli, "_endpoint", lambda raw, model: model)
+    monkeypatch.setattr(cli, "_endpoint", lambda raw, model, *_: model)
     assert cli.main(["replay", str(f), "--models", "m/0,m/1", "--candidate-tools", str(tools),
                      "--cap", "1", "--price", "0.1"]) == 0
     out = json.loads(capsys.readouterr().out)

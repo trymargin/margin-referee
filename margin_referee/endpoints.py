@@ -25,6 +25,7 @@ address (no DNS rebinding), and redirects and proxies are not followed.
 """
 from __future__ import annotations
 
+import functools
 import http.client
 import json
 import re
@@ -67,13 +68,18 @@ class Endpoint:
     cached_per_mtok: Optional[float] = None
     #: Your rate for a prompt-cache write, USD per million tokens. None: priced as fresh input.
     cache_write_per_mtok: Optional[float] = None
+    #: The reasoning effort every call asks for. Empty: none is sent, so the model's own default.
+    reasoning: str = ""
     #: How this endpoint made the replay change its requests (:data:`_ADJUST`), filled as it runs.
     adjusted: set = field(default_factory=set, repr=False, compare=False)
+    #: ``{"effort": True}`` once OpenRouter's list confirms the model takes :attr:`reasoning`.
+    confirmed: dict = field(default_factory=dict, repr=False, compare=False)
 
     @property
     def label(self) -> str:
         """What the verdict and the best-of-N count call this candidate."""
-        return f"{self.kind}:{self.model}" + (f"@{self.host}" if self.host else "")
+        return f"{self.kind}:{self.model}" + (f"@{self.host}" if self.host else "") + (
+            f"+reasoning:{self.reasoning}" if self.reasoning else "")
 
     def __repr__(self) -> str:  # never the credential
         return f"Endpoint({self.label!r}, {self.url!r})"
@@ -142,6 +148,10 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect, _PinnedHTTPS)
 
 
+#: What OpenRouter accepts (its own refusal lists them, read 2026-12-23). A model may take fewer.
+EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+
+
 def parse(d: object) -> Endpoint:
     """An ``Endpoint`` from the tool's ``candidate_endpoint`` object, or ``EndpointError``."""
     if not isinstance(d, dict):
@@ -149,13 +159,19 @@ def parse(d: object) -> Endpoint:
     kind = d.get("kind")
     if kind not in KINDS:
         raise EndpointError(f"candidate_endpoint.kind is one of {', '.join(KINDS)}")
+    effort = d.get("reasoning_effort") or ""
+    if effort and effort not in EFFORTS:
+        raise EndpointError(f"candidate_endpoint.reasoning_effort is one of {', '.join(EFFORTS)}")
+    if effort and kind == "bedrock":  # Converse has no common field for it: refused, never dropped
+        raise EndpointError("candidate_endpoint.reasoning_effort is not supported on bedrock yet")
     if kind == "openrouter":  # billed cost comes back on every answer, so no price is needed
         host = d.get("provider") or ""
         if host and not (isinstance(host, str) and _HOST.match(host)):
             raise EndpointError("candidate_endpoint.provider is one OpenRouter provider slug, "
                                 "such as deepinfra or together")
         return Endpoint(kind, OPENROUTER, _need(d, "model"), -1.0, -1.0,
-                        {"Authorization": "Bearer " + _secret(d, "api_key")}, host)
+                        {"Authorization": "Bearer " + _secret(d, "api_key")}, host,
+                        reasoning=effort)
     price = d.get("price") or {}
     try:
         pin, pout = float(price["input_per_mtok"]), float(price["output_per_mtok"])
@@ -191,7 +207,7 @@ def parse(d: object) -> Endpoint:
                f"{urllib.parse.quote(model, safe='')}/converse")
         headers = {"Authorization": "Bearer " + _secret(d, "api_key")}
     return Endpoint(kind, url, model, pin, pout, headers, cached_per_mtok=pcached,
-                    cache_write_per_mtok=pwrite)
+                    cache_write_per_mtok=pwrite, reasoning=effort)
 
 
 def _optional_rate(price: dict, name: str, what: str) -> Optional[float]:
@@ -335,6 +351,30 @@ _ADJUST = {
 }
 
 
+@functools.lru_cache(maxsize=1)
+def _listing() -> dict:
+    return {m["id"]: m for m in _get("https://openrouter.ai/api/v1/models", {})}
+
+
+def _confirm_effort(ep: Endpoint) -> None:
+    """Refuse an effort OpenRouter's own list says the model does not take: OpenRouter drops a
+    setting a model lacks, and the verdict would then name one that was never used. When the list
+    cannot say, the call goes ahead and :func:`describe` says the effort was only asked for."""
+    if ep.kind != "openrouter" or "effort" in ep.confirmed:
+        return
+    try:
+        m = _listing().get(ep.model.split(":")[0])
+    except Exception:  # noqa: BLE001 - an unreadable list confirms nothing and refuses nothing
+        m = None
+    can = ((m or {}).get("reasoning") or {}).get("supported_efforts")
+    if m is not None and not m.get("reasoning"):
+        raise RuntimeError(f"{ep.model} takes no reasoning effort on OpenRouter: leave it out")
+    if can and ep.reasoning not in can:
+        raise RuntimeError(f"{ep.model} does not take reasoning effort {ep.reasoning} on "
+                           f"OpenRouter; it takes {', '.join(can)}")
+    ep.confirmed["effort"] = bool(can)
+
+
 def _adjust(body: dict, how: set) -> dict:
     body, off = dict(body), TOOLS_OFF in how and bool(body.get("tools"))
     if TOKENS in how:
@@ -357,7 +397,7 @@ def _send(ep: Endpoint, body: dict, timeout_s: float) -> dict:
         except RuntimeError as e:
             new = {k for k, said in _ADJUST.items() if re.match(
                 "HTTP 400 from the endpoint: " + said, str(e))} - how
-            if not new:
+            if not new or (TOOLS_OFF in new and ep.reasoning):  # never overrides what was asked
                 raise
             ep.adjusted.update(new)
             left = max(1.0, end - time.monotonic())
@@ -418,6 +458,10 @@ def chat_for(ep: Endpoint):
                 body["temperature"] = temperature
             if response_format:
                 body["response_format"] = response_format
+            if ep.reasoning:
+                _confirm_effort(ep)
+                body.update({"reasoning": {"effort": ep.reasoning}} if ep.kind == "openrouter"
+                            else {"reasoning_effort": ep.reasoning})
             if tools:
                 body["tools"] = tools
                 if tool_choice is not None:
@@ -497,6 +541,11 @@ def describe(ep: Optional[Endpoint]) -> Optional[dict]:
         sampling = "the model's default (the endpoint refuses temperature 0)" + (
             "; temperature 0 for tool calls" if TOOLS_OFF in ep.adjusted else "")
     adjusted = {"adjusted": sorted(ep.adjusted)} if ep.adjusted else {}
+    if ep.reasoning:
+        adjusted["reasoning_effort"] = ep.reasoning
+        if not ep.confirmed.get("effort"):
+            adjusted["reasoning_note"] = ("asked for on every call; not confirmed that the model "
+                                          "takes it")
     if ep.kind == "openrouter":
         return {"kind": ep.kind, "model": ep.model, "sampling": sampling, **adjusted,
                 "price_source": "OpenRouter's billed cost"}

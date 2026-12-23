@@ -143,3 +143,90 @@ def test_the_changes_share_one_time_limit(monkeypatch):
     with pytest.raises(RuntimeError):
         endpoints.chat_for(_ep())([{"role": "user", "content": "x"}], timeout_s=100)
     assert left == [100, 60, 20]
+
+
+#: The two shapes in OpenRouter's /api/v1/models, read 2026-12-23.
+LISTED = {"openai/gpt-6-luna": {"reasoning": {"supported_efforts": [
+    "max", "xhigh", "high", "medium", "low", "none"], "default_effort": "medium"}},
+    "openai/gpt-4.1": {"supported_parameters": ["temperature"]}}
+
+
+def _parse(**d):
+    return endpoints.parse({"kind": "openrouter", "model": "openai/gpt-6-luna",
+                            "api_key": "k" * 20, **d})
+
+
+def test_a_reasoning_effort_is_sent_named_and_its_own_candidate(monkeypatch):
+    sent = []
+
+    def post(url, headers, body, timeout=0):
+        sent.append(body)
+        return {"choices": [{"message": {"content": "ok"}}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "cost": 0.1}}
+    monkeypatch.setattr(endpoints, "_post", post)
+    monkeypatch.setattr(endpoints, "_listing", lambda: LISTED)
+    ep = _parse(reasoning_effort="none")
+    endpoints.chat_for(ep)([{"role": "user", "content": "x"}])
+    assert sent[-1]["reasoning"] == {"effort": "none"}
+    assert endpoints.describe(ep)["reasoning_effort"] == "none"
+    assert ep.label == "openrouter:openai/gpt-6-luna+reasoning:none" != _parse().label
+    endpoints.chat_for(_parse())([{"role": "user", "content": "x"}])
+    assert "reasoning" not in sent[-1] and "reasoning_effort" not in endpoints.describe(_parse())
+
+
+def test_an_effort_the_endpoint_cannot_take_is_refused_not_dropped():
+    with pytest.raises(endpoints.EndpointError, match="reasoning_effort is one of"):
+        _parse(reasoning_effort="banana")
+    with pytest.raises(endpoints.EndpointError, match="bedrock"):
+        endpoints.parse({"kind": "bedrock", "region": "us-east-1", "model": "m",
+                         "api_key": "k" * 20, "reasoning_effort": "low",
+                         "price": {"input_per_mtok": 1, "output_per_mtok": 1}})
+
+
+def test_an_effort_you_asked_for_is_never_changed_for_a_tool_call(monkeypatch):
+    import dataclasses
+    luna, ep = Luna(), dataclasses.replace(_ep(), reasoning="low")
+    monkeypatch.setattr(endpoints, "_post", luna)
+    with pytest.raises(RuntimeError, match="Function tools with reasoning_effort"):
+        endpoints.chat_for(ep)([{"role": "user", "content": "x"}], tools=[{"type": "function"}])
+    assert endpoints.TOOLS_OFF not in ep.adjusted
+    off = dataclasses.replace(_ep(), reasoning="none", adjusted=set())
+    endpoints.chat_for(off)([{"role": "user", "content": "x"}], tools=[{"type": "function"}])
+    assert luna.bodies[-1]["reasoning_effort"] == "none" and luna.bodies[-1]["temperature"] == 0
+    assert endpoints.NO_TEMP not in off.adjusted
+
+
+def test_the_command_passes_the_effort_to_its_own_side(monkeypatch):
+    from margin_referee import cli
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k" * 20)
+    assert cli._endpoint(None, "m/a", "none").reasoning == "none"
+    assert cli._endpoint('{"kind": "openrouter", "model": "m/a", "api_key": "%s", '
+                         '"reasoning_effort": "low"}' % ("k" * 20), "").reasoning == "low"
+
+
+@pytest.mark.parametrize("model,effort,said", [
+    ("openai/gpt-4.1", "high", "takes no reasoning effort"),
+    ("openai/gpt-6-luna", "minimal", "it takes max, xhigh, high, medium, low, none")])
+def test_an_effort_openrouter_would_drop_is_refused_before_any_call(
+        monkeypatch, model, effort, said):
+    """OpenRouter ignores a setting a model lacks, so the verdict named one never used."""
+    monkeypatch.setattr(endpoints, "_listing", lambda: LISTED)
+    monkeypatch.setattr(endpoints, "_post", lambda *a, **k: pytest.fail("nothing may be sent"))
+    ep = _parse(model=model, reasoning_effort=effort)
+    with pytest.raises(RuntimeError, match=said):
+        endpoints.chat_for(ep)([{"role": "user", "content": "x"}])
+
+
+@pytest.mark.parametrize("listing", [lambda: {}, lambda: 1 / 0])
+def test_an_effort_that_cannot_be_confirmed_is_called_asked_for(monkeypatch, listing):
+    monkeypatch.setattr(endpoints, "_listing", listing)
+    monkeypatch.setattr(endpoints, "_post", lambda *a, **k: {
+        "choices": [{"message": {"content": "ok"}}],
+        "usage": {"prompt_tokens": 1, "completion_tokens": 1, "cost": 0.1}})
+    ep = _parse(reasoning_effort="low")
+    endpoints.chat_for(ep)([{"role": "user", "content": "x"}])
+    assert endpoints.describe(ep)["reasoning_note"].startswith("asked for")
+    monkeypatch.setattr(endpoints, "_listing", lambda: LISTED)
+    sure = _parse(reasoning_effort="low")
+    endpoints.chat_for(sure)([{"role": "user", "content": "x"}])
+    assert "reasoning_note" not in endpoints.describe(sure)

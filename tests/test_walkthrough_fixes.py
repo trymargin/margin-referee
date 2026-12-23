@@ -24,7 +24,7 @@ def _write_cases(path, n):
 
 def _fake_endpoints(monkeypatch, tmp_path, base, cand):
     monkeypatch.setattr(replay, "LEDGER", tmp_path / "ledger.json")
-    monkeypatch.setattr(cli, "_endpoint", lambda raw, model: SimpleNamespace(label=model))
+    monkeypatch.setattr(cli, "_endpoint", lambda raw, model, *_: SimpleNamespace(label=model))
     monkeypatch.setattr(endpoints, "chat_for",
                         lambda ep: base if ep.label == "base" else cand)
     monkeypatch.setattr(endpoints, "describe", lambda ep: ep.label)
