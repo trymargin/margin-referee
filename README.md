@@ -1078,7 +1078,12 @@ what a person decided to ship.
   JSON object: `bedrock` (region, model, a Bedrock API key), `vertex_ai` (project, region, model,
   access token), `azure_openai` (resource, deployment, key) or `openai_compatible` (base URL,
   model, key: a fine-tune, vLLM, a self-hosted model). Your credential is used for that run only,
-  and you give your own per-token price, so a negotiated discount counts:
+  and you give your own per-token price, so a negotiated discount counts. OpenAI's newer models
+  refuse `max_tokens` and temperature 0, and take tools in Chat Completions only with reasoning
+  off: `replay` changes the setting the endpoint names. The summary, the result (`adjusted`) and the
+  receipt (`requestAdjustments`) say which. Azure's `azure_openai` address predates the reasoning
+  setting, so for tool cases on a newer model use `openai_compatible` with
+  `https://<resource>.openai.azure.com/openai/v1`. The price:
   `"price": {"input_per_mtok": 2.5, "output_per_mtok": 10, "cached_input_per_mtok": 0.25}`.
   The cached rate is optional. Without it, a prompt-cache read is priced as fresh input, which
   overstates the bill. `cache_write_per_mtok` is optional too. Bedrock reports cache writes, and

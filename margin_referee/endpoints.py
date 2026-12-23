@@ -67,6 +67,8 @@ class Endpoint:
     cached_per_mtok: Optional[float] = None
     #: Your rate for a prompt-cache write, USD per million tokens. None: priced as fresh input.
     cache_write_per_mtok: Optional[float] = None
+    #: How this endpoint made the replay change its requests (:data:`_ADJUST`), filled as it runs.
+    adjusted: set = field(default_factory=set, repr=False, compare=False)
 
     @property
     def label(self) -> str:
@@ -321,6 +323,46 @@ def answered_by_others(ep: Endpoint, chat) -> dict:
     return others(ep.model, names)
 
 
+#: OpenAI's newer models refuse settings the older ones took, and an Azure deployment has any name
+#: its owner chose, so the change is made when the endpoint refuses, never guessed from a name.
+#: Each matches the START of the refusal, so a case's own text echoed in an error changes nothing.
+TOKENS, NO_TEMP, TOOLS_OFF = ("max_completion_tokens instead of max_tokens", "no temperature",
+                              "reasoning off for tool calls")
+_ADJUST = {
+    TOKENS: r"Unsupported parameter: 'max_tokens' .*max_completion_tokens",
+    NO_TEMP: r"Unsupported (?:parameter|value): 'temperature' ",
+    TOOLS_OFF: r"Function tools with reasoning_effort .*set reasoning_effort to 'none'",
+}
+
+
+def _adjust(body: dict, how: set) -> dict:
+    body, off = dict(body), TOOLS_OFF in how and bool(body.get("tools"))
+    if TOKENS in how:
+        body["max_completion_tokens"] = body.pop("max_tokens")
+    if off:  # with reasoning off these models take temperature 0, so a tool call keeps it
+        body["reasoning_effort"] = "none"
+    elif NO_TEMP in how:
+        body.pop("temperature", None)
+    return body
+
+
+def _send(ep: Endpoint, body: dict, timeout_s: float) -> dict:
+    """POST, changing a setting the endpoint refuses with a 400 and asking again, all inside
+    ``timeout_s``. A change is kept on ``ep`` for the calls after it, named by :func:`describe`."""
+    end, left = time.monotonic() + timeout_s, timeout_s
+    while True:
+        how = set(ep.adjusted)
+        try:
+            return _post(ep.url, ep.headers, _adjust(body, how), left)
+        except RuntimeError as e:
+            new = {k for k, said in _ADJUST.items() if re.match(
+                "HTTP 400 from the endpoint: " + said, str(e))} - how
+            if not new:
+                raise
+            ep.adjusted.update(new)
+            left = max(1.0, end - time.monotonic())
+
+
 def cache_split(kind: str, u: dict) -> tuple:
     """``(fresh input, cached reads, cache writes, recorded)`` from one reply's ``usage``.
 
@@ -384,7 +426,7 @@ def chat_for(ep: Endpoint):
                 body["usage"] = {"include": True}
                 if ep.host:  # pin the host: no silent fallback to another seller of the model
                     body["provider"] = {"order": [ep.host], "allow_fallbacks": False}
-            d = _post(ep.url, ep.headers, body, timeout_s)
+            d = _send(ep, body, timeout_s)
             if isinstance(d.get("model"), str) and _NAME.fullmatch(d["model"]):
                 chat.answered.append(d["model"])
             choice = (d.get("choices") or [{}])[0]
@@ -451,10 +493,14 @@ def describe(ep: Optional[Endpoint]) -> Optional[dict]:
         return None
     sampling = "temperature 0" if takes_temperature(ep.model) else \
         "the model's default (Claude 4.7 and later refuse a temperature)"
+    if NO_TEMP in ep.adjusted:
+        sampling = "the model's default (the endpoint refuses temperature 0)" + (
+            "; temperature 0 for tool calls" if TOOLS_OFF in ep.adjusted else "")
+    adjusted = {"adjusted": sorted(ep.adjusted)} if ep.adjusted else {}
     if ep.kind == "openrouter":
-        return {"kind": ep.kind, "model": ep.model, "sampling": sampling,
+        return {"kind": ep.kind, "model": ep.model, "sampling": sampling, **adjusted,
                 "price_source": "OpenRouter's billed cost"}
-    return {"kind": ep.kind, "model": ep.model, "sampling": sampling,
+    return {"kind": ep.kind, "model": ep.model, "sampling": sampling, **adjusted,
             "host": urllib.parse.urlparse(ep.url).hostname,
             "price_per_mtok": {"input": ep.input_per_mtok, "output": ep.output_per_mtok,
                                "cached_input": ep.cached_per_mtok,

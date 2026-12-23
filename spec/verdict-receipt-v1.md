@@ -34,6 +34,8 @@ check it without trusting the tool that produced it.
 | `releaseRules` | the release rules declared before the comparison: the SHA-256 of their canonical JSON, each rule's name and type, the rules that vetoed, and how many cases could not be checked; null when none were declared |
 | `rerunVariance` | present only when the verdict was taken over repeated runs: `included` (the bound adds the variance between re-runs of each side), `runsPerSide`, and `sdPoints` (the standard deviation of one run's gap from reruns, in points). Absent means the bound counts case-to-case variation only |
 | `notCovered` | present only when Margin meters the project and the verdict's cases left some of its metered steps out: `steps` (the step names) and `note`. The verdict says nothing about these steps. Absent on a self-run receipt, where no meter is read |
+| `answeredByAnotherModel` | present only when a reply named a model other than the one asked for: per side, each such model and how many replies named it |
+| `requestAdjustments` | present only when an endpoint refused a setting and the run changed it: per side, the changes, such as `no temperature` or `reasoning off for tool calls`. That side was not sent the same request as the other |
 | `casesDigest` | a digest of the case set when known, else null |
 | `assuranceLevel` | `run-by-margin` (Margin replayed the cases), `scored-by-customer` (Margin judged two experiments the team ran), `self-run`, or `unknown` |
 | `nonClaims` | what the receipt does not establish, inside the signed bytes |

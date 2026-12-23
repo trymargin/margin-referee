@@ -90,6 +90,13 @@ def scoring(v: dict) -> Optional[dict]:
             "says": s.get("summary")}
 
 
+def adjustments(v: dict) -> dict:
+    """``{side: [changes]}`` for each side whose endpoint refused a setting the run then changed."""
+    ends = {s: v.get(f"{s}_endpoint") for s in ("baseline", "candidate")}
+    return {s: list(e["adjusted"]) for s, e in ends.items()
+            if isinstance(e, dict) and e.get("adjusted")}
+
+
 def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_level: str,
               created_at: str, verdict_id: Optional[str] = None,
               cases_digest: Optional[str] = None) -> dict:
@@ -98,6 +105,7 @@ def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_
     gap = v.get("quality_gap") or {}
     rerun = v.get("rerun_variance")
     bill = scoring(v)
+    adjusted = adjustments(v)
     rule = {
         "metric": "pass rate on the same cases, candidate against baseline",
         "bar": PARITY_BAR,
@@ -151,6 +159,9 @@ def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_
             **({"rerunVariance": {"included": bool(rerun.get("included")),
                                   "runsPerSide": rerun.get("runs_per_side"),
                                   "sdPoints": rerun.get("sd_points")}} if rerun else {}),
+            # Present only when an endpoint refused a setting and the run changed it: the sides
+            # were then not sent the same request, which a reader of the receipt has to know.
+            **({"requestAdjustments": adjusted} if adjusted else {}),
             # Present only when a reply named a model other than the one asked for.
             **({"answeredByAnotherModel": v["answered_by_another_model"]}
                if v.get("answered_by_another_model") else {}),

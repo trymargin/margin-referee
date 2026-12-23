@@ -347,7 +347,11 @@ def _report(v: dict) -> None:
     # the answer stays the last line, and Next stays the first
     m = v.get("margin")
     margin_line = f"Margin: {m['why']} ({m['note']})\n" if m else ""
-    print(_next_block(v) + _size_line(v) + bar_line + margin_line + _scoring_line(v) + _plain(v),
+    from margin_referee import receipt
+    sent = "".join(f"Sent to the {side} differently, because its endpoint refused the usual "
+                   f"setting: {', '.join(got)}\n" for side, got in receipt.adjustments(v).items())
+    print(_next_block(v) + _size_line(v) + bar_line + margin_line + sent + _scoring_line(v)
+          + _plain(v),
           file=sys.stderr)
 
 
