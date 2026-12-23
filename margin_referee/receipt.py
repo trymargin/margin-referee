@@ -19,6 +19,7 @@ import hashlib
 import json
 from typing import Optional
 
+from margin_referee import __version__
 from margin_referee.stats import PARITY_THRESHOLD
 
 STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
@@ -27,11 +28,36 @@ PAYLOAD_TYPE = "application/vnd.in-toto+json"
 #: The bar the verdict was judged against: the candidate holds 97% of the baseline's pass rate.
 PARITY_BAR = PARITY_THRESHOLD
 NON_CLAIMS = (
-    "This receipt does not prove the grader is fit for purpose: each case was graded by the "
-    "team's own check.",
+    "This receipt does not prove the grader is fit for purpose: a pass means the check attached to "
+    "the case passed, not that a person would accept the work.",
     "It does not prove the suite covers the situations the change will meet in production.",
     "It does not record or replace the human decision to ship.",
 )
+
+#: Who ran the check, who paid, who chose what it was judged on and who saw it first, for each
+#: assurance level. It is the same for every receipt of that level, so it is said here once and
+#: signed, not left for the reader to ask.
+_TEAM = "the team being checked"
+_SHARED = ("nobody can tell from this receipt whether the team ran other checks and did not share "
+           "them: candidatesTried counts only the tries this tool saw")
+_MARGIN_PAID = (f"not recorded for this check. When it is paid for, {_TEAM} pays Margin, at a price "
+                "set before the answer is known; when it is free, nobody pays Margin")
+_MARGIN_CASES = (f"not recorded for this check: {_TEAM} may have brought them, or Margin may have "
+                 "built or drafted some of them")
+_SAW = (f"Margin and {_TEAM}. The team cannot edit a signed receipt, but it can choose not to "
+        "share one")
+INDEPENDENCE = {
+    "self-run": {"ranBy": _TEAM, "paidBy": f"nobody: {_TEAM} ran the open-source tool itself",
+                 "casesAndGraderFrom": _TEAM, "sawTheResultFirst": _TEAM,
+                 "notKnown": f"{_SHARED}; nothing here was checked by anyone else"},
+    "run-by-margin": {"ranBy": "Margin", "paidBy": _MARGIN_PAID,
+                      "casesAndGraderFrom": _MARGIN_CASES, "sawTheResultFirst": _SAW,
+                      "notKnown": _SHARED},
+    "scored-by-customer": {"ranBy": f"{_TEAM}; Margin judged the results it was given",
+                           "paidBy": _MARGIN_PAID, "casesAndGraderFrom": _MARGIN_CASES,
+                           "sawTheResultFirst": _SAW,
+                           "notKnown": f"{_SHARED}; Margin did not see the runs happen"},
+}
 
 
 #: One run per side: the bound counts case-to-case variation only, and the receipt says so in
@@ -90,8 +116,15 @@ def scoring(v: dict) -> Optional[dict]:
             "says": s.get("summary")}
 
 
+def flagged(v: dict) -> dict:
+    """The verdict each way the runs the team flagged can be counted."""
+    f = v["flagged"]
+    return {"runs": f["runs"], "asScored": f["as_scored"], "countedAsFailed":
+            f["counted_as_failed"], "leftOut": f["left_out"], "agree": f["agree"]}
+
+
 def adjustments(v: dict) -> dict:
-    """``{side: [changes]}`` for each side whose endpoint refused a setting the run then changed."""
+    """``{side: [changes]}`` for each side whose requests differ from the usual ones."""
     ends = {s: v.get(f"{s}_endpoint") for s in ("baseline", "candidate")}
     return {s: list(e["adjusted"]) for s, e in ends.items()
             if isinstance(e, dict) and e.get("adjusted")}
@@ -137,6 +170,10 @@ def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_
                 "cases": v.get("cases"), "won": v.get("won"), "lost": v.get("lost"),
                 "baselinePassed": v.get("baseline_passed"),
                 "candidatePassed": v.get("candidate_passed"),
+                # cases with no gradable answer: in neither count above, and why
+                "unanswered": v.get("unanswered"),
+                "unansweredReasons": v.get("unanswered_reasons") or [],
+                "stopped": v.get("stopped") or None,
                 "qualityGap": {"estimatePoints": gap.get("estimate_points"),
                                "worstCasePoints": gap.get("worst_case_points"),
                                "barAllowsPoints": gap.get("bar_allows_points")},
@@ -152,6 +189,13 @@ def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_
             "worseCases": v.get("worse_cases") or [],
             "releaseRules": release_rules(v),
             "casesDigest": cases_digest,
+            "refereeVersion": __version__,
+            "independence": INDEPENDENCE.get(assurance_level),
+            # Present only when the source could compare them (MAR-2442).
+            **({"questions": {"onBothSides": q.get("on_both_sides"),
+                              "compared": q.get("compared"), "changed": q.get("changed")}}
+               if (q := v.get("questions")) else {}),
+            **({"flaggedRuns": flagged(v)} if v.get("flagged") else {}),
             "issuer": issuer,
             "createdAt": created_at,
             "assuranceLevel": assurance_level,
@@ -159,8 +203,8 @@ def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_
             **({"rerunVariance": {"included": bool(rerun.get("included")),
                                   "runsPerSide": rerun.get("runs_per_side"),
                                   "sdPoints": rerun.get("sd_points")}} if rerun else {}),
-            # Present only when an endpoint refused a setting and the run changed it: the sides
-            # were then not sent the same request, which a reader of the receipt has to know.
+            # Present only when a side's requests differ from the usual ones: the two sides may then
+            # not have been sent the same settings, which a reader of the receipt has to know.
             **({"requestAdjustments": adjusted} if adjusted else {}),
             # Present only when a reply named a model other than the one asked for.
             **({"answeredByAnotherModel": v["answered_by_another_model"]}

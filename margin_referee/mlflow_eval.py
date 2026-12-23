@@ -91,6 +91,28 @@ def key(row: dict) -> Optional[str]:
     return None
 
 
+def _expectation(x):
+    """An expectation's value: ``{"value": ...}``, or for a list or an object
+    ``{"serialized_value": {"value": "<JSON>"}}``. Any other shape is compared as it stands."""
+    held = x.get("serialized_value") if isinstance(x, dict) else None
+    if isinstance(held, dict) and "value" in held:
+        return _json(held["value"])
+    return x["value"] if isinstance(x, dict) and x.get("value") is not None else x
+
+
+def expected(row: dict):
+    """What the row expected: ``genai.evaluate`` keeps expectations as assessments, and
+    ``mlflow.evaluate`` as a column. None when it records none."""
+    found = _json(row.get("assessments"))
+    out = {str(a.get("assessment_name") or a.get("name")): _expectation(a["expectation"])
+           for a in (found if isinstance(found, list) else [])
+           if isinstance(a, dict) and a.get("expectation") is not None}
+    out.update({c: _json(row[c]) for c in ("expectations", "ground_truth", "targets", "target",
+                                           "expected_response")
+                if row.get(c) not in (None, "")})
+    return out or None
+
+
 def value(v) -> Optional[float]:
     if isinstance(v, bool):
         return float(v)
@@ -163,7 +185,7 @@ def outputs(rows: list) -> list:
 def compare(baseline: list, candidate: list, *, scorer: str, threshold: float = 1.0,
             candidates: int = 1, critical: tuple = (), stopped: str = "", rules=None,
             judge_false_pass_rate: float = 0.0,
-            max_drop=None) -> dict:
+            max_drop=None, flagged=None, labels=None) -> dict:
     """The verdict on two runs' rows. ``rules`` are release rules, checked on each row's
     ``response`` (or ``outputs``)."""
     b, b_why, b_n = cases(baseline, scorer, threshold)
@@ -173,10 +195,13 @@ def compare(baseline: list, candidate: list, *, scorer: str, threshold: float = 
         rules=rules)
     v = experiments.judge(
         b, c, reasons={"baseline": b_why, "candidate": c_why}, candidates_tried=candidates,
-        judge_false_pass_rate=judge_false_pass_rate, max_drop=max_drop,
+        judge_false_pass_rate=judge_false_pass_rate, max_drop=max_drop, flagged=flagged, labels=labels,
         # an MLflow scorer may be code or a model grader; the export does not say
         scored_by=scoring.UNKNOWN,
         critical=critical, stopped=stopped, rules=rules, rule_fails=fails,
+        questions=tuple(experiments.asked(
+            (k, _json(r.get("inputs", r.get("request"))), expected(r))
+            for r in rows if (k := key(r))) for rows in (baseline, candidate)),
         cost_missing="not_recorded", cost_missing_why="MLflow rows carry no cost",
         seg_of={**_labels(baseline, experiments.segment_of),
                 **_labels(candidate, experiments.segment_of)},

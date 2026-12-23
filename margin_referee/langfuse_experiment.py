@@ -159,7 +159,8 @@ def case_links(items: list, cases_named, project: str, scorer: str, threshold: f
 
 def compare(baseline: list, candidate: list, *, scorer: str, threshold: float = 1.0,
             candidates: int = 1, critical: tuple = (), stopped: str = "", rules=None,
-            judge_false_pass_rate: float = 0.0, max_drop=None, project: str = "") -> dict:
+            judge_false_pass_rate: float = 0.0, max_drop=None, flagged=None, labels=None,
+            project: str = "") -> dict:
     """The verdict on two experiments' items. ``rules`` are release rules, checked on each
     item's ``output``. ``project`` is the Langfuse project's address: the items carry a trace id
     but not the project, so without it no case is linked."""
@@ -171,7 +172,7 @@ def compare(baseline: list, candidate: list, *, scorer: str, threshold: float = 
         rules=rules)
     v = experiments.judge(
         b, c, reasons={"baseline": b_why, "candidate": c_why}, candidates_tried=candidates,
-        judge_false_pass_rate=judge_false_pass_rate, max_drop=max_drop,
+        judge_false_pass_rate=judge_false_pass_rate, max_drop=max_drop, flagged=flagged, labels=labels,
         scored_by=scoring.UNKNOWN,  # a Langfuse score may be code, a judge or a person
         critical=critical, stopped=stopped, rules=rules, rule_fails=fails,
         seg_of=_labels([*baseline, *candidate], experiments.segment_of),

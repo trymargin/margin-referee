@@ -183,7 +183,7 @@
   "unanswered": 0,
   "unanswered_reasons": [],
   "weighted": null,
-  "why": "with 3 models tried on these cases, the best needs about 147 (a best-of-N winner looks better than it is); confirm it alone on fresh cases none of the candidates ran on, where it is judged as one candidate",
+  "why": "with 3 tries on these cases (each model tried, and each time one was run again), it needs about 147: the best of several looks better than it is. Confirm it alone on fresh cases none of those runs used, where it is judged as one try",
   "won": 5,
   "worse_cases": []
  },
@@ -407,7 +407,7 @@
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 40,
-  "next": "Add about 825 more cases, then run it again. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
+  "next": "Add about 825 more cases, then run it again. Until then, there is no evidence either way. Running it again on these cases is another try: replay counts it, and check needs --candidates 4. Fresh cases alone are judged as one try. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -885,7 +885,7 @@
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 12,
-  "next": "Add about 150 more cases, then run it again. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
+  "next": "Add about 150 more cases, then run it again. Until then, there is no evidence either way. Running it again on these cases is another try: replay counts it, and check needs --candidates 2, which takes about 270 more cases. Fresh cases alone are judged as one try. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -1929,7 +1929,7 @@
   "unanswered": 0,
   "unanswered_reasons": [],
   "weighted": null,
-  "why": "with 3 models tried on these cases, the best needs about 147 (a best-of-N winner looks better than it is); confirm it alone on fresh cases none of the candidates ran on, where it is judged as one candidate",
+  "why": "with 3 tries on these cases (each model tried, and each time one was run again), it needs about 147: the best of several looks better than it is. Confirm it alone on fresh cases none of those runs used, where it is judged as one try",
   "won": 1,
   "worse_cases": [
    "c0"
@@ -2398,7 +2398,7 @@
   "unanswered": 0,
   "unanswered_reasons": [],
   "weighted": null,
-  "why": "with 3 models tried on these cases, the best needs about 147 (a best-of-N winner looks better than it is); confirm it alone on fresh cases none of the candidates ran on, where it is judged as one candidate",
+  "why": "with 3 tries on these cases (each model tried, and each time one was run again), it needs about 147: the best of several looks better than it is. Confirm it alone on fresh cases none of those runs used, where it is judged as one try",
   "won": 5,
   "worse_cases": []
  },
@@ -3125,7 +3125,7 @@
   "unanswered": 0,
   "unanswered_reasons": [],
   "weighted": null,
-  "why": "with 3 models tried on these cases, the best needs about 147 (a best-of-N winner looks better than it is); confirm it alone on fresh cases none of the candidates ran on, where it is judged as one candidate",
+  "why": "with 3 tries on these cases (each model tried, and each time one was run again), it needs about 147: the best of several looks better than it is. Confirm it alone on fresh cases none of those runs used, where it is judged as one try",
   "won": 6,
   "worse_cases": []
  },
@@ -3228,7 +3228,7 @@
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 0,
-  "next": "Add about 1 more cases, then run it again. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
+  "next": "Add about 1 more cases, then run it again. Until then, there is no evidence either way. Running it again on these cases is another try: replay counts it, and check needs --candidates 2, which takes about 0 more cases. Fresh cases alone are judged as one try. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",

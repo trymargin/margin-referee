@@ -49,7 +49,7 @@ def test_a_refused_setting_is_changed_once_and_said(monkeypatch, temp):
     chat([{"role": "user", "content": "7+5"}], max_tokens=50)
     assert len(luna.bodies) == 4, "the next call is right the first time"
     said = endpoints.describe(ep)
-    assert said["sampling"] == "the model's default (the endpoint refuses temperature 0)"
+    assert said["sampling"] == "the model's default (it takes no temperature 0 there)"
     assert said["adjusted"] == ["max_completion_tokens instead of max_tokens", "no temperature"]
 
 
@@ -128,7 +128,7 @@ def test_the_receipt_and_the_summary_say_a_side_was_sent_differently(monkeypatch
     assert predicate(v)["requestAdjustments"] == {"candidate": endpoints.describe(ep)["adjusted"]}
     assert "requestAdjustments" not in predicate({"decision": "ship"})
     cli._report(v)
-    assert "Sent to the candidate differently" in capsys.readouterr().err
+    assert "Settings for the candidate that differ from the usual" in capsys.readouterr().err
 
 
 def test_the_changes_share_one_time_limit(monkeypatch):
@@ -146,7 +146,8 @@ def test_the_changes_share_one_time_limit(monkeypatch):
 
 
 #: The two shapes in OpenRouter's /api/v1/models, read 2026-12-23.
-LISTED = {"openai/gpt-6-luna": {"reasoning": {"supported_efforts": [
+LISTED = {"openai/gpt-6-luna": {"supported_parameters": ["reasoning"], "reasoning": {
+    "supported_efforts": [
     "max", "xhigh", "high", "medium", "low", "none"], "default_effort": "medium"}},
     "openai/gpt-4.1": {"supported_parameters": ["temperature"]}}
 
@@ -225,8 +226,40 @@ def test_an_effort_that_cannot_be_confirmed_is_called_asked_for(monkeypatch, lis
         "usage": {"prompt_tokens": 1, "completion_tokens": 1, "cost": 0.1}})
     ep = _parse(reasoning_effort="low")
     endpoints.chat_for(ep)([{"role": "user", "content": "x"}])
-    assert endpoints.describe(ep)["reasoning_note"].startswith("asked for")
+    assert endpoints.UNSURE in endpoints.describe(ep)["adjusted"]
     monkeypatch.setattr(endpoints, "_listing", lambda: LISTED)
     sure = _parse(reasoning_effort="low")
     endpoints.chat_for(sure)([{"role": "user", "content": "x"}])
-    assert "reasoning_note" not in endpoints.describe(sure)
+    assert endpoints.UNSURE not in endpoints.describe(sure)["adjusted"]
+
+
+def test_a_model_with_no_temperature_on_openrouter_is_not_said_to_run_at_zero(monkeypatch):
+    """OpenRouter lists none for gpt-6-luna and drops one, so "temperature 0" was false."""
+    sent = []
+
+    def post(url, headers, body, timeout=0):
+        sent.append(body)
+        return {"choices": [{"message": {"content": "ok"}}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "cost": 0.1}}
+    monkeypatch.setattr(endpoints, "_post", post)
+    monkeypatch.setattr(endpoints, "_listing", lambda: LISTED)
+    luna, old = _parse(), _parse(model="openai/gpt-4.1")
+    for ep in (luna, old):
+        endpoints.chat_for(ep)([{"role": "user", "content": "x"}])
+    assert "temperature" not in sent[0] and sent[1]["temperature"] == 0
+    assert endpoints.describe(luna)["sampling"].startswith("the model's default")
+    assert endpoints.describe(old)["sampling"] == "temperature 0"
+
+
+def test_the_exact_id_is_read_first_and_a_router_is_not_refused(monkeypatch):
+    listing = {"m/x:free": {"supported_parameters": ["temperature"]},
+               "m/x": {"supported_parameters": ["temperature", "reasoning"],
+                       "reasoning": {"supported_efforts": ["low"]}},
+               "openrouter/auto": {"supported_parameters": ["temperature", "reasoning"]}}
+    monkeypatch.setattr(endpoints, "_listing", lambda: listing)
+    with pytest.raises(RuntimeError, match="takes no reasoning effort"):
+        endpoints._check_listed(_parse(model="m/x:free", reasoning_effort="low"))
+    endpoints._check_listed(_parse(model="m/x:nitro", reasoning_effort="low"))
+    auto = _parse(model="openrouter/auto", reasoning_effort="low")
+    endpoints._check_listed(auto)
+    assert endpoints.UNSURE in auto.adjusted

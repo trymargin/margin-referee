@@ -544,7 +544,7 @@ def reliability_terms(runs: dict, k: int) -> Optional[dict]:
     return out
 
 
-def weighted_terms(pairs: list, weight_of: dict) -> Optional[dict]:
+def weighted_terms(pairs: list, weight_of: dict, covers: str = "your traffic") -> Optional[dict]:
     """The same paired cases, weighted by the traffic each carries: the weighted pass rate on
     each side and the share of traffic on cases that got worse. ⛔ A weighting of the same cases,
     not a new test: the decision stays on the unweighted paired test. None when no case has a
@@ -559,7 +559,7 @@ def weighted_terms(pairs: list, weight_of: dict) -> Optional[dict]:
             "candidate_pass_rate": round(sum(w * c for w, _, c in ws) / total, 4),
             "worse_traffic_share": round(worse, 4),
             "better_traffic_share": round(sum(w for w, b, c in ws if c > b) / total, 4),
-            "summary": (f"the change breaks cases covering {worse:.1%} of your traffic" if worse
+            "summary": (f"the change breaks cases covering {worse:.1%} of {covers}" if worse
                         else "no weighted case got worse"),
             "note": "the same cases weighted by the traffic share you gave each one, not a new "
                     "test: the decision is made on the unweighted paired test"}
@@ -701,6 +701,9 @@ def size_refusal(n: int, floor: int, groups: Optional[int] = None, candidates: i
     if u >= floor:
         return ""
     need, why = stats.needed_words(u, candidates, max_drop=max_drop)
+    if candidates > 1:
+        why += (f". That is for {candidates} tries on these cases: each model tried, and each run "
+                "of one that could have passed, counts as a try and raises the number")
     if u != n:
         return (f"{n} gradable case(s) in {u} declared group(s) cannot prove this change: the "
                 f"gate counts groups; {why}, so even a candidate that passed every case would "

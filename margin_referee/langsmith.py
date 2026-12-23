@@ -20,8 +20,8 @@ at https://docs.langchain.com/langsmith/ :
 * A score is a feedback row. ``GET /api/v1/feedback?session=<id>&key=<key>`` (``limit`` at most
   100, ``offset``) -> ``[{"id", "run_id", "key", "score", "value"}]``.
 * A dataset split lives on the example, not the run: ``GET /api/v1/examples?dataset=<id>`` with
-  ``select=id&select=metadata&exclude_default_fields=true`` -> ``[{"id", "metadata":
-  {"dataset_split": [...]}}]``.
+  ``select=id&select=metadata&select=modified_at&exclude_default_fields=true`` -> ``[{"id",
+  "modified_at", "metadata": {"dataset_split": [...]}}]``.
 
 The rules:
 
@@ -38,6 +38,11 @@ The rules:
 * Cost is the runs' recorded ``total_cost``, summed over a case's repeats. A run with no
   ``total_cost``, or one of zero, has no recorded cost (a model LangSmith has no price for, a
   fine-tune for one, is not free), and then no saving is claimed.
+* A case whose ``inputs`` (the run's), or whose example's ``outputs`` (the reference answer),
+  differ between the two exports is unanswered: the question changed. A connected read asks for
+  neither. It reads each dataset as of its own experiment's start, and an example edited between
+  the two starts (``modified_at``) is unanswered: the edit may be to metadata only, but nobody
+  could tell, and exporting both runs with their inputs and examples settles it.
 * Segment: the run's ``metadata.segment`` (else ``metadata.category``), else the example's dataset
   split when it has exactly one.
 
@@ -46,6 +51,7 @@ ponytail: never run against a live key. What that leaves unconfirmed is listed i
 """
 from __future__ import annotations
 
+import datetime
 import json
 import math
 import os
@@ -145,7 +151,8 @@ def fetch(experiment: str, get: Callable[[str, str, dict], Any],
         raise ValueError(f"no LangSmith experiment has the id or name {experiment!r}")
     session = items[0]
     out: dict = {"runs": [], "feedback": [], "examples": [], "truncated": False,
-                 "experiment": {"id": session["id"], "name": session.get("name")},
+                 "experiment": {"id": session["id"], "name": session.get("name"),
+                                "start_time": session.get("start_time")},
                  **({"ui": ui} if ui else {})}
     pages = 0
 
@@ -183,7 +190,9 @@ def fetch(experiment: str, get: Callable[[str, str, dict], Any],
     offset_paged("/api/v1/feedback", {"session": session["id"]}, out["feedback"])
     if session.get("reference_dataset_id"):
         offset_paged("/api/v1/examples", {"dataset": session["reference_dataset_id"],
-                                          "select": ["id", "metadata"],
+                                          **({"as_of": session["start_time"]}
+                                             if session.get("start_time") else {}),
+                                          "select": ["id", "metadata", "modified_at"],
                                           "exclude_default_fields": "true"}, out["examples"])
     return out
 
@@ -299,14 +308,61 @@ def run_outputs(data: dict) -> list:
     return out
 
 
+EDITED = ("the dataset example was edited between the runs, and this read does not show whether "
+          "the question changed: export both runs with their inputs and examples")
+
+
+def _asked(baseline: dict, candidate: dict) -> tuple:
+    """:func:`experiments.asked` per side. The reference answers are on the examples, so they are
+    compared only when both exports carry them."""
+    refs = [{ex["id"]: ex["outputs"] for ex in d.get("examples") or []
+             if isinstance(ex.get("id"), str) and ex.get("outputs") is not None}
+            for d in (baseline, candidate)]
+    return tuple(experiments.asked(
+        (f"example:{ex}", run.get("inputs"), ref.get(ex) if all(refs) else None)
+        for run in d.get("runs") or []
+        if _is_root(run) and isinstance(ex := run.get("reference_example_id"), str) and ex)
+        for d, ref in zip((baseline, candidate), refs))
+
+
+def _when(x) -> Optional[datetime.datetime]:
+    try:
+        t = datetime.datetime.fromisoformat(str(x).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc)
+
+
+def edited_since(baseline: dict, candidate: dict) -> Optional[set]:
+    """The case keys both experiments ran whose example was edited after the earlier one started.
+    None when the read does not say."""
+    starts = [_when((d.get("experiment") or {}).get("start_time")) for d in (baseline, candidate)]
+    at: dict = {}
+    for ex in [*(baseline.get("examples") or []), *(candidate.get("examples") or [])]:
+        if isinstance(ex.get("id"), str) and (t := _when(ex.get("modified_at"))):
+            at[ex["id"]] = max(t, at.get(ex["id"], t))
+    if None in starts or not at:
+        return None
+    ran = [{r.get("reference_example_id") for r in d.get("runs") or []}
+           for d in (baseline, candidate)]
+    return {f"example:{ex}" for ex in ran[0] & ran[1] & at.keys() if at[ex] > min(starts)}
+
+
 def compare(baseline: dict, candidate: dict, *, key: str, threshold: float = 1.0,
             candidates: int = 1, critical: tuple = (), stopped: str = "",
             rules=None, judge_false_pass_rate: float = 0.0,
-            max_drop=None) -> dict:
+            max_drop=None, flagged=None, labels=None) -> dict:
     """The verdict on two experiments (each ``{"runs", "feedback", "examples"}``). ``rules`` are
     release rules, checked on each root run's ``outputs`` when the export carries them."""
     b, b_why, b_n = cases(baseline, key, threshold)
     c, c_why, c_n = cases(candidate, key, threshold)
+    asked = _asked(baseline, candidate)
+    edited = edited_since(baseline, candidate)
+    for k in edited or ():
+        if any(not side.get(k, ((), ()))[i] for side in asked for i in (0, 1)):
+            for out, why in ((b, b_why), (c, c_why)):
+                out.pop(k, None)
+                why[k] = EDITED
     nothing = not b_n["costed"] or not c_n["costed"]
     fails = None if rules is None else experiments.paired_fails(
         *(experiments.output_fails(run_outputs(side), rules) for side in (baseline, candidate)),
@@ -317,7 +373,7 @@ def compare(baseline: dict, candidate: dict, *, key: str, threshold: float = 1.0
         rules=rules, rule_fails=fails, judge_false_pass_rate=judge_false_pass_rate,
         # a LangSmith key may be a code evaluator or a model grader; the export does not say
         scored_by=scoring.UNKNOWN,
-        max_drop=max_drop,
+        max_drop=max_drop, flagged=flagged, labels=labels, questions=asked,
         cost_missing="not_recorded" if nothing else "unknown",
         cost_missing_why=("the runs carry no total_cost" if nothing
                           else "some runs carry no total_cost"),
@@ -328,6 +384,8 @@ def compare(baseline: dict, candidate: dict, *, key: str, threshold: float = 1.0
         # MAR-1778: a run whose metadata says ``"critical": true``
         critical_cases=tuple(sorted({*_labels(baseline, _critical),
                                      *_labels(candidate, _critical)})))
+    if edited is not None:
+        v["questions"]["edited_since_the_earlier_run"] = len(edited)
     links = case_links(candidate, v.get("worse_cases") or [], candidate.get("ui"))
     if links:  # MAR-2354: each worse case opens on its candidate run in LangSmith
         v["case_links"] = links

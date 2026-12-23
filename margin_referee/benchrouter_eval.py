@@ -108,7 +108,7 @@ def cases(side: dict, scorer: str, threshold: float) -> tuple:
 
 def compare(baseline: dict, candidate: dict, *, scorer: str, threshold: float = 1.0,
             candidates: int = 1, critical: tuple = (), stopped: str = "", rules=None,
-            judge_false_pass_rate: float = 0.0, max_drop=None) -> dict:
+            judge_false_pass_rate: float = 0.0, max_drop=None, flagged=None, labels=None) -> dict:
     if scorer not in (OUTCOME, SCORE):
         raise ValueError(f"--scorer for BenchRouter is '{OUTCOME}' or '{SCORE}', got '{scorer}'")
     if rules:
@@ -118,9 +118,12 @@ def compare(baseline: dict, candidate: dict, *, scorer: str, threshold: float = 
     c, c_why, c_crit = cases(candidate, scorer, threshold)
     v = experiments.judge(
         b, c, reasons={"baseline": b_why, "candidate": c_why}, candidates_tried=candidates,
-        judge_false_pass_rate=judge_false_pass_rate, max_drop=max_drop,
+        judge_false_pass_rate=judge_false_pass_rate, max_drop=max_drop, flagged=flagged, labels=labels,
         scored_by=scoring.UNKNOWN, critical=critical,
         critical_cases=tuple(sorted(b_crit | c_crit)),
+        # the case version is a hash of the case; a row without one cannot be compared
+        questions=tuple(experiments.asked((str(r["case_id"]), r.get("case_version"), None)
+                                          for r in side["rows"]) for side in (baseline, candidate)),
         stopped=stopped, cost_missing="not_recorded",
         cost_missing_why="some results carry no cost_usd")
     v.update(scorer=scorer, threshold=threshold, source="benchrouter", spend_usd=0.0,

@@ -145,7 +145,7 @@ def _key(case: dict, field: str) -> str:
 
 def compare(baseline: list, candidate: list, *, scorer: Optional[str] = None,
             candidates: int = 1, critical: tuple = (), rules=None,
-            judge_false_pass_rate: float = 0.0, max_drop=None) -> dict:
+            judge_false_pass_rate: float = 0.0, max_drop=None, flagged=None, labels=None) -> dict:
     """The verdict on two DeepEval runs' test cases. ``rules`` are release rules, checked on
     each case's ``actualOutput``."""
     sides = [(baseline, "the baseline run"), (candidate, "the candidate run")]
@@ -182,18 +182,21 @@ def compare(baseline: list, candidate: list, *, scorer: Optional[str] = None,
         *(experiments.output_fails(((_key(c, field), _get(c, "actualOutput", "actual_output"))
                                     for c in rows), rules) for rows, _ in sides), rules=rules)
     priced = any(_cost(c) is not None for rows, _ in sides for c in rows)
-    labels = [{_key(c, field): experiments.segment_of(c) for c in rows
+    segs = [{_key(c, field): experiments.segment_of(c) for c in rows
                if experiments.segment_of(c)} for rows, _ in sides]
     groups = [{_key(c, field): experiments.group_of(c) for c in rows
                if experiments.group_of(c)} for rows, _ in sides]
     v = experiments.judge(
         got[0], got[1], reasons={"baseline": why[0], "candidate": why[1]},
         candidates_tried=candidates, critical=critical, rules=rules, rule_fails=fails,
-        judge_false_pass_rate=judge_false_pass_rate, max_drop=max_drop,
+        judge_false_pass_rate=judge_false_pass_rate, max_drop=max_drop, flagged=flagged, labels=labels,
+        questions=tuple(experiments.asked(
+            (_key(c, field), c.get("input"), _get(c, "expectedOutput", "expected_output"))
+            for c in rows) for rows, _ in sides),
         cost_missing="unknown" if priced else "not_recorded",
         cost_missing_why=("some test cases carry no tokenCost" if priced
                           else "the test cases carry no tokenCost"),
-        seg_of={**labels[0], **labels[1]}, group_of={**groups[0], **groups[1]},
+        seg_of={**segs[0], **segs[1]}, group_of={**groups[0], **groups[1]},
         # every DeepEval metric is model-evaluated: this source cannot score with a
         # bare code check, so say so rather than claim grading was free (item 7)
         scored_by=scoring.MODEL_JUDGE)

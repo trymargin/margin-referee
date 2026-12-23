@@ -244,8 +244,35 @@ calls one: with a model as the grader, every broken answer is a paid call, so st
 It tests the grader, never the model: a field on the list is one your score says nothing about.
 Try it on the made-up bills in `examples/break`: `grade.py` passes all four and misses 73 of 123
 changes; `grade_lines.py` catches every one.
-Exit 0 every change was caught, 1 at least one slipped past, 2 nothing could be tested or your
-grader gave no verdict (`"passed": null`) on some of them.
+
+A perfect count is not proof of a perfect grader, so each one comes with the miss rate it still
+allows for mistakes like those: 13 of 13 caught fits a grader that misses 1 in 5.
+
+`break` also writes your right answers another way (a new line or a space at the end, the same JSON
+indented, fields in another order) and checks that they still pass. Where layout is part
+of the task, `--ignore layout` skips that half.
+
+Exit 0 every change was caught and every rewrite passed, 1 a change slipped past or a rewrite
+failed, 2 nothing could be tested or your grader gave no verdict (`"passed": null`) on some of them.
+
+## Is your model judge guessing the answer key? `nokey`
+
+METR [found](https://metr.org/blog/2026-12-22-anthropic-alignment-assessment/) model judges that saw
+a flaw and passed it anyway, because they guessed what the hidden label would say. `nokey` checks
+yours. It grades the same saved answers with a line saying there is no answer key, and twice with a
+line that says nothing, so you can see how often the judge changes its mind for no reason.
+
+```
+margin-referee nokey answers.jsonl --grader "python judge.py"
+```
+
+Your judge gets each row with a `note`, puts it in the prompt, and prints
+`{"row": 0, "passed": true, "note_id": "n0"}`, giving back the row's own `note_id`. Without that the
+run is refused, because a judge that never saw the note would show no effect. Printing it is your
+word that the prompt carried the note: `nokey` cannot check that. It makes three judge
+calls an answer, on your key. Read first the answers that passed twice and failed once told: it
+does not say which verdict is right. Exit 0 no proven effect, 1 the line moves the verdicts, 2 too
+few answers (it needs about 125) or the judge could not be used.
 
 ## Does a fix teach to the test? `leak`
 
@@ -898,6 +925,85 @@ never a pass or a fail. Two rows with the same key in one run are repeats: the c
 both passed. MLflow records tokens but not prices, so `check` says whether quality held and claims
 no saving (`cost: not_recorded`).
 
+## Split the verdict by labels you already have
+
+If a model already labels your runs to monitor or search them, use those labels again:
+
+```
+{"case": "c7", "label": "send_email"}
+margin-referee check base.json cand.json --scorer correct --labels labels.jsonl
+```
+
+A change can hold on the whole suite and be proven worse on one kind of request. With labels, `check`
+gives each kind its own answer, corrected for how many kinds it looked at, and names the ones the
+change is proven to hold on. Nothing is rerun. A label file can cover more cases than these runs;
+`labels` in the result says how many were used and how many cases had none.
+
+Segments your files already carry are kept, and the worse of the two answers stands: labels can hold
+a change back, never clear one.
+
+Label the question ("asks for a refund"), never the answer ("refund failed"). Splitting by how the
+answer went picks each part by the result you are measuring, so the comparison means nothing. `check`
+cannot tell the two apart, but it refuses a case with two different labels. A label is only as good
+as what wrote it: read a few before you act on one.
+
+**Does your suite look like your traffic?** Particle [found](https://particle.ai/blog/tracebench-agentic)
+a change that cut a delay by 45% in a small test and made it 20% worse on a replay of real traffic.
+Say how often each label really happens and `check` compares the two:
+
+```
+{"send_email": 5400, "look_up": 1200}
+margin-referee check base.json cand.json --scorer correct --labels labels.jsonl --traffic mix.json
+```
+
+It names the kinds you see a lot and barely test, and weighs both pass rates by your traffic. When
+the suite tests only part of that traffic, it says which share the rates cover. This weighs the same
+cases; it is not a new test, so the decision stays on the paired test.
+
+## Does the answer rest on your pass mark?
+
+A pass mark is a choice, and moving it can move the answer. `--also-at 0.5,0.7,0.9` scores the same
+runs at those marks and says whether the answer changes. Results that say pass or fail themselves
+have no mark to move, so they are refused. The decision always uses `--threshold`, the
+mark you chose first: picking the one that ships would be another try.
+
+## When some runs cheated
+
+An agent can pass a case by reading the answer key or editing the test. If your team flagged runs
+like that, how they are counted can decide the result. Give the list, one a line:
+
+```
+{"case": "c7", "side": "candidate"}
+margin-referee check base.json cand.json --scorer correct --flagged flagged.jsonl
+```
+
+The verdict is worked out with those runs as scored, counted as failed, and left out. It holds up
+only when all three do, and `flagged` shows each one. `check` finds no cheating itself; it counts
+what you flagged. Name a case as the verdict's `changed_cases` does; the part after the colon is
+enough. A flag that matches no case is refused, so a typo cannot pass for "none". A segment holds,
+and work is routed to it, only when it holds all three ways.
+
+## Running it again is another try
+
+Run the same change again until it holds up and, by luck, it will. So `replay` counts every earlier
+run of a change that had enough cases to pass, as it counts every other model you tried, and asks
+for more cases each time (100, then 125, then 147). A run too small to pass costs nothing, a run
+that judged nothing is not counted, and fresh cases start again at one. `check` cannot see your
+other runs: pass `--candidates`.
+
+## When the questions changed between two runs
+
+`check` matches cases by the id or name your tool gives them. If the question or the expected
+answer recorded under that id differs between the two runs, or only one run has an expected answer,
+the case is unanswered and cannot help a change hold up: two answers to different questions are not a
+comparison. The result's `questions` says how many cases were on both sides, how many had a question
+to compare, and how many changed; when some had none, `check` says so on stderr and does not refuse
+them. A connected LangSmith read never downloads your questions, so an example edited between the two
+runs is unanswered until you export both. Datadog, Langfuse and OpenAI Evals cases are matched by the
+question itself, and Harbor tasks by their checksum. LangSmith keeps expected answers on the dataset
+examples, so they are compared only when both exports include them. A file a case points to
+(promptfoo's `file://`, a Braintrust attachment) is compared by its name, not by what it holds.
+
 ## Judging two Datadog experiments
 
 Compared two versions with Datadog Agent Observability's offline experiments? Save each
@@ -991,6 +1097,7 @@ margin-referee hurdle .hurdle --compare model --baseline <model now> --candidate
 
 A task passes only if every repeat passed, and `repeats_passed` shows each side's count. A run
 Hurdle marked incomplete or unknown leaves its task unanswered, which stops it holding up.
+Tasks are matched by id and their text is not compared, so use runs of the same task files.
 
 ## Judging an ontology layer: NVIDIA ontology-sql-eval
 
@@ -1082,7 +1189,8 @@ what a person decided to ship.
   refuse `max_tokens` and temperature 0, and take tools in Chat Completions only with reasoning
   off: `replay` changes the setting the endpoint names. To choose the reasoning effort yourself, pass
   `--candidate-reasoning none` (or `"reasoning_effort"` in the endpoint JSON): test the one you
-  will ship. The summary, the result (`adjusted`) and the
+  will ship. On OpenRouter it also
+  leaves out a temperature the model does not take, by OpenRouter's own list. The summary, the result (`adjusted`) and the
   receipt (`requestAdjustments`) say which. Azure's `azure_openai` address predates the reasoning
   setting, so for tool cases, or to choose an effort, on a newer model use `openai_compatible` with
   `https://<resource>.openai.azure.com/openai/v1`. The price:

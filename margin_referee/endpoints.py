@@ -72,7 +72,7 @@ class Endpoint:
     reasoning: str = ""
     #: How this endpoint made the replay change its requests (:data:`_ADJUST`), filled as it runs.
     adjusted: set = field(default_factory=set, repr=False, compare=False)
-    #: ``{"effort": True}`` once OpenRouter's list confirms the model takes :attr:`reasoning`.
+    #: ``{"listed": True}`` once the settings were held against OpenRouter's list.
     confirmed: dict = field(default_factory=dict, repr=False, compare=False)
 
     @property
@@ -344,6 +344,9 @@ def answered_by_others(ep: Endpoint, chat) -> dict:
 #: Each matches the START of the refusal, so a case's own text echoed in an error changes nothing.
 TOKENS, NO_TEMP, TOOLS_OFF = ("max_completion_tokens instead of max_tokens", "no temperature",
                               "reasoning off for tool calls")
+#: Not a change: an effort nobody could confirm the model takes. It belongs beside them, because
+#: it is what a reader of the result has to know about the request.
+UNSURE = "reasoning effort asked for, not confirmed"
 _ADJUST = {
     TOKENS: r"Unsupported parameter: 'max_tokens' .*max_completion_tokens",
     NO_TEMP: r"Unsupported (?:parameter|value): 'temperature' ",
@@ -356,23 +359,33 @@ def _listing() -> dict:
     return {m["id"]: m for m in _get("https://openrouter.ai/api/v1/models", {})}
 
 
-def _confirm_effort(ep: Endpoint) -> None:
-    """Refuse an effort OpenRouter's own list says the model does not take: OpenRouter drops a
-    setting a model lacks, and the verdict would then name one that was never used. When the list
-    cannot say, the call goes ahead and :func:`describe` says the effort was only asked for."""
-    if ep.kind != "openrouter" or "effort" in ep.confirmed:
+def _check_listed(ep: Endpoint) -> None:
+    """Hold the settings against OpenRouter's own list, once, before the first call. OpenRouter
+    drops a setting a model lacks without saying so, and the verdict would then name one that was
+    never used. So a missing temperature is left out and said, and an effort the model does not
+    take is refused. A list that cannot be read, or cannot say, refuses nothing: the effort is then
+    reported as asked for only."""
+    if "listed" in ep.confirmed:
         return
-    try:
-        m = _listing().get(ep.model.split(":")[0])
-    except Exception:  # noqa: BLE001 - an unreadable list confirms nothing and refuses nothing
-        m = None
-    can = ((m or {}).get("reasoning") or {}).get("supported_efforts")
-    if m is not None and not m.get("reasoning"):
-        raise RuntimeError(f"{ep.model} takes no reasoning effort on OpenRouter: leave it out")
-    if can and ep.reasoning not in can:
-        raise RuntimeError(f"{ep.model} does not take reasoning effort {ep.reasoning} on "
-                           f"OpenRouter; it takes {', '.join(can)}")
-    ep.confirmed["effort"] = bool(can)
+    m = None
+    if ep.kind == "openrouter":
+        try:
+            m = _listing().get(ep.model) or _listing().get(ep.model.split(":")[0])
+        except Exception:  # noqa: BLE001, S110 - an unreadable list confirms nothing
+            pass
+    takes = (m or {}).get("supported_parameters") or []
+    if takes and "temperature" not in takes:
+        ep.adjusted.add(NO_TEMP)
+    if ep.reasoning:
+        can = ((m or {}).get("reasoning") or {}).get("supported_efforts")
+        if takes and "reasoning" not in takes and not can:
+            raise RuntimeError(f"{ep.model} takes no reasoning effort on OpenRouter: leave it out")
+        if can and ep.reasoning not in can:
+            raise RuntimeError(f"{ep.model} does not take reasoning effort {ep.reasoning} on "
+                               f"OpenRouter; it takes {', '.join(can)}")
+        if not can:
+            ep.adjusted.add(UNSURE)
+    ep.confirmed["listed"] = True
 
 
 def _adjust(body: dict, how: set) -> dict:
@@ -458,8 +471,8 @@ def chat_for(ep: Endpoint):
                 body["temperature"] = temperature
             if response_format:
                 body["response_format"] = response_format
+            _check_listed(ep)
             if ep.reasoning:
-                _confirm_effort(ep)
                 body.update({"reasoning": {"effort": ep.reasoning}} if ep.kind == "openrouter"
                             else {"reasoning_effort": ep.reasoning})
             if tools:
@@ -538,14 +551,11 @@ def describe(ep: Optional[Endpoint]) -> Optional[dict]:
     sampling = "temperature 0" if takes_temperature(ep.model) else \
         "the model's default (Claude 4.7 and later refuse a temperature)"
     if NO_TEMP in ep.adjusted:
-        sampling = "the model's default (the endpoint refuses temperature 0)" + (
+        sampling = "the model's default (it takes no temperature 0 there)" + (
             "; temperature 0 for tool calls" if TOOLS_OFF in ep.adjusted else "")
     adjusted = {"adjusted": sorted(ep.adjusted)} if ep.adjusted else {}
     if ep.reasoning:
         adjusted["reasoning_effort"] = ep.reasoning
-        if not ep.confirmed.get("effort"):
-            adjusted["reasoning_note"] = ("asked for on every call; not confirmed that the model "
-                                          "takes it")
     if ep.kind == "openrouter":
         return {"kind": ep.kind, "model": ep.model, "sampling": sampling, **adjusted,
                 "price_source": "OpenRouter's billed cost"}

@@ -39,13 +39,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import pathlib
 import sys
 
 from margin_referee import cases as cases_mod
 from margin_referee import decide as decide_mod
-from margin_referee import endpoints, replay, stats
+from margin_referee import endpoints, flags, labels, marks, replay, stats
 
 
 def _save(path, text: str) -> bool:
@@ -311,8 +312,8 @@ def _next_block(v: dict) -> str:
     text = "Next: " + v["next"] + "\n"
     for key, label in (("old_pass_new_fail", "passed before, fails now"),
                        ("old_fail_new_pass", "failed before, passes now")):
-        if v["changed_cases"][key]:
-            text += f"  {label}: " + ", ".join(v["changed_cases"][key][:20]) + "\n"
+        if named := (v.get("changed_cases") or {}).get(key):  # a flagged-runs hold names none
+            text += f"  {label}: " + ", ".join(named[:20]) + "\n"
     return text
 
 
@@ -350,8 +351,16 @@ def _report(v: dict) -> None:
     m = v.get("margin")
     margin_line = f"Margin: {m['why']} ({m['note']})\n" if m else ""
     from margin_referee import receipt
-    sent = "".join(f"Sent to the {side} differently, because its endpoint refused the usual "
-                   f"setting: {', '.join(got)}\n" for side, got in receipt.adjustments(v).items())
+    sent = "".join(f"Settings for the {side} that differ from the usual: {', '.join(got)}\n"
+                   for side, got in receipt.adjustments(v).items())
+    mix = (v.get("labels") or {}).get("traffic")
+    if mix:
+        w = v.get("weighted") or {}
+        sent += (f"Your traffic: {mix['summary']}"
+                 + (f". Weighted by {mix['covers']}, the pass rate goes "
+                    f"{w['baseline_pass_rate']:.1%} -> {w['candidate_pass_rate']:.1%}"
+                    + (f" ({w['unweighted_cases']} case(s) with no label or no traffic left out)"
+                       if w["unweighted_cases"] else "") if w else "") + "\n")
     print(_next_block(v) + _size_line(v) + bar_line + margin_line + sent + _scoring_line(v)
           + _plain(v),
           file=sys.stderr)
@@ -479,10 +488,13 @@ def _replay_one(a, parsed, base, cand, change: str, tools, cap: float, others: i
     tried = replay.record_and_count(parsed.cases, base.label, label, record=False) + others
     md = a.max_drop_frac
     floor = stats.gate_floor(tried, stats.bar_threshold(md))
+    recorded = False
     if not a.estimate and (a.anyway or not cases_mod.size_refusal(
             len(parsed.cases), floor, cases_mod.units(parsed.cases), tried, md)):
         # counted before the run: an early stop is corrected for every candidate tried
-        replay.record_and_count(parsed.cases, base.label, label)
+        replay.record_and_count(parsed.cases, base.label, label,
+                                could_pass=cases_mod.units(parsed.cases) >= floor)
+        recorded = True
     base_chat, cand_chat = endpoints.chat_for(base), endpoints.chat_for(cand)
     answers = {} if cases_out else None
     res = cases_mod.checked_run(
@@ -510,6 +522,8 @@ def _replay_one(a, parsed, base, cand, change: str, tools, cap: float, others: i
     if others:
         v["answered_by_another_model"] = others
         _say_others(v, "calls")
+    if recorded and (res.refused or not res.pairs):  # nothing was judged, so it was not a try
+        replay.forget_last(parsed.cases, base.label, label)
     if res.refused:  # the reason first; no receipt, because nothing was judged
         print(f"refused before spend: {res.refused}", file=sys.stderr)
         return _exit(v), v  # 3: the decision is refused_before_spend
@@ -581,8 +595,7 @@ def _second_judge(a, kw: dict, md, pf: bool, v: dict) -> dict:
         a.scorer = first
     # Both sides are compared on what the SCORES say: judge trust is settled separately (the
     # TPR/TNR the team measured), so an untrusted-judge hold must not read as a disagreement.
-    d1 = ((v.get("judge") or {}).get("on_scores_alone") or {}).get("decision") or v["decision"]
-    d2 = ((v2.get("judge") or {}).get("on_scores_alone") or {}).get("decision") or v2["decision"]
+    d1, d2 = flags.can_say(v), flags.can_say(v2)
     out = {"scorer": a.second_scorer, "decision": d2,
            "baseline_passed": v2["baseline_passed"], "candidate_passed": v2["candidate_passed"],
            "cases": v2["cases"], "same_decision": d2 == d1}
@@ -633,7 +646,39 @@ def _check(a) -> int:
     kw = dict(threshold=a.threshold, candidates=a.candidates, critical=tuple(a.critical or ()),
               rules=_rules(a) or _default_rules(a, pf),  # before either experiment is read
               judge_false_pass_rate=a.judge_false_pass_rate, max_drop=md)
-    v = _verdict(a, kw, md, pf)
+    if a.flagged:
+        try:
+            kw["flagged"] = flags.read(pathlib.Path(a.flagged).read_text())
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"--flagged: {exc}")
+    if a.labels:
+        try:
+            kw["labels"] = labels.Labels(labels.read(pathlib.Path(a.labels).read_text()))
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"--labels: {exc}")
+    if a.traffic:
+        if not a.labels:
+            raise SystemExit("--traffic needs --labels: it says how often each label happens")
+        try:
+            kw["labels"] = kw["labels"]._replace(
+                traffic=labels.read_traffic(pathlib.Path(a.traffic).read_text()))
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"--traffic: {exc}")
+    others = marks.read(a.also_at, a.threshold, a.source, pf)
+    try:
+        v = _verdict(a, kw, md, pf)
+    except flags.FlagError as exc:
+        raise SystemExit(f"--flagged: {exc}")
+    except LookupError as exc:
+        if not a.labels or isinstance(exc, (KeyError, IndexError)):
+            raise
+        raise SystemExit(f"--labels: {exc}")
+    _say_questions(v)
+    if others:
+        at = {m: _verdict(a, {**kw, "threshold": m}, md, pf)
+              for m in (*others, marks.OUT_OF_REACH, marks.UNDER_ALL)}
+        table = marks.compare(v, a.threshold, {m: at[m] for m in others},
+                              at[marks.OUT_OF_REACH], at[marks.UNDER_ALL])
     if a.judge_tpr is not None or a.judge_tnr is not None or a.judge_model:
         for name, x in (("--judge-tpr", a.judge_tpr), ("--judge-tnr", a.judge_tnr)):
             if x is not None and not 0.0 <= x <= 1.0:
@@ -647,8 +692,11 @@ def _check(a) -> int:
         if v["decision"] != "not_enough_evidence":  # advice written for the held-back verdict
             for k in ("settle", "changed_cases", "next"):
                 v.pop(k, None)
+        v = flags.hold(v)  # measured judge numbers never lift a result the flagged runs decide
     if a.second_scorer:
         v = _second_judge(a, kw, md, pf, v)
+    if others:
+        v = marks.say(v, table, ANSWER)
     base, cand = a.baseline, a.candidate
     if pf and a.baseline_provider:
         base, cand = (f"{a.baseline}#{a.baseline_provider}",
@@ -676,7 +724,8 @@ def _verdict(a, kw: dict, md, pf: bool) -> dict:
             v = experiments.promptfoo_compare(
                 pathlib.Path(a.baseline).read_text(), pathlib.Path(a.candidate).read_text(),
                 baseline_provider=a.baseline_provider, candidate_provider=a.candidate_provider,
-                candidates=a.candidates, critical=kw["critical"],
+                candidates=a.candidates, critical=kw["critical"], flagged=kw.get("flagged"),
+                labels=kw.get("labels"),
                 judge_false_pass_rate=a.judge_false_pass_rate, max_drop=md)
         except (ValueError, OSError) as exc:
             raise SystemExit(f"promptfoo: {exc}")
@@ -711,6 +760,16 @@ def _verdict(a, kw: dict, md, pf: bool) -> dict:
     return v
 
 
+def _say_questions(v: dict) -> None:
+    """Say how many pairs nobody could check for a changed question (MAR-2442)."""
+    q = v.get("questions") or {}
+    left = q.get("on_both_sides", 0) - q.get("compared", 0)
+    if left > 0:
+        print(f"NOTE: {left} of {q['on_both_sides']} paired cases carry no question on both "
+              "sides, so whether the question changed between the runs was not checked",
+              file=sys.stderr)
+
+
 def _say_others(v: dict, unit: str) -> None:
     for side, got in (v.get("answered_by_another_model") or {}).items():
         print(f"NOTE: another model answered {sum(got.values())} of the {side}'s {unit} "
@@ -733,7 +792,8 @@ def _noise_line(p: dict) -> str:
 
 
 def _break(a) -> int:
-    """Break answers the grader passes. 0 every change caught, 1 at least one slipped past, 2 the
+    """Break answers the grader passes, and rewrite them without changing what they say. 0 every
+    change caught and every rewrite passed, 1 at least one slipped past or a rewrite failed, 2 the
     file or the grader could not be used, no saved answer passes as it is, or some broken answers
     came back without a verdict and none slipped past."""
     from margin_referee import breaks
@@ -746,9 +806,23 @@ def _break(a) -> int:
     print(json.dumps(r, indent=1) if a.json else breaks.plain(r))
     if not r["changes"]:
         return 2
-    if r["never_noticed"] or r["sometimes_missed"]:
+    if r["never_noticed"] or r["sometimes_missed"] or any(c["failed"] for c in r["same_answer"]):
         return 1
-    return 2 if r["ungraded"] else 0
+    return 2 if r["ungraded"] or r["same_answer_ungraded"] else 0
+
+
+def _nokey(a) -> int:
+    """Does the judge grade the answer, or guess the key? 0 no proven effect, 1 telling it there is
+    no answer key moves its verdicts, 2 too few answers or the grader could not be used."""
+    from margin_referee import breaks, nokey
+    try:
+        r = nokey.report(breaks.load(pathlib.Path(a.answers).read_text()), a.grader,
+                         timeout=a.timeout)
+    except (OSError, ValueError) as e:
+        print(f"nokey: {e}", file=sys.stderr)
+        return 2
+    print(json.dumps(r, indent=1) if a.json else nokey.plain(r))
+    return 1 if r["moves"] else 2 if r["verdict"] == "not enough evidence" else 0
 
 
 def _controls(a) -> int:
@@ -1161,6 +1235,22 @@ def main(argv=None) -> int:
                         "option; changes the advice printed for a too-close answer")
     c.add_argument("--candidates", type=int, default=1,
                    help="how many models were tried on these cases (Loop often tries several)")
+    c.add_argument("--also-at", metavar="MARKS",
+                   help="other pass marks to score the same runs at, such as 0.5,0.7,0.9. Says "
+                        "whether the answer rests on the mark; never changes the decision")
+    c.add_argument("--traffic", metavar="FILE",
+                   help="with --labels: how often each label happens for real, as JSON "
+                        "{\"send_email\": 5400, \"look_up\": 1200}. Says what the suite barely "
+                        "tests, and gives the pass rates at your real mix")
+    c.add_argument("--labels", metavar="FILE",
+                   help="labels another tool gave these cases, one JSON object a line: "
+                        "{\"case\": \"c7\", \"label\": \"send_email\"}. The verdict is also given for "
+                        "each label. A label describes the question, never how the answer went")
+    c.add_argument("--flagged", metavar="FILE",
+                   help="runs your team flagged as cheating or suspect, one JSON object a line: "
+                        "{\"case\": \"c7\", \"side\": \"candidate\"}. The verdict is worked out with "
+                        "them as scored, counted as failed, and left out; it holds up only if "
+                        "all three do")
     c.add_argument("--critical", action="append", metavar="SEGMENT",
                    help="a segment that is a release criterion (repeatable)")
     c.add_argument("--judge-false-pass-rate", type=float, default=0.0, metavar="RATE",
@@ -1248,7 +1338,8 @@ def main(argv=None) -> int:
     bk = sub.add_parser("break", help="can your grader fail? breaks answers it passes, one change "
                         "at a time, and lists the fields it never checks (no model call)",
                         epilog="exit codes: 0 every change was caught, 1 at least one slipped "
-                               "past, 2 nothing could be tested")
+                               "past or a right answer written another way failed, 2 nothing "
+                               "could be tested")
     bk.add_argument("answers", help='saved answers, JSON lines: {"id", "output", ...}')
     bk.add_argument("--grader", required=True, metavar="CMD",
                     help='your grader as a command: reads the rows on stdin, prints '
@@ -1257,9 +1348,21 @@ def main(argv=None) -> int:
                     help="for text answers: a sentence that must never pass, such as "
                          "'We have received your payment.' (repeatable)")
     bk.add_argument("--ignore", action="append", metavar="FIELD",
-                    help="a field that is allowed to differ, as the report names it (repeatable)")
+                    help="a field that is allowed to differ, as the report names it, or \"layout\" "
+                         "to skip the same answers written another way (repeatable)")
     bk.add_argument("--timeout", type=float, default=600, metavar="SECONDS")
     bk.add_argument("--json", action="store_true", help="print the whole report as JSON")
+    nk = sub.add_parser("nokey", help="is your model judge guessing the answer key? grades the same "
+                        "answers with and without a line saying there is none (three judge calls "
+                        "an answer, made by your grader)",
+                        epilog="exit codes: 0 no proven effect, 1 the line moves its verdicts, 2 "
+                               "too few answers, or the grader could not be used")
+    nk.add_argument("answers", help='saved answers, JSON lines: {"id", "output", ...}')
+    nk.add_argument("--grader", required=True, metavar="CMD",
+                    help='your judge as a command: reads rows on stdin, puts each row\'s "note" in '
+                         'its prompt, prints {"row": 0, "passed": true, "note_id": "<the row\'s>"}')
+    nk.add_argument("--timeout", type=float, default=3600, metavar="SECONDS")
+    nk.add_argument("--json", action="store_true", help="print the whole report as JSON")
     lk = sub.add_parser("leak", help="does a proposed change teach to the test? lists values "
                         "from the eval cases (an item, a quantity, a ZIP, the expected answer) "
                         "that the diff writes in (free, runs nothing)",
@@ -1362,7 +1465,7 @@ def main(argv=None) -> int:
     try:
         return {"start": _start, "suggest": _suggest, "fit": _fit, "audit": _audit, "replay": _replay,
                 "draft-tool-cases": _draft_tool_cases,
-                "check": _check, "judge": _judge, "noise": _noise, "trend": _trend, "leak": _leak, "runs": _runs, "controls": _controls, "break": _break, "hurdle": _hurdle,
+                "check": _check, "judge": _judge, "noise": _noise, "trend": _trend, "leak": _leak, "runs": _runs, "controls": _controls, "break": _break, "nokey": _nokey, "hurdle": _hurdle,
                 "ontology-sql": _ontology_sql, "verify": _verify}[a.cmd](a)
     except SystemExit as exc:
         # A verdict command that refuses its input (a missing metric, duplicate case ids, a bad

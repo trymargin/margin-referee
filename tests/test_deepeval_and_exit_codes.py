@@ -203,6 +203,12 @@ def test_the_exit_table():
     assert cli._exit({"decision": "something new"}) == 2  # unclear is never a ship
 
 
+def _forget(tmp_path):
+    """Start again with no earlier tries: running one change again is another try (2026-12-23)."""
+    for f in tmp_path.rglob("ledger.json"):
+        f.unlink()
+
+
 def test_replay_exits_by_the_answer(tmp_path, monkeypatch, capsys):
     f = tmp_path / "cases.jsonl"
     _write_cases(f, 60)
@@ -213,6 +219,7 @@ def test_replay_exits_by_the_answer(tmp_path, monkeypatch, capsys):
     v = _out(capsys)
     assert v["decision"] == "ship" and not v["promoted"]
     worse = Fake(0.001, lambda i, limit, nth: "no" if i < 15 else None)
+    _forget(tmp_path)
     _fake_endpoints(monkeypatch, tmp_path, Fake(0.01), worse)
     assert cli.main(argv + ["--max-drop", "5", "--no-early-stop"]) == 1
     assert _out(capsys)["decision"] == "do_not_ship"

@@ -20,8 +20,8 @@ import urllib.parse
 import urllib.request
 from typing import Iterable, Optional
 
-from margin_referee import rules as rules_mod, scoring
-from margin_referee.decide import Evidence, decide
+from margin_referee import flags, labels as labels_mod, rules as rules_mod, scoring
+from margin_referee.decide import MIN_SEGMENT_CASES, Evidence, decide
 
 API = "https://api.braintrust.dev"
 
@@ -177,15 +177,67 @@ def paired_fails(b: dict, c: dict, rules=None) -> dict:
     return out
 
 
+#: Why a case both runs scored is still not a pair (MAR-2442).
+QUESTION_CHANGED = "the question or its expected answer changed between the runs"
+
+
+_SPEAKERS = frozenset("user assistant system developer tool function human ai".split())
+
+
+def _fresh(x: dict) -> Optional[str]:
+    """The key in ``x`` a framework writes anew on every run: a chat message's own ``id``, or a
+    Braintrust attachment's upload ``key`` (its name and type stay). None for any other object:
+    a ticket's or a person's ``id`` is part of the question."""
+    if "content" in x and (x.get("role") in _SPEAKERS or x.get("type") in _SPEAKERS):
+        return "id"
+    return "key" if x.get("type") == "braintrust_attachment" else None
+
+
+def _canon(x):
+    """``x`` without what a framework writes anew on every run (:func:`_fresh`)."""
+    if isinstance(x, dict):
+        return {k: _canon(v) for k, v in x.items() if k != _fresh(x)}
+    return [_canon(v) for v in x] if isinstance(x, (list, tuple)) else x
+
+
+def asked(rows: Iterable[tuple]) -> dict:
+    """``{case key: (questions, expected answers)}`` from ``(case key, question, expected)``
+    rows, each a set of canonical JSON strings (repeats of a case may differ). None is not
+    recorded."""
+    out: dict = {}
+    for k, *got in rows:
+        for seen, x in zip(out.setdefault(k, (set(), set())), got):
+            if x is not None:
+                seen.add(json.dumps(_canon(x), sort_keys=True, default=str))
+    return out
+
+
 def judge(b: dict, c: dict, *, reasons: Optional[dict] = None, cost_missing: str = "unknown",
+          questions: Optional[tuple] = None, flagged: Optional[list] = None,
+          labels: Optional[dict] = None,
           cost_missing_why: str = "the cost per case is not known", **evidence) -> dict:
     """The one pairing every scored-experiment source goes through, then :func:`decide`.
 
     ``b`` and ``c`` are ``{case key: (passed 0/1, cost or None)}`` per side. A case one side lacks
     is unanswered; ``reasons`` (``{"baseline": {key: why}, "candidate": {...}}``) says why when
     the source knows (an errored run, no score), else "not in export". ``evidence`` is passed to
-    :class:`Evidence` unchanged."""
+    :class:`Evidence` unchanged. ``questions`` is :func:`asked` per side, from a source whose
+    case key is an id or a name: a case whose question or expected answer differs between the
+    sides is unanswered, since two answers to different questions are not a pair. An expected
+    answer on one side only is a difference. A question on one side only cannot be compared; it is
+    counted, not refused."""
     reasons = reasons or {}
+    changed: set = set()
+    if questions is not None:
+        qb, qc = questions
+        shared = qb.keys() & qc.keys()
+        changed = {k for k in shared if (qb[k][0] and qc[k][0] and qb[k][0] != qc[k][0])
+                   or qb[k][1] != qc[k][1]}
+        compared = sum(1 for k in b.keys() & c.keys() & shared if qb[k][0] and qc[k][0])
+        reasons = {s: {**(reasons.get(s) or {}), **dict.fromkeys(changed, QUESTION_CHANGED)}
+                   for s in ("baseline", "candidate")}
+        both = len(b.keys() & c.keys())
+        b, c = ({k: x for k, x in side.items() if k not in changed} for side in (b, c))
     known = {"baseline": b, "candidate": c}
     keys = b.keys() | c.keys() | {k for r in reasons.values() for k in r}
     pairs, unanswered, cost, costed = [], [], {"baseline": 0.0, "candidate": 0.0}, True
@@ -202,16 +254,38 @@ def judge(b: dict, c: dict, *, reasons: Optional[dict] = None, cost_missing: str
         else:
             cost["baseline"] += bc
             cost["candidate"] += cc
-    return decide(Evidence(
+    ev = Evidence(
         pairs=pairs, unanswered=unanswered,
         cost={s: x / len(pairs) for s, x in cost.items()} if costed and pairs else None,
-        cost_missing=cost_missing, cost_missing_why=cost_missing_why, **evidence))
+        cost_missing=cost_missing, cost_missing_why=cost_missing_why, **evidence)
+    split = None
+
+    def verdict(e):
+        return flags.decide_three_ways(e, flagged, keys) if flagged else decide(e)
+    if labels:
+        seg_of, split = labels_mod.segments(labels, keys)
+        if isinstance(labels, labels_mod.Labels) and labels.traffic:
+            ev.weight_of, split["traffic"] = labels_mod.against_traffic(
+                seg_of, labels.traffic, [k for k, _, _ in pairs], MIN_SEGMENT_CASES)
+            ev.weight_covers = split["traffic"]["covers"]
+        v = labels_mod.both_ways(ev, seg_of, verdict)
+    else:
+        v = verdict(ev)
+    if split:
+        v["labels"] = split
+    if questions is not None:
+        v["questions"] = {"on_both_sides": both, "compared": compared, "changed": len(changed)}
+        if changed and not pairs:
+            v["why"] = f"no case can be compared: in {len(changed)} case(s) {QUESTION_CHANGED}"
+        elif changed and QUESTION_CHANGED not in v["why"]:
+            v["why"] += f"; in {len(changed)} case(s) {QUESTION_CHANGED}"
+    return v
 
 
 def compare(baseline: list[dict], candidate: list[dict], *, scorer: str, threshold: float = 1.0,
             candidates: int = 1, critical: tuple = (), stopped: str = "",
             rules=None, judge_false_pass_rate: float = 0.0,
-            max_drop=None) -> dict:
+            max_drop=None, flagged=None, labels=None) -> dict:
     """``stopped`` says why the read is incomplete (an export cut short), if it is. ``rules``
     are release rules (:mod:`margin_referee.rules`), checked on each root span's ``output``."""
     b, b_unscored = cases(baseline, scorer, threshold)
@@ -223,10 +297,12 @@ def compare(baseline: list[dict], candidate: list[dict], *, scorer: str, thresho
                                for side in (baseline, candidate)), rules=rules)
     v = judge(b, c, candidates_tried=candidates, critical=critical, stopped=stopped,
               rules=rules, rule_fails=fails, judge_false_pass_rate=judge_false_pass_rate,
-              max_drop=max_drop,
+              max_drop=max_drop, flagged=flagged, labels=labels,
               # an export's scorer may be a code evaluator or a model grader; it does not say
               scored_by=scoring.UNKNOWN,
               cost_missing_why="the exports carry no estimated_cost",
+              questions=tuple(asked((_key(e), e.get("input"), e.get("expected"))
+                                    for e in _roots(side)) for side in (baseline, candidate)),
               seg_of={**segments(baseline), **segments(candidate)},
               group_of={**groups(baseline), **groups(candidate)},
               critical_cases=tuple(sorted({*critical_keys(baseline),
@@ -273,7 +349,7 @@ def promptfoo_side(text: str, provider: Optional[str], name: str) -> tuple:
     """One side of a promptfoo comparison: ``({case: (passed 0/1, cost or None)}, {case: why it
     is unanswered})`` from a promptfoo results file (``promptfoo eval -o results.json``), read by
     the same reader ``fit --results`` and ``noise`` use. A case passes when promptfoo's own
-    ``success`` is true on every repeat. ``provider`` picks one provider's rows (its label, else
+    ``success`` is true on every repeat; the third value is :func:`asked`. ``provider`` picks one provider's rows (its label, else
     its id) from a file that holds several; it is required then. ``name`` labels the errors."""
     from margin_referee import checkup
     rows = checkup.read_results(text)
@@ -302,23 +378,23 @@ def promptfoo_side(text: str, provider: Optional[str], name: str) -> tuple:
         else:
             outcome = 1.0 if r.passed else 0.0
         per.setdefault(r.case, []).append((outcome, r.cost))
-    return combine(per)
+    return (*combine(per), asked((r.case, r.question, r.expected) for r in rows))
 
 
 def promptfoo_compare(baseline_text: str, candidate_text: str, *,
                       baseline_provider: Optional[str] = None,
                       candidate_provider: Optional[str] = None, candidates: int = 1,
                       critical: tuple = (), judge_false_pass_rate: float = 0.0,
-                      max_drop=None) -> dict:
+                      max_drop=None, flagged=None, labels=None) -> dict:
     """The verdict on promptfoo results: two files, or one file holding both providers (pass the
     same text twice and name each provider). Cases pair by test description, else by test
     index."""
-    b, b_why = promptfoo_side(baseline_text, baseline_provider, "the baseline file")
-    c, c_why = promptfoo_side(candidate_text, candidate_provider, "the candidate file")
+    b, b_why, b_asked = promptfoo_side(baseline_text, baseline_provider, "the baseline file")
+    c, c_why, c_asked = promptfoo_side(candidate_text, candidate_provider, "the candidate file")
     priced = [x[1] is not None for side in (b, c) for x in side.values()]
     v = judge(b, c, reasons={"baseline": b_why, "candidate": c_why}, candidates_tried=candidates,
               critical=critical, judge_false_pass_rate=judge_false_pass_rate,
-              max_drop=max_drop,
+              max_drop=max_drop, flagged=flagged, labels=labels, questions=(b_asked, c_asked),
               # a promptfoo assert is a code check or an llm-rubric; the file does not say which
               scored_by=scoring.UNKNOWN,
               cost_missing="unknown" if any(priced) else "not_recorded",

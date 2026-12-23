@@ -282,24 +282,54 @@ def case_fps(cases: list) -> set:
                            .encode()).hexdigest()[:12] for c in cases}
 
 
+def tries(prior: list, candidate: str) -> int:
+    """How many tries this run is part of, itself included, from the earlier runs on these cases:
+    ``(candidate, whether it had enough cases to pass)``. Every other candidate is a try. So is
+    every earlier run of the SAME candidate that could have passed: run a change again until it
+    holds and one of the runs will, by luck. A run too small to pass gave luck no chance, so growing
+    a small set costs nothing."""
+    chances = [c for c, could_pass in prior if could_pass]
+    return 1 + len(chances) + len({c for c, _ in prior} - {*chances, candidate})
+
+
+def forget_last(cases: list, baseline: str, candidate: str,
+                ledger: Optional[pathlib.Path] = None) -> None:
+    """Take back the try just recorded: the run judged nothing (a bad key, a refused payment)."""
+    ledger = ledger or record_and_count.__defaults__[0] or LEDGER
+    try:
+        rows, mine = json.loads(ledger.read_text()), sorted(case_fps(cases))
+    except (OSError, ValueError):
+        return
+    at = next((i for i in range(len(rows) - 1, -1, -1) if (baseline, candidate, mine) == tuple(
+        rows[i].get(k) for k in ("baseline", "candidate", "cases"))), None)
+    if at is not None:
+        del rows[at]
+        ledger.write_text(json.dumps(rows))
+
+
 def record_and_count(cases: list, baseline: str, candidate: str,
-                     ledger: pathlib.Path = LEDGER, *, record: bool = True) -> int:
-    """Remember this candidate and return how many distinct candidates were tried against
-    ``baseline`` on these cases or a set sharing ``OVERLAP`` of them (this one included).
-    ``record=False`` only counts: a run refused for its size never ran, so it is not a try."""
-    mine = case_fps(cases)
+                     ledger: Optional[pathlib.Path] = None, *, record: bool = True,
+                     could_pass: Optional[bool] = None) -> int:
+    """Remember this run and return how many :func:`tries` were made against ``baseline`` on
+    these cases or a set sharing ``OVERLAP`` of them (this one included). ``record=False`` only
+    counts: a run refused for its size never ran, so it is not a try. ``could_pass`` is whether this
+    run has enough independent cases for the bar and the tries it is held to; not given (and in a
+    ledger from before 0.1.38), it is read off the default bar for one try."""
+    mine, ledger = case_fps(cases), ledger or LEDGER
     try:
         rows = json.loads(ledger.read_text())
     except (OSError, ValueError):
         rows = []
     need = max(1, int(OVERLAP * len(mine)))
-    tried = {r["candidate"] for r in rows if r.get("baseline") == baseline
-             and len(mine & set(r.get("cases", []))) >= need}
+    prior = [(r["candidate"], r.get("could_pass", len(r["cases"]) >= stats.gate_floor(1)))
+             for r in rows if r.get("baseline") == baseline
+             and len(mine & set(r.get("cases", []))) >= need]
     if record:
-        rows.append({"baseline": baseline, "candidate": candidate, "cases": sorted(mine)})
+        rows.append({"baseline": baseline, "candidate": candidate, "cases": sorted(mine),
+                     **({} if could_pass is None else {"could_pass": could_pass})})
         ledger.parent.mkdir(parents=True, exist_ok=True)
         ledger.write_text(json.dumps(rows))
-    return len(tried | {candidate})
+    return tries(prior, candidate)
 
 
 def verdict(res: Result, candidates: int = 1, seg_of: Optional[dict] = None,

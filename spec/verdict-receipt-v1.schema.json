@@ -37,7 +37,11 @@
           "required": ["cases", "won", "lost", "baselinePassed", "candidatePassed", "qualityGap"],
           "properties": {
             "qualityGap": {"type": "object",
-                           "required": ["estimatePoints", "worstCasePoints", "barAllowsPoints"]}
+                           "required": ["estimatePoints", "worstCasePoints", "barAllowsPoints"]},
+            "unanswered": {"type": ["integer", "null"],
+                           "description": "cases with no gradable answer, in neither pass count; null when not recorded"},
+            "unansweredReasons": {"type": "array"},
+            "stopped": {"type": ["string", "null"]}
           }
         },
         "boundBasis": {
@@ -69,6 +73,18 @@
                          "properties": {"sha256": {"type": "string"}, "declared": {"type": "array"},
                                         "vetoedBy": {"type": "array"},
                                         "unchecked": {"type": ["integer", "null"]}}},
+        "refereeVersion": {"type": "string"},
+        "independence": {
+          "type": ["object", "null"],
+          "description": "who ran the check, who paid, whose cases and grader it used, who saw the result first, and what nobody can tell from the receipt; null when the assurance level is unknown",
+          "required": ["ranBy", "paidBy", "casesAndGraderFrom", "sawTheResultFirst", "notKnown"],
+          "additionalProperties": {"type": "string"}
+        },
+        "questions": {"type": "object", "required": ["onBothSides", "compared", "changed"],
+                      "description": "present only when the source let the questions be compared"},
+        "flaggedRuns": {"type": "object",
+                        "required": ["runs", "asScored", "countedAsFailed", "leftOut", "agree"],
+                        "description": "present only when the team flagged runs: the decision each way they can be counted"},
         "casesDigest": {"type": ["string", "null"]},
         "issuer": {"type": "string"},
         "createdAt": {"type": "string"},

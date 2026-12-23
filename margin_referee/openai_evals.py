@@ -138,7 +138,7 @@ def outputs(items: list) -> list:
 
 def compare(baseline: list, candidate: list, *, scorer: str, threshold: float = 1.0,
             candidates: int = 1, critical: tuple = (), stopped: str = "", rules=None,
-            judge_false_pass_rate: float = 0.0, max_drop=None) -> dict:
+            judge_false_pass_rate: float = 0.0, max_drop=None, flagged=None, labels=None) -> dict:
     """The verdict on two runs' output items. ``rules`` are checked on each sample's output."""
     b, b_why, b_n = cases(baseline, scorer, threshold)
     c, c_why, c_n = cases(candidate, scorer, threshold)
@@ -150,7 +150,7 @@ def compare(baseline: list, candidate: list, *, scorer: str, threshold: float = 
                  scoring.CODE_CHECK if by == {scoring.CODE_CHECK} else scoring.UNKNOWN)
     v = experiments.judge(
         b, c, reasons={"baseline": b_why, "candidate": c_why}, candidates_tried=candidates,
-        judge_false_pass_rate=judge_false_pass_rate, max_drop=max_drop, scored_by=scored_by,
+        judge_false_pass_rate=judge_false_pass_rate, max_drop=max_drop, flagged=flagged, labels=labels, scored_by=scored_by,
         critical=critical, stopped=stopped, rules=rules, rule_fails=fails,
         cost_missing="not_recorded",
         cost_missing_why="OpenAI Evals output items carry tokens, not prices")

@@ -23,6 +23,8 @@ from collections import defaultdict
 from datetime import date, timedelta
 from typing import Any, Callable, Iterator
 
+from margin_referee import stats
+
 _ISO = re.compile(r"(\d{4})-(\d\d)-(\d\d)")
 _NUM = re.compile(r"(?<![\w.,/-])\d(?:[\d,]*\d)?(?:\.\d+)?(?![\w/-])")
 _DAY = re.compile(r"\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? )(\d{1,2})\b")
@@ -191,6 +193,33 @@ def broken(output: Any, pick: int = 0, plant: list[str] | None = None) -> list[t
     return out
 
 
+def harmless(output: Any) -> list[tuple[str, Any]]:
+    """The same answer written another way: (what was done, the new output). A grader that fails one
+    is reading the layout, not the answer."""
+    if isinstance(output, dict):
+        out = [("fields in another order", dict(reversed(list(output.items()))))]
+        return out if len(output) > 1 else []
+    if not isinstance(output, str):
+        return []   # the order of a list can be part of the answer
+    out = [("a new line at the end", output.rstrip("\n") + "\n\n"),
+           ("a space at the end", output + " ")]
+    try:
+        doc = json.loads(output)
+    except ValueError:
+        doc = None
+    if isinstance(doc, (dict, list)):
+        out += [("the same JSON, indented", json.dumps(doc, indent=2, ensure_ascii=False)),
+                ("the same JSON, on one line", json.dumps(doc, ensure_ascii=False,
+                                                          separators=(",", ":")))]
+    return [(c, o) for c, o in out if o != output]
+
+
+def miss_up_to(caught: int, tried: int) -> float | None:
+    """The highest miss rate the count still allows (one-sided 95%, exact): 13 of 13 caught fits a
+    grader that misses about 1 in 5."""
+    return round(stats.exact_upper(tried - caught, tried, 0.05), 4) if tried else None
+
+
 def load(text: str) -> list[dict]:
     rows = []
     for n, line in enumerate(text.splitlines(), 1):
@@ -210,9 +239,11 @@ def load(text: str) -> list[dict]:
     return rows
 
 
-def grade(rows: list[dict], command: str, timeout: float = 600) -> list[bool | None]:
+def grade(rows: list[dict], command: str, timeout: float = 600,
+          echo: str = "") -> list[bool | None]:
     """The grader's verdict on each row. Anything but one clear verdict per row is refused: a
-    grader that crashed halfway must not read as one that caught every mistake."""
+    grader that crashed halfway must not read as one that caught every mistake. ``echo`` names a
+    key every answer must carry back unchanged, or it too is refused."""
     argv = shlex.split(command)
     if not argv:
         raise ValueError("--grader is empty")
@@ -240,6 +271,9 @@ def grade(rows: list[dict], command: str, timeout: float = 600) -> list[bool | N
             raise ValueError(f"the grader answered a row it was not given: {str(i)[:40]}")
         if not isinstance(passed, (bool, type(None))):
             raise ValueError(f"row {i}: \"passed\" must be true, false or null")
+        if echo and v.get(echo) != rows[i][echo]:
+            raise ValueError(f"row {i}: the grader did not return the row's {echo!r}, so nothing "
+                             "shows it used the row's note")
         if i in got:
             raise ValueError(f"the grader answered row {i} twice")
         got[i] = passed
@@ -256,7 +290,19 @@ def report(rows: list[dict], command: str, *, plant: list[str] | None = None,
     skip = set(ignore or [])
     tries = [(f, c, {**r, "output": o}) for n, r in enumerate(kept)
              for f, c, o in broken(r["output"], n, plant) if f not in skip]
-    verdicts = grade([t[2] for t in tries], command, timeout) if tries else []
+    same = [(c, {**r, "output": o}) for r in kept if "layout" not in skip
+            for c, o in harmless(r["output"])]
+    got = grade([t[2] for t in tries] + [r for _, r in same], command, timeout) \
+        if tries or same else []
+    verdicts, right = got[:len(tries)], got[len(tries):]
+    layout: dict = defaultdict(lambda: [0, 0, []])   # failed, graded, which answers
+    for (c, row), ok in zip(same, right):
+        if ok is None:
+            continue
+        layout[c][0] += ok is False
+        layout[c][1] += 1
+        if not ok:
+            layout[c][2].append(str(row.get("id", "?")))
     tally: dict = defaultdict(lambda: [0, 0, 0])   # caught, graded, came back without a verdict
     slipped: dict = defaultdict(list)
     for (f, c, row), ok in zip(tries, verdicts):
@@ -276,12 +322,25 @@ def report(rows: list[dict], command: str, *, plant: list[str] | None = None,
                      if ok is not True],
         "ungraded": sum(u for _, _, u in tally.values()),
         "changes": [{"field": f, "change": c, "caught": h, "tried": n, "ungraded": u,
+                     "miss_rate_up_to": miss_up_to(h, n),
                      "missed_in": slipped[f, c]} for (f, c), (h, n, u) in tally.items()],
+        "same_answer": [{"change": c, "failed": f, "tried": n, "failed_in": who}
+                        for c, (f, n, who) in layout.items()],
+        "same_answer_ungraded": sum(ok is None for ok in right),
         "never_noticed": sorted(f for f, (h, n, _) in fields.items() if n and not h),
         "sometimes_missed": sorted(f for f, (h, n, _) in fields.items() if 0 < h < n),
         "not_graded": sorted(f for f, (_, _, u) in fields.items() if u),
         "always_caught": sorted(f for f, (h, n, u) in fields.items() if n and h == n and not u),
     }
+
+
+def _sure(r: dict, field: str) -> str:
+    """The least certain change tried on ``field``: changes to one answer are not independent, so
+    their counts are never added together."""
+    rows = [c for c in r["changes"] if c["field"] == field and c["tried"]]
+    worst = max(rows, key=lambda c: c["miss_rate_up_to"])
+    return (f"{worst['caught']} of {worst['tried']}, so it could still miss up to "
+            f"{worst['miss_rate_up_to']:.0%}")
 
 
 def plain(r: dict) -> str:
@@ -301,7 +360,25 @@ def plain(r: dict) -> str:
                   f"(missed in {', '.join(c['missed_in'][:3])}"
                   f"{', …' if len(c['missed_in']) > 3 else ''})" for c in slips]
     if r["always_caught"]:
-        lines.append(f"Caught every time: {', '.join(r['always_caught'])}.")
+        alike: dict = defaultdict(list)
+        for f in r["always_caught"]:
+            alike[_sure(r, f)].append(f)
+        lines.append("Caught every time:")
+        lines += [f"  {', '.join(fs)}: {sure}" for sure, fs in alike.items()]
+        lines.append("  That rate is for mistakes like these, on answers like these (95%). More "
+                     "saved answers bring it down.")
+    fails = [c for c in r["same_answer"] if c["failed"]]
+    if fails:
+        lines.append("FAILS A RIGHT ANSWER written another way:")
+        lines += [f"  {c['change']}: failed {c['failed']} of {c['tried']} (in "
+                  f"{', '.join(c['failed_in'][:3])}{', …' if len(c['failed_in']) > 3 else ''})"
+                  for c in fails]
+        lines.append("  Fine where layout is part of the task: --ignore layout.")
+    elif n := sum(c["tried"] for c in r["same_answer"]):
+        lines.append(f"Passes the same answers written another way ({n} tried).")
+    if r["same_answer_ungraded"]:
+        lines.append(f"NOT A CLEAN RESULT: {r['same_answer_ungraded']} answers written another way "
+                     "came back without a verdict.")
     if r["ungraded"]:
         lines.append(f"NOT A CLEAN RESULT: {r['ungraded']} broken answers came back without a verdict "
                      f"(in {', '.join(r['not_graded'])}), so nothing is known about those.")

@@ -87,6 +87,9 @@ class Result:
     segment: str = ""
     #: The run's cost in USD, when the row records one (promptfoo ``cost``).
     cost: Optional[float] = None
+    #: What the case asked and what it expected: promptfoo's ``vars`` and ``assert`` (MAR-2442).
+    question: object = None
+    expected: object = None
 
 
 def _bool(v) -> Optional[bool]:
@@ -181,7 +184,8 @@ def read_results(text: str, *, scorer: Optional[str] = None, threshold: float = 
             cost = float(cost) if isinstance(cost, (int, float)) and not isinstance(
                 cost, bool) and math.isfinite(cost) and cost >= 0 else None
             out.append(Result(case, passed, model, str(r.get("repeatIndex", "")), err,
-                              cost=cost))
+                              cost=cost, question=r.get("vars") or tc.get("vars") or None,
+                              expected=tc.get("assert") or None))
         return out
     out = []
     for i, row in enumerate(json_rows(text)):

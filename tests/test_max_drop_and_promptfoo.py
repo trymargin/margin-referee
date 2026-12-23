@@ -165,6 +165,10 @@ def test_replay_takes_max_drop_for_its_size_refusal_and_its_verdict(tmp_path, mo
     assert v["decision"] == "ship" and v["bar"]["max_drop_points"] == 5.0
     assert v["quality_gap"]["bar_allows_points"] == -5.0 and "Bar: " in err
     _write_cases(f, 50)
+    assert cli.main(argv + ["--max-drop", "5"]) == 3  # and it is the second try, so it needs 73
+    assert "the gate needs 73" in capsys.readouterr().err
+    for led in tmp_path.rglob("ledger.json"):
+        led.unlink()
     assert cli.main(argv + ["--max-drop", "5"]) == 3
     assert "a drop of at most 5 points) the gate needs 60" in capsys.readouterr().err
 
@@ -209,8 +213,8 @@ def test_promptfoo_mapping_pairs_by_test_and_maps_pass_fail_error_and_cost():
             _row(2, "a", False), _row(2, "b", True),
             _row(3, "a", True), _row(3, "b", None, error="timeout")]
     text = _pf_doc(rows)
-    b, b_why = experiments.promptfoo_side(text, "a", "f")
-    c, c_why = experiments.promptfoo_side(text, "b", "f")
+    b, b_why, _asked = experiments.promptfoo_side(text, "a", "f")
+    c, c_why, _asked = experiments.promptfoo_side(text, "b", "f")
     assert b == {"t0": (1.0, 0.002), "t1": (1.0, 0.001), "t2": (0.0, 0.001),
                  "t3": (1.0, 0.001)} and b_why == {}
     assert c == {"t0": (0.0, 0.001), "t1": (1.0, 0.001), "t2": (1.0, 0.001)}
@@ -223,7 +227,7 @@ def test_promptfoo_mapping_pairs_by_test_and_maps_pass_fail_error_and_cost():
 def test_promptfoo_repeats_pass_only_when_every_repeat_passed():
     rows = [_row(0, "a", True, rep=0), _row(0, "a", False, rep=1),
             _row(1, "a", True, rep=0), _row(1, "a", True, rep=1)]
-    b, _ = experiments.promptfoo_side(_pf_doc(rows), None, "f")
+    b, _, _asked = experiments.promptfoo_side(_pf_doc(rows), None, "f")
     assert b["t0"][0] == 0.0 and b["t1"][0] == 1.0
 
 

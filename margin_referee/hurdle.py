@@ -13,6 +13,8 @@ highest revision being the run's record. Only ``state == "complete"`` records co
 
 * A case is one task (with its target), compared within the same agent runner and, for a
   condition comparison, the same model; for a model comparison, the same condition.
+* Tasks are matched by id. Whether a task's text changed between the runs is not checked
+  (``questions.compared`` is 0), so compare runs of the same task files.
 * Repeats: a case passes only if every repeat passed (the strict pass^k), which is what "it
   works" means for an agent you ship. pass@1 (the share of repeats that passed) is reported too.
 * A run whose verdict is ``incomplete`` or ``unknown`` leaves its case unanswered, never failed
@@ -131,6 +133,7 @@ def compare(runs: list[dict], *, by: str, baseline: str, candidate: str,
         scored_by=scoring.UNKNOWN,
         cost={s: x / len(pairs) for s, x in cost.items()} if costed and pairs else None,
         cost_missing_why="the runs carry no cost"))
+    v["questions"] = {"on_both_sides": len(b.keys() & c.keys()), "compared": 0, "changed": 0}
     v.update(compare=by, baseline=baseline, candidate=candidate, spend_usd=0.0,
              runs_read=len(runs), repeats_passed=reliability,
              arms_seen=sorted({_arm(r, by) for r in runs}))

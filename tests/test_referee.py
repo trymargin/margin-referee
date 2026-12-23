@@ -122,7 +122,7 @@ def test_the_reason_fits_the_number_of_candidates():
     res = replay.run(_cases(5), _fake([1] * 5, 0.01), _fake([1] * 5, 0.001), cap_usd=1, workers=1)
     why = replay.verdict(res, 1)["why"]
     assert why == "5 cases are too few to prove a switch: it needs about 100"
-    assert "confirm it alone on fresh cases" in replay.verdict(res, 3)["why"]
+    assert "Confirm it alone on fresh cases" in replay.verdict(res, 3)["why"]
 
 
 def test_a_clearly_bad_candidate_stops_early_and_a_stop_never_ships():

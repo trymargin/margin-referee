@@ -74,6 +74,8 @@ class Evidence:
     #: Not ``critical`` above, which names release-critical segments. Empty: no such rule.
     critical_cases: tuple = ()
     weight_of: Optional[dict] = None
+    #: What the weights cover, in words, when that is not all of the team's traffic.
+    weight_covers: str = "your traffic"
     group_of: Optional[dict] = None
     runs: dict = field(default_factory=dict)
     spend_usd: float = 0.0
@@ -389,9 +391,10 @@ def _why(ev: Evidence, pb, quality: str, cost_word: str, units: int, k: int,
         if units < need and k == 1:
             return f"{units} {noun} are too few to prove a switch: it needs about {need}"
         if units < need:
-            return (f"with {k} models tried on these cases, the best needs about {need} (a "
-                    "best-of-N winner looks better than it is); confirm it alone on fresh cases "
-                    "none of the candidates ran on, where it is judged as one candidate")
+            return (f"with {k} tries on these cases (each model tried, and each time one was run "
+                    f"again), it needs about {need}: the best of several looks better than it is. "
+                    "Confirm it alone on fresh cases none of those runs used, where it is judged "
+                    "as one try")
         return f"the quality bound is {pb.upper:.1%} behind, the bar allows {pb.margin:.1%}"
     if cost_word == "cheaper":
         return "the candidate held the pass rate at the bar and costs less per case"
@@ -566,6 +569,16 @@ def next_step(ev: Evidence, v: dict) -> str:
                   "Until then, there is no evidence either way." if need else
                   "More cases like these will not settle it: the gap is too close to what the "
                   "bar allows. Add cases that tell the two models apart, then run it again.")
+        k = max(1, int(ev.candidates_tried))
+        units = len({(ev.group_of or {}).get(c, c) for c, _, _ in ev.pairs})
+        if units >= ev.floor(k):  # this run could have passed, so it was a try
+            again = stats.reach(len(ev.pairs), v["baseline_passed"], v["lost"], v["won"],
+                                candidates=k + 1, limit=PLAN_LIMIT, max_drop=ev.max_drop)
+            more = again.settles_at or again.worse_at
+            reason += (f" Running it again on these cases is another try: replay counts it, and "
+                       f"check needs --candidates {k + 1}"
+                       + (f", which takes about {more - len(ev.pairs)} more cases" if need and more
+                          else "") + ". Fresh cases alone are judged as one try.")
     return FORCED_NEXT if ev.forced else reason + OPTIONAL_NEXT
 
 
@@ -742,7 +755,7 @@ def decide(ev: Evidence) -> dict:
                                         [str(u[0]) for u in ev.unanswered]
                                         if ev.unanswered and not ev.stopped else None))
     v = apply_extras(v, early, k, reliability_terms(ev.runs, repeats),
-                     weighted_terms(ev.pairs, ev.weight_of or {}))
+                     weighted_terms(ev.pairs, ev.weight_of or {}, ev.weight_covers))
     if ev.rules is not None:
         v = rules_mod.apply(v, rules_mod.terms(ev.rules, ev.pairs, ev.rule_fails,
                                                ev.group_of))

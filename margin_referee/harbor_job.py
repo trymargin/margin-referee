@@ -160,7 +160,7 @@ def _changed(mine: list, other: list, by_agent: bool) -> set:
 
 def compare(baseline: list, candidate: list, *, scorer: str, threshold: float = 1.0,
             candidates: int = 1, critical: tuple = (), stopped: str = "", rules=None,
-            judge_false_pass_rate: float = 0.0, max_drop=None) -> dict:
+            judge_false_pass_rate: float = 0.0, max_drop=None, flagged=None, labels=None) -> dict:
     """The verdict on two jobs' trials. Release ``rules`` are not checked here: a trial result
     holds no final answer to check them on."""
     if rules is not None:
@@ -177,7 +177,7 @@ def compare(baseline: list, candidate: list, *, scorer: str, threshold: float = 
             why[k] = "the task changed between the jobs (its checksum differs)"
     v = experiments.judge(
         b, c, reasons={"baseline": b_why, "candidate": c_why}, candidates_tried=candidates,
-        judge_false_pass_rate=judge_false_pass_rate, max_drop=max_drop,
+        judge_false_pass_rate=judge_false_pass_rate, max_drop=max_drop, flagged=flagged, labels=labels,
         scored_by=scoring.UNKNOWN,  # a verifier may be a test script or a model judge
         critical=critical, stopped=stopped, seg_of=seg_of,
         cost_missing="not_recorded", cost_missing_why="a trial has no agent_result.cost_usd")

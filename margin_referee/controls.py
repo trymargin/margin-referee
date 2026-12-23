@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from margin_referee.breaks import miss_up_to
+
 
 def _by_case(results) -> dict:
     out = defaultdict(list)
@@ -41,6 +43,10 @@ def report(must_pass: list, must_fail: list, case_ids=None) -> dict:
         "cases_checked": len(graded),
         "rejects_a_correct_answer": rejects,
         "accepts_a_wrong_answer": accepts,
+        # taken over cases, not rows: two wrong answers to one case are not independent
+        "wrong_answers_caught": {"cases": len(tried - set(accepts)), "of": len(tried),
+                                 "miss_rate_up_to": miss_up_to(len(tried - set(accepts)),
+                                                               len(tried))},
         "errored": errored,
         "no_wrong_answer_tried": untried,
         # Both halves must be graded: a run with no known-wrong answer never showed a case can
@@ -64,7 +70,11 @@ def plain(r: dict) -> str:
     if not lines and r["missing"]:
         lines.append(f"no {' or '.join(r['missing'])} answer was graded, so nothing is shown")
     elif not lines:
-        lines.append(f"every control held on {r['cases_checked']} case(s)")
+        w = r["wrong_answers_caught"]
+        lines.append(f"every control held on {r['cases_checked']} case(s); wrong answers were "
+                     f"caught on {w['cases']} of {w['of']}, so up to "
+                     f"{w['miss_rate_up_to']:.0%} of wrong answers like these could still get "
+                     "through (95%)")
     if r["no_wrong_answer_tried"]:
         lines.append(f"{len(r['no_wrong_answer_tried'])} case(s) had no wrong answer tried, so "
                      "nothing shows they can fail")
