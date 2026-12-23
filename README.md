@@ -569,8 +569,7 @@ A reviewer, classifier or alerting agent can fail in two ways: it misses a real 
 one on a healthy case. Label the healthy cases as their own segment (`"segment": "healthy"`) and add
 `--critical healthy`. The verdict then reads false alarms apart from misses, so a change that catches
 more by crying wolf on healthy cases cannot pass on the total. The healthy segment needs about 100
-cases of its own to be settled, and the source has to carry segments: the Langfuse reader does not
-yet, so there it always reads too close to call.
+cases of its own to be settled.
 
 ### The bar, and `--max-drop`
 
@@ -925,12 +924,13 @@ candidate skill version? Save each experiment's items and `check` judges them:
 margin-referee check no-skill.json skill-v2.json --source langfuse --scorer correct
 ```
 
-Add `--langfuse-project https://cloud.langfuse.com/project/<id>`, copied from your browser, and each
+A dataset item's metadata can name its `segment`, its `group` and `"critical": true`, read as in the
+other sources; they are exported only with `itemMetadata` in `fields`. Add `--langfuse-project https://cloud.langfuse.com/project/<id>`, copied from your browser, and each
 lost case in the verdict links to its trace (`case_links`). The export carries no project id, so
 without the address no case is linked.
 
 Save one experiment per file from Langfuse's public API, `GET /api/public/experiment-items` with
-`experimentName=<name>`, `fields=core,io,scores` and a `fromStartTime`, following `meta.cursor`
+`experimentName=<name>`, `fields=core,io,scores,itemMetadata` and a `fromStartTime`, following `meta.cursor`
 to the last page (one page, a list of pages, or JSON lines of items are all read). Items are
 paired by `input` together with `expectedOutput`, never by item or trace id; repeat trials of
 one task are one case that passes only if every trial passed. A boolean score is 1 or 0 and a

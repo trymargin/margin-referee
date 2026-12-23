@@ -1127,7 +1127,8 @@ def main(argv=None) -> int:
                         "metric success); datadog is the saved result of a Datadog Agent "
                         "Observability experiment.run() (rows are paired by input and expected "
                         "output, never by index); langfuse is one experiment's items from "
-                        "Langfuse's GET /api/public/experiment-items with fields=core,io,scores "
+                        "Langfuse's GET /api/public/experiment-items with "
+                        "fields=core,io,scores,itemMetadata "
                         "(paired the same way); harbor is a Harbor job directory "
                         "(<job>/<trial>/result.json; a task pairs by name and checksum, and "
                         "--scorer names the reward key, usually reward)")

@@ -4,10 +4,10 @@ nothing is spent. The verdict is :func:`margin_referee.decide.decide`'s, reached
 pairing as a Braintrust check (:func:`experiments.judge`).
 
 An experiment is read from Langfuse's public API, ``GET /api/public/experiment-items`` with
-``fields=core,io,scores`` (read from the published OpenAPI spec, 2026-12-03). Save one experiment
+``fields=core,io,scores,itemMetadata`` (read from the published OpenAPI spec, 2026-12-03). Save one experiment
 per file: the ``data`` items of every page, a list of pages, or a JSON-lines file of items::
 
-    GET /api/public/experiment-items?experimentName=<name>&fields=core,io,scores
+    GET /api/public/experiment-items?experimentName=<name>&fields=core,io,scores,itemMetadata
         &fromStartTime=<ISO date>&limit=100   (follow meta.cursor until it is empty)
 
 Each item has ``experimentName``, ``traceId``, ``level``, ``input``, ``expectedOutput``,
@@ -26,6 +26,9 @@ The rules:
 * Nothing is guessed. An ``ERROR``-level item, a missing or non-numeric score, or two scores of
   that name that disagree (an item score and a trace score, say) leave the row UNANSWERED, with
   its reason. Unanswered is never a fail and never a pass, and it blocks a promotion.
+* A case's ``segment`` (or ``category``), ``group`` and ``critical: true`` are read from the dataset
+  item's metadata, else from the item's own. The export carries them only when ``fields`` also
+  names ``itemMetadata`` (or ``metadata``); without them there are no segments.
 * A Langfuse score may come from code, a model judge or a person, and the item does not say
   which. These items carry no cost, so no saving is claimed.
 """
@@ -110,6 +113,21 @@ def cases(items: list, scorer: str, threshold: float) -> tuple:
                           "repeated": sum(len(v) > 1 for v in per.values())}
 
 
+def _labels(items: list, read) -> dict:
+    """``{case: label}``, ``read`` off the dataset item's metadata first, then the run's own."""
+    out = {}
+    for i in items:
+        got = (read({"metadata": i.get("experimentItemMetadata")})
+               or read({"metadata": i.get("metadata")}))
+        if got and (k := key(i)):
+            out[k] = got
+    return out
+
+
+def _critical(e: dict) -> bool:
+    return isinstance(e["metadata"], dict) and e["metadata"].get("critical") is True
+
+
 def outputs(items: list) -> list:
     return [(k, i.get("output")) for i in items if (k := key(i)) and "output" in i]
 
@@ -156,6 +174,9 @@ def compare(baseline: list, candidate: list, *, scorer: str, threshold: float = 
         judge_false_pass_rate=judge_false_pass_rate, max_drop=max_drop,
         scored_by=scoring.UNKNOWN,  # a Langfuse score may be code, a judge or a person
         critical=critical, stopped=stopped, rules=rules, rule_fails=fails,
+        seg_of=_labels([*baseline, *candidate], experiments.segment_of),
+        group_of=_labels([*baseline, *candidate], experiments.group_of),
+        critical_cases=tuple(sorted(_labels([*baseline, *candidate], _critical))),
         cost_missing="not_recorded", cost_missing_why="Langfuse experiment items carry no cost")
     links = project and case_links(candidate, v.get("worse_cases") or [], project, scorer,
                                    threshold)

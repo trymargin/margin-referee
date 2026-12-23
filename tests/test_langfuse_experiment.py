@@ -138,3 +138,26 @@ def test_each_worse_case_links_to_its_trace_when_the_project_is_given(tmp_path, 
 def test_an_address_that_is_not_a_langfuse_project_is_refused(bad):
     with pytest.raises(ValueError, match="not a Langfuse project address"):
         check(BASE, BASE, project=bad)
+
+
+def test_segments_groups_and_critical_cases_come_from_the_dataset_items_metadata():
+    """2026-12-22: `--critical healthy` on a Langfuse export always read "healthy has 0 cases"."""
+    def side(values, name):
+        p = page(values, name=name)
+        for n, r in enumerate(p["data"]):
+            r["experimentItemMetadata"] = {"segment": "healthy" if n < 200 else "problem"}
+        return p
+    # 20 more problems caught, 15 false alarms on 200 healthy cases
+    base = side([True] * 200 + [False] * 40 + [True] * 160, "old")
+    cand = side([False] * 15 + [True] * 185 + [False] * 20 + [True] * 180, "new")
+    v = check(base, cand, critical=("healthy",))
+    assert v["decision"] == "do_not_ship" and "worse than the bar allows in healthy" in v["why"]
+    assert check(base, base, critical=("healthy",))["quality"] == "holds"
+    # the item's own metadata is read when the dataset item says nothing; groups cluster the bound
+    for r in base["data"]:
+        r["experimentItemMetadata"] = None
+        r["metadata"] = {"group": r["input"]["task"][:2]}
+    assert "groups" in check(base, base)["basis"]
+    base["data"][0]["metadata"]["critical"] = True
+    assert lf._labels(base["data"], lf._critical) == {lf.key(base["data"][0]): True}
+    assert lf._labels(page([True])["data"], lf._critical) == {}
