@@ -37,9 +37,6 @@ DEFAULT_BASELINE_RATE = 0.9
 #: An all-agreeing panel is held by the rule-of-three floor, so the size floors (100, 125, 147,
 #: 163) do not move. Do not remove it to make a panel pass.
 CONTINUITY = 0.5
-#: Below this many differing cases the normal bound is an approximation that can land on the
-#: wrong side of the bar, so the exact one decides (owner, MAR-2315, 2026-12-02).
-EXACT_BELOW = 10
 #: The largest bar a team may set with ``max_drop`` (``--max-drop``), in pass-rate units: a
 #: 20-point drop. Past it the comparison no longer asks "did quality hold".
 MAX_DROP_LIMIT = 0.20
@@ -112,9 +109,16 @@ def exact_upper(lost: int, n: int, alpha: float) -> float:
             return 1.0
         if p >= 1.0:
             return 0.0 if lost < n else 1.0
-        lp, lq = math.log(p), math.log1p(-p)
-        return sum(math.exp(math.lgamma(n + 1) - math.lgamma(i + 1) - math.lgamma(n - i + 1)
-                            + i * lp + (n - i) * lq) for i in range(lost + 1))
+        # the largest term first, then each smaller one from its neighbour
+        term = math.exp(top + lost * math.log(p) + (n - lost) * math.log1p(-p))
+        total, odds = term, (1.0 - p) / p
+        for i in range(lost, 0, -1):
+            term *= odds * i / (n - i + 1)
+            total += term
+            if term < total * 1e-17:  # p >= lost/n here, so the terms only shrink
+                break
+        return total
+    top = math.lgamma(n + 1) - math.lgamma(lost + 1) - math.lgamma(n - lost + 1)
     lo, hi = lost / n, 1.0
     for _ in range(80):
         mid = (lo + hi) / 2
@@ -200,12 +204,15 @@ def bound_from_counts(paired: int, baseline_passes: float, lost: int, won: int, 
     margin = (max_drop if max_drop is not None else
               max(0.0, baseline_passes / paired - judge_false_pass) * (1.0 - threshold))
     upper = shortfall + half
-    # MAR-2315 (owner, 2026-12-02): with 0/1 scores, one case per unit, no rerun or judge term and
-    # fewer than EXACT_BELOW cases differing, the normal bound rests on its 3/n floor and can clear
-    # a bar the exact one does not (1 lost of 150: -2.67 normal, -3.12 exact, against -3.0). The
-    # stricter of the two decides: the exact upper on the lost share, less the cases won.
-    # ``exact=False`` is the rule before 2026-12-02, kept only to re-read a verdict given under it.
-    if (exact and discordant < EXACT_BELOW and lost > 0 and units == paired and not rerun_var
+    # With 0/1 scores, one case per unit and no rerun or judge term, the stricter of the normal and
+    # the exact reading decides: the exact upper on the lost share, less the cases won. The normal
+    # one can clear a bar the exact one does not: 1 lost of 150 (-2.67 against -3.12, bar -3.0) and
+    # 10 lost of 525 (-2.99 against -3.21). MAR-2315 (owner, 2026-12-02) applied it below ten
+    # differing cases; MAR-2391 (owner, 2026-12-22) at every count, because from ten up a candidate
+    # exactly at the bar that only lost cases still shipped up to 8.3% of the time. Now about 5.5%
+    # at worst (GATE_POWER_STUDY_2026_12_06.md in the product repo), when it also wins about 1%.
+    # ``exact=False`` is the normal bound alone, kept only to re-read a verdict given under it.
+    if (exact and lost > 0 and units == paired and not rerun_var
             and not judge_false_pass and float(lost).is_integer() and float(won).is_integer()
             and (net is None or net == lost - won)
             and (sum_sq is None or sum_sq == discordant)):
@@ -414,8 +421,15 @@ def _proven_worse(pb: Optional[Paired]) -> bool:
 
 def _clears(n: float, baseline_passes: float, lost: float, won: float, z: float,
             floor: int, max_drop: Optional[float] = None, exact: bool = True) -> bool:
-    pb = bound_from_counts(n, baseline_passes, lost, won, z=z, max_drop=max_drop, exact=exact)
-    return pb is not None and pb.supported and n >= floor
+    if n < floor:
+        return False
+    # the exact reading only ever tightens the bound, so it is worked out only when the normal
+    # one clears: the size scans ask this at thousands of sizes
+    for ex in ((False, True) if exact else (False,)):
+        pb = bound_from_counts(n, baseline_passes, lost, won, z=z, max_drop=max_drop, exact=ex)
+        if pb is None or not pb.supported:
+            return False
+    return True
 
 
 def reach(n: int, baseline_passes: float, lost: float = 0, won: float = 0, *,
@@ -462,8 +476,9 @@ def reach(n: int, baseline_passes: float, lost: float = 0, won: float = 0, *,
             b, lo, w = rates[0] * m, rates[1] * m, rates[2] * m
             if whole:  # rounded IN the candidate's favour, so a named size is a real loss
                 b, lo, w = math.ceil(b - 1e-9), math.floor(lo + 1e-9), math.ceil(w - 1e-9)
+            # a proven loss reads the lower bound, which the exact upper reading never touches
             return _proven_worse(bound_from_counts(m, b, lo, w, z=z, max_drop=max_drop,
-                                                   exact=exact))
+                                                   exact=False))
         # exact rates are monotone, so the one size search finds where to start; whole-number
         # rounding is not, so the answer is the first whole panel from there that is worse (n
         # itself when it is worse now: its counts are already whole)

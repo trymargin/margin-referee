@@ -442,7 +442,7 @@
   "quality_gap": {
    "bar_allows_points": -3.0,
    "estimate_points": -4.0,
-   "worst_case_points": -5.4
+   "worst_case_points": -5.53
   },
   "reliability": null,
   "repeats": 1,
@@ -487,7 +487,7 @@
   "unanswered": 0,
   "unanswered_reasons": [],
   "weighted": null,
-  "why": "the quality bound is 5.4% behind, the bar allows 3.0%",
+  "why": "the quality bound is 5.5% behind, the bar allows 3.0%",
   "won": 0,
   "worse_cases": [
    "c0",
@@ -1419,7 +1419,7 @@
   "quality_gap": {
    "bar_allows_points": -3.0,
    "estimate_points": -3.9,
-   "worst_case_points": -5.31
+   "worst_case_points": -5.43
   },
   "reliability": null,
   "repeats": 1,
@@ -1983,7 +1983,7 @@
   "quality_gap": {
    "bar_allows_points": -2.99,
    "estimate_points": -0.9,
-   "worst_case_points": -1.77
+   "worst_case_points": -1.87
   },
   "reliability": null,
   "repeats": 1,

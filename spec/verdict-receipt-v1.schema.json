@@ -40,6 +40,10 @@
                            "required": ["estimatePoints", "worstCasePoints", "barAllowsPoints"]}
           }
         },
+        "boundBasis": {
+          "type": ["string", "null"],
+          "description": "What the bound was taken over: \"bound over N cases\", or \"bound over G groups (N cases)\" when the cases declared groups. Null when no case was paired."
+        },
         "candidatesTried": {"type": ["integer", "null"]},
         "costPerCase": {"type": "object", "required": ["baseline", "candidate"]},
         "scoring": {

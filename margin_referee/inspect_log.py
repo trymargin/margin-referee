@@ -38,7 +38,7 @@ import math
 import zipfile
 from typing import Optional
 
-from margin_referee import experiments, scoring
+from margin_referee import endpoints, experiments, scoring
 
 _WORDS = {"c": 1.0, "p": 0.5, "i": 0.0, "n": 0.0, "yes": 1.0, "true": 1.0, "no": 0.0,
           "false": 0.0}
@@ -157,6 +157,19 @@ def model(log: dict) -> str:
     return str(ev.get("model") or "")
 
 
+def answered_by_others(log: dict) -> dict:
+    """``{model: samples}`` for the samples another model answered: a sample's
+    ``output.model`` ("Model used for generation" in Inspect's source) against ``eval.model``. Only
+    the sample's last answer is recorded there."""
+    asked = model(log)
+    if not asked or asked.startswith("mockllm/"):
+        return {}
+    names = [o["model"] for s in log.get("samples") or [] if isinstance(s, dict)
+             and isinstance(o := s.get("output"), dict) and isinstance(o.get("model"), str)
+             and endpoints._NAME.fullmatch(o["model"])]
+    return endpoints.others(asked, names)
+
+
 def _labels(log: dict, of) -> dict:
     return {key(s): of(s) for s in log.get("samples") or []
             if isinstance(s, dict) and s.get("id") is not None and of(s)}
@@ -208,4 +221,8 @@ def compare(baseline: dict, candidate: dict, *, scorer: str, threshold: float = 
              unscored={"baseline": len(b_why), "candidate": len(c_why)},
              counts={"baseline": b_n, "candidate": c_n},
              models={"baseline": model(baseline), "candidate": model(candidate)})
+    others = {side: got for side, log in (("baseline", baseline), ("candidate", candidate))
+              if (got := answered_by_others(log))}
+    if others:
+        v["answered_by_another_model"] = others
     return v

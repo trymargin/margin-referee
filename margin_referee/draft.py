@@ -4,8 +4,9 @@ A vendor changing its tool list does not hold its callers' eval cases, but it do
 logs: what was asked, and which tool was called. Each logged request becomes one case that
 offers the vendor's tool list and expects the tool the log recorded.
 
-⛔ The expected tool is only ever the one the log recorded. A request with no recorded tool goes
-to the review file with no check, and nothing here picks a tool for it. Every row carries
+⛔ The expected tool is only ever the one the log recorded. An empty ``tool_calls`` list says the
+model called none, and becomes a ``no-tool-call`` case. A request with no recorded tool goes to the
+review file with no check, and nothing here picks a tool for it. Every row carries
 ``draft: true`` and ``source_line`` so a person reads it against the log before it is used.
 """
 from __future__ import annotations
@@ -40,6 +41,12 @@ def _called(row: dict) -> tuple:
             args = None
     name = name.strip() if isinstance(name, str) else ""
     return (name or None), (args if isinstance(args, dict) else {})
+
+
+def _declined(row: dict, reply: Optional[dict]) -> bool:
+    """Whether the log SAYS no tool was called: an empty ``tool_calls`` list, on the row or on the
+    recorded reply. A missing key or a null says only that nothing was recorded."""
+    return any(isinstance(d, dict) and d.get("tool_calls") == [] for d in (row, reply))
 
 
 def _reply(row: dict) -> Optional[dict]:
@@ -112,8 +119,12 @@ def draft(tools: list, log_text: str) -> dict:
         case = {"id": str(row.get("id") or f"line-{n}"), "input": msgs, "tools": tools,
                 **{k: row[k] for k in PASSED if k in row}, "draft": True, "source_line": n}
         why: Optional[str] = None
+        if name is None and _declined(row, reply):
+            out["cases"].append({**case, "check": "no-tool-call"})
+            continue
         if name is None:
-            why = "the log records no called tool"
+            why = ("the log records no called tool; if calling none was right, write "
+                   "\"tool_calls\": [] on the row")
         elif name not in names:
             why = f"the log's tool {name!r} is not in the tool list"
         else:

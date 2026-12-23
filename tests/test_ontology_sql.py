@@ -228,7 +228,8 @@ def test_a_ten_point_move_in_the_cache_hit_share_gets_its_own_line(tmp_path):
     rose = cache_run(tmp_path / "a")
     assert rose["cache"]["line"] == "the candidate's cache-hit share rose from 0% to 80%"
     fell = cache_run(tmp_path / "b", control_calls=WARM, treatment_calls=COLD)
-    assert fell["cache"]["line"] == "the candidate's cache-hit share fell from 80% to 0%"
+    assert fell["cache"]["line"] == ("the candidate's cache-hit share fell from 80% to 0%: "
+                                    "the candidate broke caching")
     near = ((10000, 100, 10100, 7100),)  # 71% against 80%: under ten points
     assert cache_run(tmp_path / "c", control_calls=WARM,
                      treatment_calls=near)["cache"]["line"] is None

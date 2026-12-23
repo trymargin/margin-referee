@@ -17,7 +17,8 @@ from margin_referee import stats
 #: A free-text expected answer longer than this is a judgement, not a label: never compared exactly.
 LABEL_MAX_CHARS = 80
 CHECKS = ("equals", "icontains", "contains", "regex", "is-json", "json-field", "json-match",
-          "tool-call", "not-contains", "not-icontains", "not-regex", "not-tool-call")
+          "tool-call", "not-contains", "not-icontains", "not-regex", "not-tool-call",
+          "no-tool-call")
 #: A case carries at most this many tool definitions: they are sent with every call.
 MAX_TOOLS = 64
 
@@ -237,6 +238,9 @@ def _row(i: int, row: dict, out: Parsed) -> None:
                 str(row.get("expected", row.get("value", "")))) is None:
             out.ungraded.append((cid, f"its {check} check names no tool"))
             return
+        if check == "no-tool-call" and not tools:
+            out.ungraded.append((cid, "its no-tool-call check offers no tools, so it cannot fail"))
+            return
         if check.startswith("not-") and not str(row.get("expected", row.get("value", ""))).strip():
             # "" is in every answer, so this case could never pass: refuse it, do not keep it dead
             out.ungraded.append((cid, f"its {check} check names nothing to keep out"))
@@ -415,6 +419,10 @@ def _no_tool_call(tool_calls: Optional[list], want: str) -> bool:
 
 def _check(output: str, check: str, want: str, tool_calls: Optional[list] = None) -> bool:
     out = (output or "").strip()
+    if check == "no-tool-call":  # the right move is to call nothing; it takes no value
+        if tool_calls is None:
+            raise ValueError("the response does not report tool calls")
+        return not tool_calls
     if check == "not-tool-call":
         return _no_tool_call(tool_calls, want)
     if check in ("not-contains", "not-icontains", "not-regex"):  # an injected canary is absent

@@ -9,6 +9,15 @@ the request headers.
 rate (including any negotiated discount), which nobody else can know. An unpriced candidate would
 read as free and win on cost, so ``parse`` refuses one rather than guessing. OpenRouter returns
 its billed cost on every answer, so it needs no price.
+⭐ CACHED INPUT HAS ITS OWN RATE (MAR-2316). Most providers bill a prompt-cache read at a fraction
+of fresh input, so pricing every input token fresh overstates the bill on exactly the workloads
+where a change can break caching. ``price.cached_input_per_mtok`` is optional: without it a cached
+read is priced as fresh (an upper figure; on a Bedrock reply it now also counts the cache reads
+and writes, which older versions left out of the bill), and the reply's own split is still
+read, so the cache-hit share is reported either way. When the reply carries no split, it is
+"not recorded", never guessed as zero. ``price.cache_write_per_mtok`` is optional too: a provider
+that reports cache writes (Bedrock) and bills them at a premium (Anthropic models there, 1.25x
+input) is priced at that rate; without it a write is priced as fresh input, a lower figure.
 ⛔ A CUSTOM URL IS HTTPS AND PUBLIC, and the call goes to the address that was checked. When
 Margin's servers make the call, a URL that resolves to a private, loopback or link-local address
 would reach into Margin's own network, so it is refused, the connection is pinned to the checked
@@ -54,6 +63,10 @@ class Endpoint:
     headers: dict = field(repr=False)
     #: OpenRouter only: the one host (OpenRouter's provider slug) every call must go to.
     host: str = ""
+    #: Your rate for a prompt-cache read, USD per million tokens. None: priced as fresh input.
+    cached_per_mtok: Optional[float] = None
+    #: Your rate for a prompt-cache write, USD per million tokens. None: priced as fresh input.
+    cache_write_per_mtok: Optional[float] = None
 
     @property
     def label(self) -> str:
@@ -150,6 +163,8 @@ def parse(d: object) -> Endpoint:
                             "would read as free")
     if not (0 <= pin < 1000 and 0 <= pout < 1000):
         raise EndpointError("candidate_endpoint.price is USD per million tokens, 0 to 1000")
+    pcached = _optional_rate(price, "cached_input_per_mtok", "cached input tokens")
+    pwrite = _optional_rate(price, "cache_write_per_mtok", "cache-write tokens")
     if kind == "openai_compatible":
         raw = d.get("base_url")
         url = _public_https(raw.strip() if isinstance(raw, str) and len(raw) < 300 else "")
@@ -173,7 +188,24 @@ def parse(d: object) -> Endpoint:
         url = (f"https://bedrock-runtime.{region}.amazonaws.com/model/"
                f"{urllib.parse.quote(model, safe='')}/converse")
         headers = {"Authorization": "Bearer " + _secret(d, "api_key")}
-    return Endpoint(kind, url, model, pin, pout, headers)
+    return Endpoint(kind, url, model, pin, pout, headers, cached_per_mtok=pcached,
+                    cache_write_per_mtok=pwrite)
+
+
+def _optional_rate(price: dict, name: str, what: str) -> Optional[float]:
+    """An optional per-token rate from ``price``: None when absent, else USD per million tokens
+    in [0, 1000). Anything else is refused, never guessed."""
+    rate = price.get(name)
+    if rate is None:
+        return None
+    try:  # a bool is not a rate, though Python reads True as 1.0
+        rate = -1.0 if isinstance(rate, bool) else float(rate)
+    except (TypeError, ValueError):
+        rate = -1.0
+    if not 0 <= rate < 1000:
+        raise EndpointError(f"candidate_endpoint.price.{name} is USD per million {what}, "
+                            "0 to 1000")
+    return rate
 
 
 #: The most a reply may carry; a chat completion is far smaller.
@@ -207,6 +239,33 @@ def _reason(raw: bytes) -> str:
     return text[:900] + hint
 
 
+#: A Claude model id in any seller's spelling (``claude-opus-4-7``, ``anthropic/claude-opus-4.7``,
+#: ``us.anthropic.claude-sonnet-5-5-v1:0``, ``claude-3-7-sonnet``): the major and minor version.
+#: A minor of three or more digits is a date (``claude-sonnet-4-20250514``), never a version.
+_CLAUDE = re.compile(r"claude-(?:[a-z]+-)?(\d{1,2})(?:[-.](\d{1,2})(?!\d))?")
+
+
+def takes_temperature(model: str) -> bool:
+    """False for Claude 4.7 and later, and for Claude Mythos, which refuse a temperature.
+
+    Anthropic's model deprecations page (API parameter deprecations, read 2026-12-20): for
+    ``temperature``, ``top_p`` and ``top_k``, "Returns a 400 error. Earlier API versions return it
+    when set to a non-default value on Claude 4.7 and later models and Claude Mythos Preview."
+    The replay asks for temperature 0, which is not the default, so every case on those models
+    came back an HTTP 400 and the replay had no pairs. OpenRouter lists no ``temperature`` for
+    them either. Those models run at their own default sampling, which is all production can
+    send them, and ``describe`` says so. Any other model keeps temperature 0."""
+    m = (model or "").lower()
+    if "claude" not in m:
+        return True
+    if "mythos" in m or "fable" in m:
+        return False
+    v = _CLAUDE.search(m)
+    if not v:
+        return True
+    return (int(v.group(1)), int(v.group(2) or 0)) < (4, 7)
+
+
 def _post(url: str, headers: dict, body: dict, timeout: float = TIMEOUT_S) -> dict:
     req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
                                  headers={"content-type": "application/json", **headers})
@@ -219,11 +278,13 @@ def _post(url: str, headers: dict, body: dict, timeout: float = TIMEOUT_S) -> di
         raise RuntimeError(f"HTTP {e.code} from the endpoint: {_reason(e.read(65536))}") from None
 
 
-def _bedrock_body(messages: list, max_tokens: int, temperature: float) -> dict:
+def _bedrock_body(messages: list, max_tokens: int, temperature: Optional[float]) -> dict:
     system = [{"text": m["content"]} for m in messages if m.get("role") == "system"]
     msgs = [{"role": m["role"], "content": [{"text": str(m.get("content") or "")}]}
             for m in messages if m.get("role") in ("user", "assistant")]
-    config = {"maxTokens": max_tokens, "temperature": temperature}
+    config = {"maxTokens": max_tokens}
+    if temperature is not None:
+        config["temperature"] = temperature
     body = {"messages": msgs, "inferenceConfig": config}
     return {**body, "system": system} if system else body
 
@@ -243,6 +304,11 @@ def same_model(asked: str, answered: str) -> bool:
     return a == b or re.sub(date, "", a) == b or a == re.sub(date, "", b)
 
 
+def others(asked: str, names) -> dict:
+    """``{model: answers}`` for the names that are not the model asked for."""
+    return dict(Counter(m for m in names if not same_model(asked, m)))
+
+
 def answered_by_others(ep: Endpoint, chat) -> dict:
     """``{model: calls}`` for the calls another model answered. A provider or router can hand a
     refused or failed call to an older model, and the grade is then not about the model asked for.
@@ -252,7 +318,36 @@ def answered_by_others(ep: Endpoint, chat) -> dict:
     if not names or ep.kind == "azure_openai" or (
             ep.kind == "openrouter" and ep.model.startswith(("~", "openrouter/"))):
         return {}
-    return dict(Counter(m for m in names if not same_model(ep.model, m)))
+    return others(ep.model, names)
+
+
+def cache_split(kind: str, u: dict) -> tuple:
+    """``(fresh input, cached reads, cache writes, recorded)`` from one reply's ``usage``.
+
+    Two shapes, both read from the providers' own usage objects:
+    * OpenAI-shaped (OpenRouter, OpenAI-compatible, Azure, Vertex): ``prompt_tokens`` INCLUDES
+      the cached part, reported as ``prompt_tokens_details.cached_tokens`` (DeepSeek's own API
+      names it ``prompt_cache_hit_tokens``). Fresh is the difference.
+    * Bedrock Converse: ``inputTokens`` excludes the cache; ``cacheReadInputTokens`` and
+      ``cacheWriteInputTokens`` are separate counts.
+    ``recorded`` is False when the reply names no cached count at all: the split is unknown and
+    the cached part reads 0, which callers must report as "not recorded", not as no caching."""
+    def num(v):
+        return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 \
+            else None
+    if kind == "bedrock":
+        fresh = num(u.get("inputTokens")) or 0
+        read, write = num(u.get("cacheReadInputTokens")), num(u.get("cacheWriteInputTokens"))
+        return fresh, read or 0, write or 0, read is not None
+    total = num(u.get("prompt_tokens")) or 0
+    details = u.get("prompt_tokens_details")
+    read = num(details.get("cached_tokens")) if isinstance(details, dict) else None
+    if read is None:
+        read = num(u.get("prompt_cache_hit_tokens"))
+    if read is None:
+        return total, 0, 0, False
+    read = min(read, total)  # cached is part of the input, so it can never exceed it
+    return total - read, read, 0, True
 
 
 def chat_for(ep: Endpoint):
@@ -267,16 +362,18 @@ def chat_for(ep: Endpoint):
                 raise RuntimeError("tool definitions are not supported on a bedrock endpoint "
                                    "yet; use an OpenAI-compatible endpoint for a tool case")
             calls = None
-            d = _post(ep.url, ep.headers, _bedrock_body(messages, max_tokens, temperature),
-                      timeout_s)
+            d = _post(ep.url, ep.headers, _bedrock_body(
+                messages, max_tokens, temperature if takes_temperature(ep.model) else None),
+                timeout_s)
             text = "".join(c.get("text", "") for c in
                            ((d.get("output") or {}).get("message") or {}).get("content") or [])
             u = d.get("usage") or {}
-            tin, tout = int(u.get("inputTokens") or 0), int(u.get("outputTokens") or 0)
+            tout = int(u.get("outputTokens") or 0)
             finish = "length" if d.get("stopReason") == "max_tokens" else "stop"
         else:
-            body = {"model": ep.model, "messages": messages, "temperature": temperature,
-                    "max_tokens": max_tokens}
+            body = {"model": ep.model, "messages": messages, "max_tokens": max_tokens}
+            if takes_temperature(ep.model):
+                body["temperature"] = temperature
             if response_format:
                 body["response_format"] = response_format
             if tools:
@@ -294,9 +391,10 @@ def chat_for(ep: Endpoint):
             text = ((choice.get("message") or {}).get("content")) or ""
             calls = (choice.get("message") or {}).get("tool_calls") or []
             u = d.get("usage") or {}
-            tin, tout = int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0)
+            tout = int(u.get("completion_tokens") or 0)
             finish = choice.get("finish_reason") or "stop"
-        if not (tin or tout):
+        fresh, read, write, recorded = cache_split(ep.kind, u if isinstance(u, dict) else {})
+        if not (fresh or read or write or tout):
             raise RuntimeError("the endpoint reported no token usage, so the call cannot be "
                                "priced")
         if ep.kind == "openrouter":
@@ -304,10 +402,17 @@ def chat_for(ep: Endpoint):
                 raise RuntimeError("OpenRouter returned no billed cost for this call")
             cost = float(u["cost"])
         else:
-            cost = (tin * ep.input_per_mtok + tout * ep.output_per_mtok) / 1e6
-        return SimpleNamespace(text=text, cost_usd=cost, finish_reason=finish, input_tokens=tin,
-                               output_tokens=tout, cache_read_tokens=0, model=ep.label,
-                               tool_calls=calls)
+            # each part at its own rate; an unsupplied cache rate falls back to fresh input
+            cached = ep.input_per_mtok if ep.cached_per_mtok is None else ep.cached_per_mtok
+            wrate = ep.input_per_mtok if ep.cache_write_per_mtok is None \
+                else ep.cache_write_per_mtok
+            cost = (fresh * ep.input_per_mtok + read * cached + write * wrate
+                    + tout * ep.output_per_mtok) / 1e6
+        # the product's shape (``providers.openrouter``): fresh input and cache reads DISJOINT
+        return SimpleNamespace(text=text, cost_usd=cost, finish_reason=finish,
+                               input_tokens=fresh + write, output_tokens=tout,
+                               cache_read_tokens=read, cache_creation_tokens=write,
+                               cache_recorded=recorded, model=ep.label, tool_calls=calls)
     chat.answered = []   # the model each reply names; append is safe across threads
     return chat
 
@@ -344,8 +449,14 @@ def describe(ep: Optional[Endpoint]) -> Optional[dict]:
     """What a verdict may say about the endpoint (never the credential)."""
     if ep is None:
         return None
+    sampling = "temperature 0" if takes_temperature(ep.model) else \
+        "the model's default (Claude 4.7 and later refuse a temperature)"
     if ep.kind == "openrouter":
-        return {"kind": ep.kind, "model": ep.model, "price_source": "OpenRouter's billed cost"}
-    return {"kind": ep.kind, "model": ep.model, "host": urllib.parse.urlparse(ep.url).hostname,
-            "price_per_mtok": {"input": ep.input_per_mtok, "output": ep.output_per_mtok},
+        return {"kind": ep.kind, "model": ep.model, "sampling": sampling,
+                "price_source": "OpenRouter's billed cost"}
+    return {"kind": ep.kind, "model": ep.model, "sampling": sampling,
+            "host": urllib.parse.urlparse(ep.url).hostname,
+            "price_per_mtok": {"input": ep.input_per_mtok, "output": ep.output_per_mtok,
+                               "cached_input": ep.cached_per_mtok,
+                               "cache_write": ep.cache_write_per_mtok},
             "price_source": "the rate you supplied for your own account"}

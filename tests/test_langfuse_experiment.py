@@ -98,3 +98,43 @@ def test_the_cli_reads_two_saved_experiments(tmp_path, capsys):
     code = cli.main(["check", str(b), str(c), "--source", "langfuse", "--scorer", "correct"])
     out = json.loads(capsys.readouterr().out)
     assert out["source"] == "langfuse" and out["cases"] == N and code in (0, 2)
+
+
+def test_a_label_that_reads_like_a_number_is_still_unanswered():
+    """A CATEGORICAL score of "yes" or "1" is a label; which label passes is the team's call,
+    so it never reads as a pass (MAR-2377 follow-up)."""
+    cand = page([True] * N)
+    cand["data"][0]["scores"] = [{"name": "correct", "dataType": "CATEGORICAL", "value": "yes"}]
+    cand["data"][1]["scores"] = [{"name": "correct", "dataType": "TEXT", "value": "1"}]
+    v = check(BASE, cand)
+    assert v["unanswered"] == 2 and v["lost"] == 0
+
+
+def test_each_worse_case_links_to_its_trace_when_the_project_is_given(tmp_path, capsys):
+    """MAR-2354: the items carry a trace id but no project id, so the address comes from the
+    person. A repeated case opens on the run that failed, not on one that passed."""
+    cand = page([False] * 3 + [True] * (N - 3))
+    cand["data"].insert(0, item(0, True, traceId="passed-run"))
+    cand["data"].insert(1, item(0, True, traceId="errored-run", level="ERROR"))
+    cand["data"][2]["traceId"] = "a/b c"
+    url = "https://eu.cloud.langfuse.com/project/clkp_1-x"
+    v = check(BASE, cand, project=url + "/datasets/d1?peek=2")
+    assert set(v["case_links"]) == set(v["worse_cases"]) and len(v["case_links"]) == 3
+    assert sorted(v["case_links"].values()) == [
+        f"{url}/traces/a%2Fb%20c", f"{url}/traces/t-skill-v2-1", f"{url}/traces/t-skill-v2-2"]
+    assert "case_links" not in check(BASE, cand)             # nothing is guessed
+    assert "case_links" not in check(BASE, page([True] * N), project=url)
+    b, c = tmp_path / "b.json", tmp_path / "c.json"
+    b.write_text(json.dumps(BASE))
+    c.write_text(json.dumps(cand))
+    cli.main(["check", str(b), str(c), "--source", "langfuse", "--scorer", "correct",
+              "--langfuse-project", url])
+    assert f"{url}/traces/t-skill-v2-1" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("bad", ["cloud.langfuse.com/project/x", "https://cloud.langfuse.com",
+                                 "javascript:alert(1)//project/x",
+                                 "https://a@evil.example/project/x", "https://h/project/"])
+def test_an_address_that_is_not_a_langfuse_project_is_refused(bad):
+    with pytest.raises(ValueError, match="not a Langfuse project address"):
+        check(BASE, BASE, project=bad)

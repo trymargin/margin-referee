@@ -22,6 +22,10 @@ NEAR = 0.85
 NEAR_MAX_CASES = 1000
 #: A clause word shorter than this is a function word, not a requirement.
 CLAUSE_MIN_CHARS = 5
+#: Fewer failing trials than this and two models giving one answer is too easily chance.
+KEY_REVIEW_MIN_FAILS = 3
+#: "Most" failing trials: with three fails all must agree, with four, three.
+KEY_REVIEW_SHARE = 0.75
 _STOP = frozenset("""about above after again also another any are because been before being
 between both can could does during each either every from have having into its may might more
 most must need needs not only other our shall should such than that their them then there these
@@ -93,8 +97,64 @@ def clause_words(clause: str, cases: list) -> dict:
     return {"clause_words": len(want), "unmentioned": [w for w in want if w[:6] not in have]}
 
 
+def _canon(x) -> str:
+    """One answer in a form two models can be compared in: JSON with its keys sorted, else the
+    text with case and spacing ignored."""
+    if isinstance(x, str):
+        try:
+            x = json.loads(x)
+        except ValueError:
+            return " ".join(x.split()).casefold()
+    return "" if x is None else json.dumps(x, sort_keys=True, default=str)
+
+
+def _said(row: dict) -> Optional[tuple]:
+    """What the model answered: its text and the tools it called (call ids left out, they differ
+    every time). None when the row keeps neither."""
+    calls = row.get("tool_calls")
+    fns = [c.get("function") or {} for c in calls if isinstance(c, dict)] \
+        if isinstance(calls, list) else []
+    sig = (_canon(row.get("answer", row.get("output"))),
+           tuple((str(f.get("name")), _canon(f.get("arguments"))) for f in fns))
+    return sig if any(sig) else None
+
+
+def key_review(rows: list, *, scorer: Optional[str] = None, threshold: float = 1.0,
+               run_suffix: Optional[str] = None) -> Optional[list]:
+    """Cases whose answer key may be wrong: most failing trials gave the SAME answer and at
+    least two models gave it. A prompt for a person, never a verdict: models can share a blind
+    spot. None when no failing row keeps an answer, or the whole file holds fewer than three
+    different answers: with only yes and no, every wrong answer is the same one. Returns ids and
+    counts, never answer text."""
+    fails: dict = {}
+    seen: set = set()
+    for i, row in enumerate(rows):
+        if not isinstance(row, dict) or row.get("error"):
+            continue
+        if (said := _said(row)) is None:
+            continue
+        seen.add(said)
+        if checkup._score(row, scorer, threshold)[0] is False:
+            model = str(row.get("model") or checkup._meta(row).get("model")
+                        or row.get("side") or "")
+            fails.setdefault(checkup._case_key(row, i, run_suffix)[0], []).append((said, model))
+    if not fails or len(seen) < 3:
+        return None
+    out = []
+    for case, got in sorted(fails.items()):
+        by: dict = {}
+        for said, model in got:
+            by.setdefault(said, []).append(model)
+        same = max(by.values(), key=len)
+        if (len(got) >= KEY_REVIEW_MIN_FAILS and len(same) >= KEY_REVIEW_SHARE * len(got)
+                and len(set(same) - {""}) >= 2):
+            out.append({"case": case, "same_answer": len(same), "failing": len(got),
+                        "models": sorted(set(same) - {""})})
+    return out
+
+
 def audit(cases: list, results: list, *, clause: Optional[str] = None,
-          candidates: int = 1) -> dict:
+          candidates: int = 1, review: Optional[list] = None) -> dict:
     issues: list = []
     floor = stats.gate_floor(max(1, candidates))
     out: dict = {"cases": len(cases), "results": len(results), "gate_floor": floor}
@@ -133,11 +193,26 @@ def audit(cases: list, results: list, *, clause: Optional[str] = None,
                          "mentions is not proof the case tests it"}
         if gap["unmentioned"]:
             issues.append(_issue("clause words no case mentions", ", ".join(gap["unmentioned"])))
+    # Never an issue: it must not change the exit code.
+    out["key_review"] = ("not measured: no failing result keeps its answer, "
+                         "or there are only two different answers" if review is None
+                         else review)
     out["issues"] = issues
     return out
 
 
 def plain(v: dict) -> str:
+    keys = v.get("key_review")
+    note = ""
+    if isinstance(keys, list) and keys:
+        note = ("\nModels agree against the key: review the key. " + "; ".join(
+            f"{k['case']} ({k['same_answer']} of {k['failing']} failing trials, "
+            f"{len(k['models'])} models)" for k in keys[:10])
+            + (f"; {len(keys) - 10} more" if len(keys) > 10 else ""))
+    return _headline(v) + note
+
+
+def _headline(v: dict) -> str:
     n = len(v["issues"])
     if not n:
         return (f"NO ISSUES FOUND in {v['cases']} cases (a review of the cases; it does not show "

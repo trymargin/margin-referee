@@ -146,3 +146,23 @@ def test_a_lock_json_skill_digest_names_the_version(tmp_path):
             (tdir / "lock.json").write_text(json.dumps({"skills": [skill]}))
     v = hj.compare(hj.load(job(tmp_path, "b", BASE)), hj.load(d), scorer="reward")
     assert v["skills"] == {"baseline": [], "candidate": ["langfuse@sha256:abababababab"]}
+
+
+def test_a_trial_cut_off_at_a_limit_says_so(tmp_path, capsys):
+    cand = [trial(i, 1.0) for i in range(N)]
+    cand[0] = trial(0, 0.0, exc="AgentTimeoutError")  # graded, and a fail
+    cand[1] = trial(1, None, exc="BudgetExceededError")  # no grade
+    v = check(tmp_path, BASE, cand)
+    assert v["limits"] == {"baseline": {}, "candidate": {"time": 1, "cost": 1}}
+    assert "1 candidate trial(s) at the time limit" in v["why"]
+    assert v["lost"] == 1 and v["unanswered"] == 1
+    assert hj._outcome(cand[1], "reward", 1.0) == "stopped at its cost limit, not graded"
+
+
+def test_an_agent_that_stopped_by_itself_is_not_a_limit(tmp_path):
+    cand = [trial(i, 1.0) for i in range(N)]
+    cand[0] = trial(0, 0.0)
+    cand[1] = trial(1, 0.0, exc="NonZeroAgentExitCodeError")
+    cand[2] = trial(2, None, exc="VerifierTimeoutError")  # the grader's limit, not the agent's
+    v = check(tmp_path, BASE, cand)
+    assert "limits" not in v and "limit" not in v["why"]

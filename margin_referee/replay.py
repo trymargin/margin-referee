@@ -59,6 +59,46 @@ class Result:
     #: Every answered run: ``(case id, side, run number, score, cost)``. What ``--cases-out``
     #: writes, so ``noise`` and ``check`` can read a replay without a runner of your own.
     records: list = field(default_factory=list)
+    #: Input tokens on the paired cases, per side: ``in`` is all input (fresh, cache reads and
+    #: writes), ``cached`` the cache reads, ``split`` False once any call's reply did not say
+    #: how much was cached (MAR-2316). What :func:`cache_of` reads.
+    tokens: dict = field(default_factory=lambda: {
+        s: {"in": 0, "cached": 0, "split": True} for s in ("baseline", "candidate")})
+
+
+#: A change of this many points in the cache-hit share is named in the verdict (MAR-2316).
+CACHE_SHIFT = 0.10
+
+
+def _tap(chat: Callable, sink: list) -> Callable:
+    """``chat``, keeping each reply's ``(input, cache reads, split recorded)`` in ``sink``."""
+    def call(*args, **kwargs):
+        r = chat(*args, **kwargs)
+        read = int(getattr(r, "cache_read_tokens", 0) or 0)
+        sink.append((int(getattr(r, "input_tokens", 0) or 0) + read, read,
+                     bool(getattr(r, "cache_recorded", False))))
+        return r
+    return call
+
+
+def cache_of(tokens: dict) -> dict:
+    """Each side's cache-hit share (cache reads over all input), None for a side whose split was
+    not recorded or that read no input, and ``line`` when the share moved by ``CACHE_SHIFT`` or
+    more between the sides. ``tokens`` is ``{side: {"in", "cached", "split"}}``. A change that
+    stops a prompt from hitting the cache can cost more with the same token count, so this is
+    shown even when no price is (MAR-2316). Shared by ``replay`` and ``ontology-sql``."""
+    out = {s: ({"fresh_in": round(u["in"] - u["cached"], 1), "cached_in": round(u["cached"], 1),
+                "share": round(u["cached"] / u["in"], 4)}
+               if u["split"] and u["in"] > 0 else None)
+           for s, u in tokens.items()}
+    out["line"] = None
+    if out.get("baseline") and out.get("candidate"):
+        was, now = out["baseline"]["share"], out["candidate"]["share"]
+        if abs(now - was) >= CACHE_SHIFT:
+            out["line"] = (f"the candidate's cache-hit share {'fell' if now < was else 'rose'} "
+                           f"from {was:.0%} to {now:.0%}"
+                           + (": the candidate broke caching" if now < was else ""))
+    return out
 
 
 def with_system(messages: list, system: Optional[str]) -> list:
@@ -167,13 +207,14 @@ def run(cases: list, baseline_chat: Callable, candidate_chat: Callable, *, cap_u
                                 max_drop=max_drop)
 
     def pair(case, limit=max_tokens):
-        b = _side(case, "baseline", baseline_chat, None, limit, repeats, rules=rules,
+        tb, tc = [], []
+        b = _side(case, "baseline", _tap(baseline_chat, tb), None, limit, repeats, rules=rules,
                   answers=answers)
-        c = _side(case, "candidate", candidate_chat, candidate_system, limit, repeats,
+        c = _side(case, "candidate", _tap(candidate_chat, tc), candidate_system, limit, repeats,
                   candidate_tools, rules, answers)
-        return case, b, c
+        return case, b, c, {"baseline": tb, "candidate": tc}
 
-    def take(case, b, c):
+    def take(case, b, c, used):
         """Fold one case in: its unanswered entry, or None when both sides answered."""
         nonlocal worst
         (bs, bc, bt, be, br, bx, bk), (cs, cc, ct, cerr, cr, cx, ck) = b, c
@@ -181,6 +222,12 @@ def run(cases: list, baseline_chat: Callable, candidate_chat: Callable, *, cap_u
         worst = max(worst, bt + ct)
         if be or cerr:
             return (case.id, "baseline" if be else "candidate", be or cerr)
+        for side, calls in used.items():  # paired cases only, as for the cost
+            t = out.tokens[side]
+            for tin, read, recorded in calls:
+                t["in"] += tin
+                t["cached"] += read
+                t["split"] = t["split"] and recorded
         out.answered_usd += bt + ct
         out.cost["baseline"] += bc
         out.cost["candidate"] += cc
@@ -203,8 +250,8 @@ def run(cases: list, baseline_chat: Callable, candidate_chat: Callable, *, cap_u
             if seed is not None and i == start:  # end where an unseeded run's batch would
                 size = min(size, (1 - i) % workers or workers)
             batch = cases[i:i + (1 if worst == 0 else size)]
-            for case, b, c in pool.map(pair, batch):
-                if (u := take(case, b, c)) is not None:
+            for case, b, c, used in pool.map(pair, batch):
+                if (u := take(case, b, c, used)) is not None:
                     out.unanswered.append(u)
             i += len(batch)
             out.stopped = stop_reason(out.unanswered, i, len(cases), floor, max_tokens,
@@ -222,10 +269,10 @@ def run(cases: list, baseline_chat: Callable, candidate_chat: Callable, *, cap_u
         if worst:  # only the retries the cap still has room for
             again = again[:max(0, int((cap_usd - out.spend_usd) // worst))]
         by_id = {c.id: c for c in cases}
-        for (u, limit), (case, b, c) in zip(again, pool.map(
+        for (u, limit), (case, b, c, used) in zip(again, pool.map(
                 lambda a: pair(by_id[a[0][0]], a[1]), again)):
             out.max_tokens = max(out.max_tokens, limit)
-            if take(case, b, c) is None:  # a second failure keeps the first one's reason
+            if take(case, b, c, used) is None:  # a second failure keeps the first one's reason
                 out.unanswered.remove(u)
     return out
 

@@ -24,6 +24,8 @@ The rules:
   started), a reward without that key, or any exception other than the agent timing out leaves
   the case UNANSWERED with its reason. An agent timeout that the verifier still graded counts as
   graded: running out of time is the agent's result, not the machine's.
+* A trial stopped at its time or cost limit is said to be (``limits``, and the verdict's
+  reason): the agent did not choose to stop there.
 * The verdict lists each side's skills: the content digest from each trial's ``lock.json``
   when present, else the ``config.agent.skills`` entries.
 * Cost per case is the sum of each trial's ``agent_result.cost_usd``; when any trial lacks it, no
@@ -41,6 +43,9 @@ from margin_referee.mlflow_eval import value
 
 #: The one exception after which the verifier's reward still says something about the agent.
 GRADED_DESPITE = {"AgentTimeoutError"}
+#: Harbor's exception names for a run cut off from outside (``trial/errors.py``; LiteLLM's
+#: ``BudgetExceededError``). A verifier timeout is the grader's limit, not the agent's.
+LIMITS = {"AgentTimeoutError": "time", "BudgetExceededError": "cost"}
 
 
 def load(path: str) -> list:
@@ -84,9 +89,20 @@ def key(trial: dict, by_agent: bool = False) -> Optional[str]:
     return f"{agent(trial)}|{task}" if by_agent else task
 
 
+def limit(trial: dict) -> Optional[str]:
+    """"time" or "cost" when the trial (or one of its steps) was cut off at that limit."""
+    for part in [trial, *(trial.get("step_results") or [])]:
+        kind = LIMITS.get((part.get("exception_info") or {}).get("exception_type"))
+        if kind:
+            return kind
+    return None
+
+
 def _outcome(trial: dict, scorer: str, threshold: float):
     exc = (trial.get("exception_info") or {}).get("exception_type")
     rewards = (trial.get("verifier_result") or {}).get("rewards")
+    if exc in LIMITS and (not rewards or exc not in GRADED_DESPITE):
+        return f"stopped at its {LIMITS[exc]} limit, not graded"
     if not rewards:
         return f"no reward ({exc or 'the verifier wrote none'})"
     if exc and exc not in GRADED_DESPITE:
@@ -166,6 +182,14 @@ def compare(baseline: list, candidate: list, *, scorer: str, threshold: float = 
         critical=critical, stopped=stopped, seg_of=seg_of,
         cost_missing="not_recorded", cost_missing_why="a trial has no agent_result.cost_usd")
     v.update(skills={"baseline": skills(baseline), "candidate": skills(candidate)})
+    cut = {side: {kind: n for kind in ("time", "cost")
+                  if (n := sum(limit(t) == kind for t in trials))}
+           for side, trials in (("baseline", baseline), ("candidate", candidate))}
+    if any(cut.values()):
+        said = ", ".join(f"{n} {side} trial(s) at the {kind} limit"
+                         for side, kinds in cut.items() for kind, n in kinds.items())
+        v["limits"] = cut
+        v["why"] += f". Stopped by a limit, not by the agent: {said}"
     v.update(scorer=scorer, threshold=threshold, source="harbor", spend_usd=0.0,
              unscored={"baseline": len(b_why), "candidate": len(c_why)},
              counts={"baseline": b_n, "candidate": c_n})

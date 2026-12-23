@@ -15,6 +15,8 @@ from __future__ import annotations
 MOVES = "the judge change alone moves scores"
 NO_EFFECT = "no proven effect"
 NOT_ENOUGH = "not enough evidence"
+#: How many unanswered cases the audit lists by name; ``unanswered`` still counts them all.
+UNANSWERED_LISTED = 10
 
 
 def audit(grades: dict, *, old: str, new: str, kind: str, unanswered=(), stopped: str = "",
@@ -74,6 +76,11 @@ def audit(grades: dict, *, old: str, new: str, kind: str, unanswered=(), stopped
         "quality_gap": down.get("quality_gap"), "cases_needed": down["cases_needed"],
         "unanswered": len(list(unanswered)),
         "unanswered_examples": sorted({str(u[-1]) for u in unanswered})[:3],
+        # Which case, which grader and why, so a team can fix its rubric or its judge
+        # (MAR-2372: six "no clear PASS or FAIL" rows that named neither).
+        "unanswered_cases": [
+            {"case": str(u[0]), "grader": str(u[1]), "reason": str(u[-1])}
+            for u in list(unanswered)[:UNANSWERED_LISTED] if len(u) >= 3],
         "stopped": stopped, "spend_usd": round(spend_usd, 6),
         # what grading cost, in the same shape every other verdict carries (build list item 7).
         # Here the graders ARE the change, and the audit does not know whether either is a

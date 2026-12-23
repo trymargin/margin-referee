@@ -1,6 +1,8 @@
 """draft-tool-cases on the shapes a trace export actually has (MAR-2406)."""
 import json
 
+import pytest
+
 from margin_referee import draft
 
 TOOLS = [{"type": "function", "function": {"name": "get_weather", "parameters": {
@@ -36,7 +38,7 @@ def test_an_openai_response_choice_is_read():
 def test_a_trailing_assistant_turn_with_no_call_stays_for_review():
     r = _run({"messages": [{"role": "user", "content": "hi"},
                            {"role": "assistant", "content": "hello"}]})
-    assert r["cases"] == [] and r["review"][0]["needs_review"] == "the log records no called tool"
+    assert r["cases"] == [] and r["review"][0]["needs_review"] .startswith("the log records no called tool")
 
 
 def test_a_logged_reply_with_no_call_outranks_an_old_call_in_the_history():
@@ -51,3 +53,22 @@ def test_a_top_level_call_still_strips_the_answer_turn():
               "messages": [{"role": "user", "content": "weather in Paris?"},
                            {"role": "assistant", "tool_calls": [CALL]}]})
     assert [m["role"] for m in r["cases"][0]["input"]] == ["user"]
+
+
+def test_a_log_that_says_no_tool_was_called_becomes_a_case_that_expects_none():
+    from margin_referee import cases
+    said = {"role": "assistant", "content": "You are welcome."}
+    r = _run({"request": "thanks!", "tool_calls": []},
+             {"input": [{"role": "user", "content": "thanks!"}],
+              "output": {**said, "tool_calls": []}},
+             {"request": "thanks!", "tool_calls": None},            # nothing recorded
+             {"input": [{"role": "user", "content": "thanks!"}], "output": said})
+    assert [c["check"] for c in r["cases"]] == ["no-tool-call"] * 2 and len(r["review"]) == 2
+    got = cases.parse("\n".join(map(json.dumps, r["cases"])))
+    assert len(got.cases) == 2 and not got.ungraded
+    c, call = got.cases[0], [{"function": {"name": "refund", "arguments": "{}"}}]
+    assert cases.grade("You are welcome.", c, []) and not cases.grade("", c, call)
+    with pytest.raises(ValueError):                                # the reply does not say
+        cases.grade("You are welcome.", c, None)
+    bare = cases.parse(json.dumps({"id": "x", "input": "hi", "check": "no-tool-call"}))
+    assert not bare.cases and "offers no tools" in bare.ungraded[0][1]

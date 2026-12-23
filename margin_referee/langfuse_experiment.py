@@ -32,6 +32,8 @@ The rules:
 from __future__ import annotations
 
 import json
+import re
+import urllib.parse
 from typing import Optional
 
 from margin_referee import experiments, scoring
@@ -112,11 +114,38 @@ def outputs(items: list) -> list:
     return [(k, i.get("output")) for i in items if (k := key(i)) and "output" in i]
 
 
+_PROJECT = re.compile(r"(https?://[^\s/?#@]+(?:/[^\s?#]+)?/project/[A-Za-z0-9_-]+)(?:[/?#]\S*)?")
+
+
+def project_url(url: str) -> str:
+    """The project's base address from any page inside it, as copied from the browser."""
+    got = _PROJECT.fullmatch((url or "").strip())
+    if got is None:
+        raise ValueError(f"not a Langfuse project address: {url!r}. Copy one from your browser, "
+                         "like https://cloud.langfuse.com/project/<id>")
+    return got[1]
+
+
+def case_links(items: list, cases_named, project: str, scorer: str, threshold: float) -> dict:
+    """``{case: trace address}`` for the named cases (MAR-2354), on Langfuse's documented form
+    ``<project>/traces/<traceId>``. A repeated case links to the first of its runs that failed,
+    never to one that errored or passed."""
+    want, out = set(cases_named), {}
+    for i in items:
+        k, trace = key(i), i.get("traceId")
+        if (k in want and k not in out and isinstance(trace, str) and trace
+                and _outcome(i, scorer, threshold) == 0.0):
+            out[k] = f"{project}/traces/{urllib.parse.quote(trace, safe='')}"
+    return out
+
+
 def compare(baseline: list, candidate: list, *, scorer: str, threshold: float = 1.0,
             candidates: int = 1, critical: tuple = (), stopped: str = "", rules=None,
-            judge_false_pass_rate: float = 0.0, max_drop=None) -> dict:
+            judge_false_pass_rate: float = 0.0, max_drop=None, project: str = "") -> dict:
     """The verdict on two experiments' items. ``rules`` are release rules, checked on each
-    item's ``output``."""
+    item's ``output``. ``project`` is the Langfuse project's address: the items carry a trace id
+    but not the project, so without it no case is linked."""
+    project = project_url(project) if project else ""
     b, b_why, b_n = cases(baseline, scorer, threshold)
     c, c_why, c_n = cases(candidate, scorer, threshold)
     fails = None if rules is None else experiments.paired_fails(
@@ -128,6 +157,10 @@ def compare(baseline: list, candidate: list, *, scorer: str, threshold: float = 
         scored_by=scoring.UNKNOWN,  # a Langfuse score may be code, a judge or a person
         critical=critical, stopped=stopped, rules=rules, rule_fails=fails,
         cost_missing="not_recorded", cost_missing_why="Langfuse experiment items carry no cost")
+    links = project and case_links(candidate, v.get("worse_cases") or [], project, scorer,
+                                   threshold)
+    if links:
+        v["case_links"] = links
     v.update(scorer=scorer, threshold=threshold, source="langfuse", spend_usd=0.0,
              unscored={"baseline": len(b_why), "candidate": len(c_why)},
              counts={"baseline": b_n, "candidate": c_n})

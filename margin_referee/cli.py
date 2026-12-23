@@ -172,9 +172,8 @@ def _audit(a) -> int:
     try:
         text = pathlib.Path(a.file).read_text()
         read = dict(scorer=a.scorer, threshold=a.threshold, run_suffix=a.run_suffix)
-        results = ([r for f in a.results
-                    for r in checkup.read_results(pathlib.Path(f).read_text(), **read)]
-                   if a.results else checkup.read_results(text, **read))
+        scored = [pathlib.Path(f).read_text() for f in a.results or []] or [text]
+        results = [r for t in scored for r in checkup.read_results(t, **read)]
         clause = pathlib.Path(a.clause).read_text() if a.clause else None
     except (OSError, UnicodeDecodeError) as e:
         print(f"audit could not read a file: {e}", file=sys.stderr)
@@ -183,7 +182,8 @@ def _audit(a) -> int:
     if not parsed.cases and not results:
         print(f"audit found no cases or results in {a.file!r}", file=sys.stderr)
         return 2
-    v = audit.audit(parsed.cases, results, clause=clause, candidates=a.candidates)
+    review = audit.key_review([row for t in scored for row in checkup.json_rows(t)], **read)
+    v = audit.audit(parsed.cases, results, clause=clause, candidates=a.candidates, review=review)
     print(json.dumps(v, indent=1))
     print(audit.plain(v), file=sys.stderr)
     return 1 if v["issues"] else 0
@@ -494,19 +494,21 @@ def _replay_one(a, parsed, base, cand, change: str, tools, cap: float, others: i
     _bar(v, md)
     v.update(baseline=base.label, candidate=label, ungraded=len(parsed.ungraded),
              baseline_endpoint=endpoints.describe(base),
-             candidate_endpoint=endpoints.describe(cand))
+             candidate_endpoint=endpoints.describe(cand), cache=replay.cache_of(res.tokens))
     others = {side: got for side, ep, chat in (("baseline", base, base_chat),
                                                ("candidate", cand, cand_chat))
               if (got := endpoints.answered_by_others(ep, chat))}
     if others:
         v["answered_by_another_model"] = others
-        for side, got in others.items():
-            print(f"NOTE: another model answered {sum(got.values())} of the {side}'s calls "
-                  f"({', '.join(sorted(got))}). Unless you asked for an alias, those answers are not "
-                  "from the model this verdict names", file=sys.stderr)
+        _say_others(v, "calls")
     if res.refused:  # the reason first; no receipt, because nothing was judged
         print(f"refused before spend: {res.refused}", file=sys.stderr)
         return _exit(v), v  # 3: the decision is refused_before_spend
+    if res.pairs:  # MAR-2316: a change that breaks caching costs more on the same token count
+        print("cache-hit share of input: " + ", ".join(
+            f"{side} " + (f"{v['cache'][side]['share']:.0%}" if v["cache"][side]
+                          else "cache split not recorded") for side in ("baseline", "candidate"))
+            + (f"; {v['cache']['line']}" if v["cache"]["line"] else ""), file=sys.stderr)
     if cases_out:
         rows = replay.case_rows(res, parsed.cases, base.label, label, answers)
         if _save(cases_out, "".join(json.dumps(r) + "\n" for r in rows)):
@@ -682,10 +684,13 @@ def _verdict(a, kw: dict, md, pf: bool) -> dict:
                "langfuse": langfuse_experiment, "harbor": harbor_job,
                "openai-evals": openai_evals, "benchrouter": benchrouter_eval}[a.source]
         try:
+            if a.source == "langfuse":
+                kw["project"] = a.langfuse_project
             sides = [mod.load(x) for x in (a.baseline, a.candidate)]
             v = mod.compare(*sides, scorer=a.scorer, **kw)
         except (ValueError, OSError) as exc:
             raise SystemExit(f"{a.source}: {exc}")
+        _say_others(v, "samples")
     elif a.source == "langsmith" or "ls:" in (a.baseline[:3], a.candidate[:3]):
         v = langsmith.compare(langsmith.load(a.baseline), langsmith.load(a.candidate),
                               key=a.scorer, **kw)
@@ -695,6 +700,13 @@ def _verdict(a, kw: dict, md, pf: bool) -> dict:
                                 replay.side_events(experiments.load(a.candidate), "candidate"),
                                 scorer=a.scorer, **kw)
     return v
+
+
+def _say_others(v: dict, unit: str) -> None:
+    for side, got in (v.get("answered_by_another_model") or {}).items():
+        print(f"NOTE: another model answered {sum(got.values())} of the {side}'s {unit} "
+              f"({', '.join(sorted(got))}). Unless you asked for an alias, those answers are not "
+              "from the model this verdict names", file=sys.stderr)
 
 
 def _noise_line(p: dict) -> str:
@@ -1125,6 +1137,10 @@ def main(argv=None) -> int:
     c.add_argument("--candidate-provider", metavar="ID",
                    help="promptfoo: the candidate's provider label or id, when its file holds "
                         "several providers")
+    c.add_argument("--langfuse-project", metavar="URL", default="",
+                   help="langfuse: your project's address, copied from the browser "
+                        "(https://cloud.langfuse.com/project/<id>); each worse case in the "
+                        "verdict then links to its trace")
     c.add_argument("--forced", action="store_true",
                    help="the current model is being retired or removed, so staying is not an "
                         "option; changes the advice printed for a too-close answer")

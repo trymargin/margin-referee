@@ -30,7 +30,20 @@ def test_a_case_one_grader_missed_is_not_enough_evidence(tmp_path, capsys):
     old = _file(tmp_path / "old.jsonl", set())
     new = _file(tmp_path / "new.jsonl", set(), n=149)
     assert cli.main(["judge", old, new, "--scorer", "pass"]) == 2
-    assert json.loads(capsys.readouterr().out)["unanswered"] == 1
+    v = json.loads(capsys.readouterr().out)
+    assert v["unanswered"] == 1
+    # which case, which grader: a team can find the row its grader skipped
+    assert [c["grader"] for c in v["unanswered_cases"]] == [new]
+    assert len(v["unanswered_cases"]) == 1 and v["unanswered_cases"][0]["case"]
+
+
+def test_the_audit_lists_at_most_ten_unanswered_cases_and_counts_them_all():
+    from margin_referee import judge
+    grades = {f"c{i}": (1, 1) for i in range(150)}
+    missing = [(f"m{i}", "new", "no score") for i in range(25)]
+    v = judge.audit(grades, old="old", new="new", kind="scorer", unanswered=missing)
+    assert v["unanswered"] == 25 and len(v["unanswered_cases"]) == judge.UNANSWERED_LISTED
+    assert v["unanswered_cases"][0] == {"case": "m0", "grader": "new", "reason": "no score"}
 
 
 def test_one_file_with_both_scores(tmp_path, capsys):

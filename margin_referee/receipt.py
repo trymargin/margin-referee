@@ -133,6 +133,9 @@ def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_
                                "worstCasePoints": gap.get("worst_case_points"),
                                "barAllowsPoints": gap.get("bar_allows_points")},
             },
+            # MAR-2317: with declared groups the bound is taken over groups, not cases, and
+            # ``paired.cases`` alone would let a reader assume the narrower case-level bound
+            "boundBasis": v.get("basis"),
             "candidatesTried": v.get("candidates_tried"),
             "costPerCase": {"baseline": v.get("baseline_cost_per_case"),
                             "candidate": v.get("candidate_cost_per_case")},

@@ -140,6 +140,21 @@ def _case_key(row: dict, i: int, run_suffix: Optional[str]) -> tuple:
     return key, run
 
 
+def json_rows(text: str) -> list:
+    """The rows of a JSONL, JSON list or ``{"events": [...]}`` export, fields untouched."""
+    text = (text or "").strip()
+    try:
+        doc = json.loads(text) if text else None
+    except ValueError:
+        doc = None
+    if isinstance(doc, dict):
+        doc = doc.get("events", [doc])
+    if not isinstance(doc, list):
+        from margin_referee.cases import _lines
+        doc = list(_lines(text))
+    return doc
+
+
 def read_results(text: str, *, scorer: Optional[str] = None, threshold: float = 1.0,
                  run_suffix: Optional[str] = None) -> list:
     """Every row of ``text`` that carries an outcome, as :class:`Result`. A row that is only a
@@ -168,13 +183,8 @@ def read_results(text: str, *, scorer: Optional[str] = None, threshold: float = 
             out.append(Result(case, passed, model, str(r.get("repeatIndex", "")), err,
                               cost=cost))
         return out
-    if isinstance(doc, dict):
-        doc = doc.get("events", [doc])
-    if not isinstance(doc, list):
-        from margin_referee.cases import _lines
-        doc = list(_lines(text))
     out = []
-    for i, row in enumerate(doc):
+    for i, row in enumerate(json_rows(text)):
         if not isinstance(row, dict):
             continue
         roots = row.get("span_id") and row.get("root_span_id")

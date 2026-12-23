@@ -36,12 +36,12 @@ def test_singleton_groups_give_exactly_the_ungrouped_bound():
 
 def test_clustered_losses_turn_a_ship_into_not_enough_evidence():
     """Known answer: 2,000 cases in 200 groups of 10; the candidate loses 40, all in 4 groups.
-    As 2,000 independent cases the bound is 2.55 points against the 3 the bar allows: ship. Over
+    As 2,000 independent cases the bound is 2.60 points against the 3 the bar allows: ship. Over
     200 groups the four broken groups carry the variance: 3.67 points, not enough evidence."""
     pairs, groups = _panel(200, 10, 4, 10)
     flat = stats.paired_bound(pairs)
     grouped = stats.paired_bound(pairs, groups=groups)
-    assert flat.supported and round(100 * flat.upper, 2) == 2.55 and flat.groups == 2000
+    assert flat.supported and round(100 * flat.upper, 2) == 2.6 and flat.groups == 2000
     assert not grouped.supported and abs(grouped.upper - 0.0367) < 1e-9
     assert grouped.groups == 200 and grouped.paired == 2000 and grouped.baseline_only == 40
     ids = [(f"c{i}", b, c) for i, (b, c) in enumerate(pairs)]
@@ -205,9 +205,9 @@ def test_a_graded_score_is_bounded_on_its_real_gap_not_its_sign():
 
 
 def test_binary_scores_are_unchanged_by_the_graded_path():
-    # ten or more differing cases, so the normal bound decides (below ten the exact one does)
     pairs = [(1.0, 0.0)] * 7 + [(0.0, 1.0)] * 3 + [(1.0, 1.0)] * 190
-    pb = stats.paired_bound(pairs)
+    assert stats.paired_bound(pairs) == stats.bound_from_counts(200, 197, 7, 3)
+    pb = stats.bound_from_counts(200, 197, 7, 3, exact=False)  # the normal reading on its own
     assert pb.shortfall == pytest.approx(4 / 200)
     assert pb.upper == pytest.approx(4 / 200 + (1.645 * 10 ** 0.5 + stats.CONTINUITY) / 200)
 
@@ -216,7 +216,7 @@ def test_the_continuity_correction_widens_the_bound_by_half_a_case_and_moves_no_
     """MAR-2328: disagreements are whole cases, so half a case is added to the normal half-width.
     Without it a candidate exactly at the bar shipped 5.4-5.8% of the time against a 95% pass
     rate; with it 4.5-4.9%. The floors are set by the rule of three and must not move."""
-    pb = stats.bound_from_counts(200, 190, 12, 0)  # >= EXACT_BELOW differing: the normal bound
+    pb = stats.bound_from_counts(200, 190, 12, 0, exact=False)  # the normal reading on its own
     assert pb.upper == pytest.approx(12 / 200 + (1.645 * 12 ** 0.5 + 0.5) / 200)
     # the proven-worse side keeps the plain bound: the correction guards a ship, never hides a loss
     assert pb.lower == pytest.approx(12 / 200 - 1.645 * 12 ** 0.5 / 200)
@@ -224,13 +224,45 @@ def test_the_continuity_correction_widens_the_bound_by_half_a_case_and_moves_no_
     assert [stats.smallest_suite(r) for r in (1.0, 0.95, 0.9, 0.8)] == [100, 105, 111, 125]
 
 
-def test_below_ten_differing_cases_the_exact_bound_decides():
+def test_the_exact_bound_decides_at_every_count():
+    """MAR-2391 (owner, 2026-12-22): the exact reading used to stop at ten differing cases, and a
+    candidate exactly at the bar that only lost cases shipped 8.3% of the time at 525 cases."""
+    old = stats.bound_from_counts(525, 525, 10, 0, exact=False)
+    now = stats.bound_from_counts(525, 525, 10, 0)
+    assert old.supported and round(-100 * old.upper, 2) == -2.99
+    assert not now.supported and round(-100 * now.upper, 2) == -3.21
+    assert now.lower == old.lower  # the proven-worse side does not move
+    # the size search skips the exact reading when the normal one already fails: same answer
+    for n in range(100, 900, 25):
+        for lost in range(0, 30, 3):
+            want = stats.bound_from_counts(n, n, lost, 0).supported and n >= 100
+            assert stats._clears(n, n, lost, 0, stats.EVIDENCE_Z, 100) == want, (n, lost)
+
+
+def test_with_few_differing_cases_the_exact_bound_decides():
     """MAR-2315 (owner, 2026-12-02): at 1 lost of 150 the normal bound (-2.67) cleared a -3.0 bar
     on its 3/n floor while the exact Clopper-Pearson bound (-3.12) did not. The stricter decides."""
     pb = stats.bound_from_counts(150, 150, 1, 0)
     assert round(-pb.upper * 100, 2) == -3.12 and not pb.supported
     assert stats.bound_from_counts(400, 400, 1, 0).supported      # a larger suite still clears
-    # never looser than the normal bound, and untouched at ten or more differing cases
+    # never looser than the normal bound
     n = stats.bound_from_counts(200, 190, 6, 0)
     assert n.upper >= 6 / 200 + (1.645 * 6 ** 0.5 + 0.5) / 200
     assert stats.exact_upper(1, 150, 0.05) == pytest.approx(0.031234, abs=1e-5)
+
+
+def test_the_receipt_says_the_bound_was_taken_over_groups():
+    """MAR-2317 acceptance: the receipt states the basis. Without it a verifier reading
+    ``paired.cases`` = 190 would assume a bound over 190 independent cases."""
+    from margin_referee import receipt
+    ids = [(f"c{i}", 1.0, 1.0) for i in range(190)]
+    group_of = {f"c{i}": f"g{i // 2}" for i in range(190)}
+    res = replay.Result(pairs=ids, cost={"baseline": 1.9, "candidate": 0.38})
+
+    def basis(v):
+        return receipt.statement(v, baseline="b", candidate="c", issuer="t",
+                                 assurance_level="self-run",
+                                 created_at="2026-12-17T00:00:00Z")["predicate"]["boundBasis"]
+    assert basis(replay.verdict(res, group_of=group_of)) == "bound over 95 groups (190 cases)"
+    assert basis(replay.verdict(res)) == "bound over 190 cases"
+    assert basis({}) is None  # a figure the verdict does not carry is null, never a default

@@ -60,6 +60,7 @@ import pathlib
 from typing import Optional
 
 from margin_referee.decide import Evidence, decide
+from margin_referee.replay import cache_of
 
 # ontology_sql_eval/gym/exec_match.py, FailureCode, at 871bb924
 _WRONG = {"wrong_result", "execution_error", "execution_timeout", "no_sql_extracted"}
@@ -264,16 +265,9 @@ def compare(run_dir: str, *, baseline_arm: str = "control", candidate_arm: str =
                  "line": (f"the candidate won {v['won']}, lost {v['lost']}; the 95% bound on the "
                           f"gain is {low:+.2f} points" if low is not None else
                           "no question ran on both arms")}
-    cache = {s: ({"fresh_in": round(u["in"] - u["cached"], 1), "cached_in": round(u["cached"], 1),
-                  "share": round(u["cached"] / u["in"], 4)}
-                 if counted and n and u["split"] and u["in"] > 0 else None)
-             for s, u in used.items()}
-    cache["line"] = None
-    if cache["baseline"] and cache["candidate"]:
-        was, now = cache["baseline"]["share"], cache["candidate"]["share"]
-        if abs(now - was) >= 0.10:
-            cache["line"] = (f"the candidate's cache-hit share {'fell' if now < was else 'rose'} "
-                             f"from {was:.0%} to {now:.0%}")
+    # the same share and the same "broke caching" rule as ``replay`` (MAR-2316)
+    cache = cache_of({s: {"in": u["in"], "cached": u["cached"],
+                          "split": bool(counted and n and u["split"])} for s, u in used.items()})
     v.update(baseline=baseline_arm, candidate=candidate_arm, spend_usd=0.0, tokens=per,
              token_ratio=ratio, segment_by=seg["by"], cache=cache,
              cost_basis=("tokens times the prices given, one rate for every call, "

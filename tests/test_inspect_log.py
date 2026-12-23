@@ -19,7 +19,7 @@ N = 120
 def sample(i, value, cost=0.01, epoch=1, **extra):
     s = {"id": i, "epoch": epoch, "input": f"question {i}", "target": "x",
          "messages": [], "metadata": {},
-         "output": {"model": "m", "choices": [{"message": {"role": "assistant",
+         "output": {"model": "", "choices": [{"message": {"role": "assistant",
                                                            "content": "x"}}],
                     "completion": "x"},
          "scores": {"match": {"value": value, "answer": "x"}} if value is not None else {},
@@ -133,3 +133,18 @@ def test_a_zstd_eval_log_this_python_cannot_read_says_what_to_do(tmp_path, monke
     monkeypatch.setattr(zipfile.ZipFile, "read", unreadable)
     with pytest.raises(ValueError, match="inspect log convert --to json"):
         inspect_log.load(str(tmp_path / "z.eval"))
+
+
+def test_a_sample_another_model_answered_is_named_and_the_verdict_stands(tmp_path, capsys):
+    cand = log(["C"] * N, model="openrouter/anthropic/claude-opus-5.6")
+    for i, s in enumerate(cand["samples"]):
+        s["output"]["model"] = "claude-opus-5-5" if i < 7 else "claude-opus-5-6"
+    v = check(BASE, cand)
+    assert v["answered_by_another_model"] == {"candidate": {"claude-opus-5-5": 7}}
+    clean = check(BASE, log(["C"] * N, model="openrouter/anthropic/claude-opus-5.6"))
+    assert "answered_by_another_model" not in clean and clean["decision"] == v["decision"]
+    paths = [tmp_path / "b.json", tmp_path / "c.json"]
+    for p, x in zip(paths, (BASE, cand)):
+        p.write_text(json.dumps(x))
+    cli.main(["check", *map(str, paths), "--source", "inspect", "--scorer", "match"])
+    assert "another model answered 7 of the candidate's samples" in capsys.readouterr().err
