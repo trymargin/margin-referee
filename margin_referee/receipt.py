@@ -148,6 +148,9 @@ def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_
             **({"rerunVariance": {"included": bool(rerun.get("included")),
                                   "runsPerSide": rerun.get("runs_per_side"),
                                   "sdPoints": rerun.get("sd_points")}} if rerun else {}),
+            # Present only when a reply named a model other than the one asked for.
+            **({"answeredByAnotherModel": v["answered_by_another_model"]}
+               if v.get("answered_by_another_model") else {}),
             # Present only when the issuer meters the project and its cases left steps out
             # (MAR-2339): the verdict says nothing about these steps.
             **({"notCovered": {"steps": list(v["uncovered_steps"]),

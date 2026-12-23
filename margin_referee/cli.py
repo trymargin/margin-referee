@@ -495,6 +495,15 @@ def _replay_one(a, parsed, base, cand, change: str, tools, cap: float, others: i
     v.update(baseline=base.label, candidate=label, ungraded=len(parsed.ungraded),
              baseline_endpoint=endpoints.describe(base),
              candidate_endpoint=endpoints.describe(cand))
+    others = {side: got for side, ep, chat in (("baseline", base, base_chat),
+                                               ("candidate", cand, cand_chat))
+              if (got := endpoints.answered_by_others(ep, chat))}
+    if others:
+        v["answered_by_another_model"] = others
+        for side, got in others.items():
+            print(f"NOTE: another model answered {sum(got.values())} of the {side}'s calls "
+                  f"({', '.join(sorted(got))}). Unless you asked for an alias, those answers are not "
+                  "from the model this verdict names", file=sys.stderr)
     if res.refused:  # the reason first; no receipt, because nothing was judged
         print(f"refused before spend: {res.refused}", file=sys.stderr)
         return _exit(v), v  # 3: the decision is refused_before_spend

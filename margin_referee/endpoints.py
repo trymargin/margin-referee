@@ -25,6 +25,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Optional
@@ -227,6 +228,33 @@ def _bedrock_body(messages: list, max_tokens: int, temperature: float) -> dict:
     return {**body, "system": system} if system else body
 
 
+def _named(model: str) -> str:
+    """A model name for comparing: no provider prefix, no routing suffix (``:free``), dots and
+    dashes alike. Any other ``:`` part stays: it tells two fine-tunes or two sizes apart."""
+    name = re.sub(r":(free|nitro|floor|online|exacto|extended|thinking)$", "", model)
+    return name.split("/")[-1].replace(".", "-").lower()
+
+
+def same_model(asked: str, answered: str) -> bool:
+    """Whether two names are one model. A date or build number on ONE of them is the same
+    model spelled out (``gpt-6`` answers as ``gpt-6-2026-05-01``); two different ones are two."""
+    a, b = _named(asked), _named(answered)
+    date = r"(-\d{8}|-\d{4}-\d{2}-\d{2}|-\d{4}|-\d{3}|(-v\d+)?@\d{8})$"
+    return a == b or re.sub(date, "", a) == b or a == re.sub(date, "", b)
+
+
+def answered_by_others(ep: Endpoint, chat) -> dict:
+    """``{model: calls}`` for the calls another model answered. A provider or router can hand a
+    refused or failed call to an older model, and the grade is then not about the model asked for.
+    Azure answers with the model behind a deployment's own name, and ``~`` or ``openrouter/``
+    asks for whichever model is picked, so none of these is compared; Bedrock names no model."""
+    names = list(getattr(chat, "answered", ()))   # a caller's own chat function keeps none
+    if not names or ep.kind == "azure_openai" or (
+            ep.kind == "openrouter" and ep.model.startswith(("~", "openrouter/"))):
+        return {}
+    return dict(Counter(m for m in names if not same_model(ep.model, m)))
+
+
 def chat_for(ep: Endpoint):
     """A ``chat`` callable shaped like ``providers.openrouter.chat`` for the replay. The OpenRouter
     routing policy kwargs are accepted and ignored: the call goes to the customer's own account."""
@@ -260,6 +288,8 @@ def chat_for(ep: Endpoint):
                 if ep.host:  # pin the host: no silent fallback to another seller of the model
                     body["provider"] = {"order": [ep.host], "allow_fallbacks": False}
             d = _post(ep.url, ep.headers, body, timeout_s)
+            if isinstance(d.get("model"), str) and _NAME.fullmatch(d["model"]):
+                chat.answered.append(d["model"])
             choice = (d.get("choices") or [{}])[0]
             text = ((choice.get("message") or {}).get("content")) or ""
             calls = (choice.get("message") or {}).get("tool_calls") or []
@@ -278,6 +308,7 @@ def chat_for(ep: Endpoint):
         return SimpleNamespace(text=text, cost_usd=cost, finish_reason=finish, input_tokens=tin,
                                output_tokens=tout, cache_read_tokens=0, model=ep.label,
                                tool_calls=calls)
+    chat.answered = []   # the model each reply names; append is safe across threads
     return chat
 
 
