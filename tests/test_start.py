@@ -84,6 +84,19 @@ def test_a_file_name_cannot_add_to_the_command_an_agent_runs(tmp_path, capsys):
     assert name not in said.replace(shlex.quote(name), "")               # never bare
 
 
+def test_a_skipped_name_is_counted_and_an_odd_parent_folder_skips_nothing(tmp_path, capsys):
+    body = "\n".join(json.dumps({"id": f"c{i}", **CASE}) for i in range(100))
+    root = tmp_path / "my\u202frepo"                       # macOS puts this space in names
+    root.mkdir()
+    (root / "bad\u202fname.jsonl").write_text(body)
+    (root / "run\u202f.eval").write_text("")
+    (root / "Icon\r").write_text("")                         # never could hold cases
+    out, said = _start(root, capsys)
+    assert out["unread"] == 2 and "no test cases found, but 2 data file" in said and "bad" not in said
+    (root / "good.jsonl").write_text(body)
+    assert [c["file"] for c in _start(root, capsys)[0]["cases"]] == ["good.jsonl"]
+
+
 def test_the_commands_match_how_the_tool_was_run(tmp_path, capsys, monkeypatch):
     repo = _repo(tmp_path, 100)
     monkeypatch.setenv("UV", "/opt/homebrew/bin/uv")

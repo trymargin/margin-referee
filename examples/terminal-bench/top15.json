@@ -1,0 +1,166 @@
+{
+"source": "Harbor Hub, the jobs named in harbor-framework/terminal-bench leaderboard/submissions (Apache-2.0)",
+"board": "Terminal-Bench 4.1",
+"read": "2026-12-22",
+"what": "model, agent, score on the board, then runs passed out of 5 on each task, in the order of tasks",
+"tasks": [
+"atrx-vep-crispr",
+"batched-eval-parity",
+"biped-contact-dynamics",
+"bun-sourcemap-leak",
+"cad-model",
+"cargo-flight-dispatch",
+"coq-block-bound",
+"ctr-optimization",
+"cumulative-layout-shift",
+"data-anonymization",
+"distributed-dedup",
+"embedding-drift-monitor",
+"fin-saccr-rwa",
+"foodstuff-beta-activity",
+"formal-crypto",
+"fp8-rmsnorm-gemm",
+"freecad-impeller",
+"freecad-platform-drawing",
+"freecad-spring-clip",
+"freight-dispatch-shift",
+"glycan-ms2-elucidation",
+"gsea-proteomics",
+"heat-pump-warranty",
+"hof-topology-interpenetration",
+"html-js-filter",
+"interleaved-vigenere",
+"intrastat-meldung",
+"jax-speedrun-gpu",
+"ks-solver-cpp",
+"kv-live-surgery",
+"lake-temp-glm",
+"layout-config-recreation",
+"layout-config-recreation2",
+"legacy-utility-triage",
+"live-database-cutover",
+"math-eval-grader",
+"medical-claims-processing",
+"mp-checkpoint-consolidation",
+"music-harmony",
+"mvcc-lsm-compaction",
+"nextjs-performance",
+"ontology-kg-querying",
+"payments-pipeline-fix",
+"photonic-waveguide-routing",
+"pretrain-shard-corruption",
+"production-planning",
+"protein-autointerp-disulfide",
+"react-lead-form",
+"retro-console-soc",
+"risk-scorer-replay",
+"roy-polymorph-cn",
+"rs-archive-clone",
+"satb-audio-transcription",
+"session-window-debug",
+"sglang-qwen-burst",
+"shadow-relay",
+"sound-change-cascade",
+"takens-embedding-lean",
+"telecom-entity-resolution",
+"uefi-bootkit",
+"vba-userform-port",
+"vf2-speedup-networkx",
+"vllm-deepseek-streaming",
+"vpp-loss-divergence",
+"wal-recovery-ordering",
+"wdm-design"
+],
+"rows": [
+[
+"Fusion",
+"GitHub Copilot",
+71.21,
+"554050535055304505400555454513345553354550555105555554145555010525"
+],
+[
+"Opus 5.6",
+"Claude Code",
+70.3,
+"245052555055400505500555550553555555052540555405550555155551150135"
+],
+[
+"Sonnet 5.6",
+"Claude Code",
+69.39,
+"255050545055505505500505553153555543051540555205555552055553320525"
+],
+[
+"GPT-6.3 Astra",
+"Codex",
+68.18,
+"405050555055505505500055002355555555053250555403550554055554150555"
+],
+[
+"Fable 5.2",
+"Claude Code",
+65.76,
+"315050555045504505500535551440455425450550535305551450055552140515"
+],
+[
+"Gemini 4 Carbon",
+"Antigravity CLI",
+64.55,
+"043050555045500505500535553234225432053540555050555544345551310525"
+],
+[
+"GPT-6.2 Astra",
+"Codex",
+62.12,
+"015050554055500505500045121155535555052550555001550455055554050525"
+],
+[
+"GPT-6.2 Sol",
+"Codex",
+61.52,
+"054050535055500505100055423054335553053540455001551555055555050325"
+],
+[
+"Gemini 4 Neon",
+"Antigravity CLI",
+61.21,
+"152050553055501405500555350324255035055550555105553541005551040514"
+],
+[
+"Gemini Helium",
+"Antigravity CLI",
+60.61,
+"042050522055305305100455545112205135051050555504523552355553351535"
+],
+[
+"Kimi K3.1 Pro",
+"Claude Code",
+59.7,
+"545023424015520413300255431023225304555500234504452455344325134524"
+],
+[
+"DeepSeek V4.1 Flash 1214",
+"Claude Code",
+56.97,
+"545030524005402504200004134001145345054310555455521451154544340535"
+],
+[
+"Gemini 4 Hydrogen",
+"Antigravity CLI",
+56.36,
+"052050521055305405500435335004005243054540555105505541055550220505"
+],
+[
+"Gemini 4 Argon",
+"Antigravity CLI",
+55.45,
+"403050544035505505200054450000055540252050455042540450455552300505"
+],
+[
+"GPT-6.1 Terra",
+"Codex",
+53.33,
+"003040554020400205000055250041205534054540555022550553055553250425"
+]
+]
+}

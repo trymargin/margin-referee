@@ -35,8 +35,10 @@ CASE_LINE = '{"id": "refund-1", "input": "what the model is sent", "check": "con
             '"expected": "the right answer"}'
 
 
-def _files(root: pathlib.Path):
-    """Files under ``root`` in a stable order, without hidden or vendored folders."""
+def _files(root: pathlib.Path, found: dict):
+    """Files under ``root`` in a stable order, without hidden or vendored folders. A file that
+    could matter but whose name we will not print is only counted, in ``found["unread"]``: the
+    name is the repository's text and an agent reads what we print."""
     n = 0
     for folder, dirs, names in os.walk(root):
         dirs[:] = sorted(d for d in dirs if d not in SKIP and not d.startswith("."))
@@ -45,7 +47,9 @@ def _files(root: pathlib.Path):
             if n > MAX_FILES:
                 return
             path = pathlib.Path(folder, name)
-            if not str(path).isprintable():   # a line break in a name could pose as our text
+            if not str(path.relative_to(root)).isprintable():   # a line break in a name could pose as our text
+                if path.suffix.lower() in {".jsonl", ".json", ".eval"} or name.startswith("promptfooconfig"):
+                    found["unread"] += 1
                 continue
             try:
                 if path.is_file() and not path.is_symlink() and path.stat().st_size <= MAX_BYTES:
@@ -76,9 +80,9 @@ def _saved_run(path: pathlib.Path, text: str) -> Optional[str]:
 def look(root: pathlib.Path) -> dict:
     """What is here: case files with how many rows can be graded, saved eval runs, eval configs
     that have not been run, and the model names in the code."""
-    found: dict = {"cases": [], "saved_runs": [], "configs": [], "models": []}
+    found: dict = {"cases": [], "saved_runs": [], "configs": [], "models": [], "unread": 0}
     models: Counter = Counter()
-    for path in _files(root):
+    for path in _files(root, found):
         name = str(path.relative_to(root))
         suffix = path.suffix.lower()
         if path.name.startswith("promptfooconfig."):
@@ -146,6 +150,10 @@ def next_step(found: dict) -> str:
         return (f"{shlex.quote(found['configs'][0]['file'])} has not been run here. Run it on the model you use "
                 "now and the one you want, save the results as JSON, then "
                 f"`{me} check results.json --source promptfoo`")
+    if found["unread"]:
+        return (f"no test cases found, but {found['unread']} data file(s) were skipped because their name "
+                "or folder holds a character that cannot be shown safely. If one holds your cases or "
+                f"saved results, rename it or its folder and run `{me} start` again")
     return (f"there are no test cases here yet. Save about {need} real inputs with the right "
             f"answer for each, one JSON object per line in cases.jsonl, like {CASE_LINE}. Have a "
             f"person confirm the answers, then run `{me} start` again")
@@ -187,7 +195,8 @@ def _find(rows: list[dict], model: str) -> Optional[dict]:
 
 def suggest(rows: list[dict], model: str, *, limit: int = 2, any_price: bool = False) -> dict:
     """Up to ``limit`` models to try against ``model``: its own lab's newest, then the newest from
-    others, one per lab, from the known labs, text answers, no listed end date, and no dearer than ``model`` unless ``any_price``.
+    others, one per lab, from the known labs, text answers, no listed end date, and no dearer than
+    ``model`` unless ``any_price``.
     ``model`` having an end date of its own also lifts the price rule: it has to be replaced."""
     base = _find(rows, model)
     if base is None:
