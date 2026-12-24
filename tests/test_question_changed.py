@@ -186,6 +186,19 @@ def test_mlflow_compares_the_live_expectation_not_one_it_overrode():
     assert v["quality"] == "holds" and v["questions"]["changed"] == 0
 
 
+def test_mlflow_reads_every_live_expectation_under_one_name():
+    def rows(first):
+        return [{**r, "assessments": [
+            {"assessment_name": "expected_response", "expectation": {"value": f"{first}{i}"}},
+            {"assessment_name": "expected_response", "expectation": {"value": "C"}}]}
+            for i, r in enumerate(mlflow("b", ask))]
+    assert mlflow_eval.compare(rows("A"), rows("A"), scorer="s")["questions"]["changed"] == 0
+    flipped = [{**r, "assessments": r["assessments"][::-1]} for r in rows("A")]
+    assert mlflow_eval.compare(rows("A"), flipped, scorer="s")["questions"]["changed"] == 0
+    v = mlflow_eval.compare(rows("A"), rows("B"), scorer="s")
+    assert v["questions"]["changed"] == N and v["decision"] == "not_enough_evidence"
+
+
 def test_langsmith_reference_answers_are_compared_when_both_exports_have_them():
     def side(name, a):
         return {**ls(name, ask), "examples": [{"id": f"e{i}", "outputs": {"a": f"{a}{i}"}}

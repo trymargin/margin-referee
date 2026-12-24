@@ -199,7 +199,8 @@ def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_
             "issuer": issuer,
             "createdAt": created_at,
             "assuranceLevel": assurance_level,
-            "nonClaims": list(NON_CLAIMS) + [RERUN_NON_CLAIM if rerun else CASE_ONLY_NON_CLAIM],
+            "nonClaims": list(NON_CLAIMS) + [RERUN_NON_CLAIM if rerun else CASE_ONLY_NON_CLAIM]
+            + ([str(v["scope"])] if v.get("scope") and not v.get("scope_complete") else []),
             **({"rerunVariance": {"included": bool(rerun.get("included")),
                                   "runsPerSide": rerun.get("runs_per_side"),
                                   "sdPoints": rerun.get("sd_points")}} if rerun else {}),

@@ -104,12 +104,18 @@ def expected(row: dict):
     """What the row expected: ``genai.evaluate`` keeps expectations as assessments, and
     ``mlflow.evaluate`` as a column. None when it records none."""
     found = _json(row.get("assessments"))
-    out = {str(a.get("assessment_name") or a.get("name")): _expectation(a["expectation"])
-           for a in (found if isinstance(found, list) else [])
-           # an expectation another one overrode stays in the trace with ``valid`` false; the
-           # scorer read below skips it the same way, and only the live one was asked
-           if isinstance(a, dict) and a.get("expectation") is not None
-           and a.get("valid") is not False}
+    named: dict = {}
+    for a in found if isinstance(found, list) else []:
+        # an expectation another one overrode stays in the trace with ``valid`` false; the
+        # scorer read below skips it the same way, and only the live one was asked
+        if isinstance(a, dict) and a.get("expectation") is not None \
+                and a.get("valid") is not False:
+            named.setdefault(str(a.get("assessment_name") or a.get("name")), []).append(
+                _expectation(a["expectation"]))
+    # two live expectations under one name are both part of the question, not the last one
+    # (sorted, since MLflow does not promise an order across runs)
+    out = {k: v[0] if len(v) == 1 else sorted(v, key=lambda x: json.dumps(
+        x, sort_keys=True, default=str)) for k, v in named.items()}
     out.update({c: _json(row[c]) for c in ("expectations", "ground_truth", "targets", "target",
                                            "expected_response")
                 if row.get(c) not in (None, "")})
