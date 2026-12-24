@@ -186,11 +186,25 @@ def load(path: str, get=None) -> list:
     return _LIVE[path][0]
 
 
+def _structured(v):
+    """Langfuse returns an object input as a JSON string (``"{\\"message\\": ...}"``, measured on a
+    self-hosted Langfuse v4, 2026-12-24), so a case id printed as double-escaped JSON. An object or
+    list written as a string reads as itself; any other string stays as it was. Two strings that parse
+to the same value (``'{"a":1}'`` and ``'{ "a": 1 }'``) are then one case."""
+    if isinstance(v, str) and v[:1] in "{[":
+        try:
+            got = json.loads(v)
+        except (ValueError, RecursionError):  # a string nested past the parser's depth stays text
+            return v
+        return got if isinstance(got, (dict, list)) else v
+    return v
+
+
 def key(item: dict) -> Optional[str]:
     if item.get("input") in (None, ""):
         return None
-    return "input:" + json.dumps([item["input"], item.get("expectedOutput")], sort_keys=True,
-                                 default=str)
+    return "input:" + json.dumps([_structured(item["input"]), _structured(item.get("expectedOutput"))],
+                                 sort_keys=True, default=str)
 
 
 def _outcome(item: dict, scorer: str, threshold: float):
@@ -236,7 +250,11 @@ def _labels(items: list, read) -> dict:
 
 
 def _critical(e: dict) -> bool:
-    return isinstance(e["metadata"], dict) and e["metadata"].get("critical") is True
+    """Langfuse keeps metadata values as strings: a dataset item created with ``{"critical": True}``
+    comes back from ``/api/public/experiment-items`` as ``{"critical": "true"}`` (measured on a
+    self-hosted Langfuse v4, 2026-12-24). Reading only ``True`` dropped every critical segment."""
+    m = e["metadata"]
+    return isinstance(m, dict) and (m.get("critical") is True or m.get("critical") == "true")
 
 
 def outputs(items: list) -> list:

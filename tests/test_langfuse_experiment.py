@@ -161,3 +161,39 @@ def test_segments_groups_and_critical_cases_come_from_the_dataset_items_metadata
     base["data"][0]["metadata"]["critical"] = True
     assert lf._labels(base["data"], lf._critical) == {lf.key(base["data"][0]): True}
     assert lf._labels(page([True])["data"], lf._critical) == {}
+
+
+def test_a_critical_flag_langfuse_returned_as_the_string_true_still_vetoes_the_ship():
+    """2026-12-24, on a real self-hosted Langfuse v4: an item created with ``"critical": True`` came
+    back from /api/public/experiment-items as ``"critical": "true"``, and a candidate that newly
+    failed a critical case was judged as if nothing were critical."""
+    def side(values, name, flag):
+        p = page(values, name=name)
+        p["data"][0]["experimentItemMetadata"] = {"critical": flag}
+        return p
+    # 400 cases: the candidate newly fails case 0 and fixes 30 others, so it ships on the score
+    base = [True] + [False] * 30 + [True] * 369
+    cand = [False] + [True] * 399
+    assert check(side(base, "old", "false"), side(cand, "new", "false"))["decision"] == "ship"
+    v = check(side(base, "old", "true"), side(cand, "new", "true"))
+    assert v["decision"] == "do_not_ship" and v["critical_cases"]["newly_failed"] == 1
+    for flag, want in (("true", True), (True, True), ("false", None), ("yes", None), ("True", None)):
+        one = side([True], "x", flag)["data"]
+        assert lf._labels(one, lf._critical).get(lf.key(one[0])) is want
+
+
+def test_an_object_input_langfuse_returned_as_a_json_string_pairs_and_prints_as_the_object():
+    """2026-12-24, on a real self-hosted Langfuse v4: ``input`` came back as the string
+    ``'{"message": "..."}'``, and every lost case printed as double-escaped JSON."""
+    as_text = page([True] * N, name="old")
+    for r in as_text["data"]:
+        r["input"] = json.dumps(r["input"])
+    v = check(as_text, page([True] * N, name="new"))
+    assert v["cases"] == N and v["unanswered"] == 0 and v["lost"] == 0
+    assert lf.key(as_text["data"][0]) == lf.key(page([True], name="new")["data"][0])
+    assert "\\\"" not in lf.key(as_text["data"][0])
+    # a plain string, or one that only looks like JSON, is read as written
+    assert lf.key({"input": "42", "expectedOutput": "7"}) == 'input:["42", "7"]'
+    assert lf.key({"input": "{not json", "expectedOutput": None}) == 'input:["{not json", null]'
+    deep = "[" * 200000
+    assert lf.key({"input": deep, "expectedOutput": None}) == "input:" + json.dumps([deep, None])

@@ -1044,7 +1044,8 @@ margin-referee check no-skill.json skill-v2.json --source langfuse --scorer corr
 ```
 
 A dataset item's metadata can name its `segment`, its `group` and `"critical": true`, read as in the
-other sources; they are exported only with `itemMetadata` in `fields`. Add `--langfuse-project https://cloud.langfuse.com/project/<id>`, copied from your browser, and each
+other sources (Langfuse hands metadata back as strings, so `"critical": "true"` counts too, and an
+object `input` it returns as a JSON string is read as the object); they are exported only with `itemMetadata` in `fields`. Add `--langfuse-project https://cloud.langfuse.com/project/<id>`, copied from your browser, and each
 lost case in the verdict links to its trace (`case_links`). A saved export carries no project id,
 so for a file without the address no case is linked.
 
