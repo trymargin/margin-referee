@@ -255,3 +255,15 @@ def test_what_the_receipt_cannot_know_it_says_is_not_recorded():
         said = receipt.INDEPENDENCE[level]
         assert said["casesAndGraderFrom"].startswith("not recorded")
         assert said["paidBy"].startswith("not recorded")
+
+
+def test_a_receipt_says_who_supplied_the_test_only_when_told():
+    def who(v):
+        return receipt.statement(v, baseline="a", candidate="b", issuer="x",
+                                 assurance_level="run-by-margin", created_at="")[
+            "predicate"]["independence"]["casesAndGraderFrom"]
+    assert who({}).startswith("not recorded")
+    assert who({"supplied": {"cases": "nobody"}}).startswith("not recorded")
+    said = who({"supplied": {"cases": "both", "grader": "team"}})
+    assert "Margin and the team being checked" in said and "part or all of the test" in said
+    assert "Margin supplied" not in who({"supplied": {"cases": "team", "grader": "team"}})

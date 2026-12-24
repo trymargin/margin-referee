@@ -32,6 +32,7 @@ NON_CLAIMS = (
     "the case passed, not that a person would accept the work.",
     "It does not prove the suite covers the situations the change will meet in production.",
     "It does not record or replace the human decision to ship.",
+    "It is not a certification or an attestation of compliance.",
 )
 
 #: Who ran the check, who paid, who chose what it was judged on and who saw it first, for each
@@ -48,7 +49,9 @@ _SAW = (f"Margin and {_TEAM}. The team cannot edit a signed receipt, but it can 
         "share one")
 INDEPENDENCE = {
     "self-run": {"ranBy": _TEAM, "paidBy": f"nobody: {_TEAM} ran the open-source tool itself",
-                 "casesAndGraderFrom": _TEAM, "sawTheResultFirst": _TEAM,
+                 "casesAndGraderFrom": f"not recorded: {_TEAM} ran the tool, which does not "
+                                       "ask who wrote them",
+                 "sawTheResultFirst": _TEAM,
                  "notKnown": f"{_SHARED}; nothing here was checked by anyone else"},
     "run-by-margin": {"ranBy": "Margin", "paidBy": _MARGIN_PAID,
                       "casesAndGraderFrom": _MARGIN_CASES, "sawTheResultFirst": _SAW,
@@ -130,6 +133,43 @@ def adjustments(v: dict) -> dict:
             if isinstance(e, dict) and e.get("adjusted")}
 
 
+#: Who can have supplied the cases or the grader (``supplied`` on a verdict).
+SUPPLIERS = {"team": _TEAM, "margin": "Margin", "both": f"Margin and {_TEAM}"}
+
+
+def clean_supplied(said) -> dict:
+    """``said`` checked: who wrote the cases and the grader. ``{}`` when not said; ``ValueError``
+    when it names anything else."""
+    if said is None:
+        return {}
+    if not isinstance(said, dict) or not said or set(said) - {"cases", "grader"} or not all(
+            isinstance(x, str) and x in SUPPLIERS for x in said.values()):
+        raise ValueError("supplied names who wrote the cases and the grader: "
+                         "{\"cases\": ..., \"grader\": ...}, each team, margin or both")
+    return dict(said)
+
+
+def supplied(v: dict) -> Optional[str]:
+    """Who wrote the cases and the grader, when whoever ran the check said so; else None."""
+    try:
+        said = clean_supplied(v.get("supplied"))
+    except ValueError:  # a hand-made file: nothing readable was stated
+        return None
+    who = {k: SUPPLIERS[x] for k, x in said.items()}
+    if not who:
+        return None
+    text = "stated by whoever ran the check, not verified: " + "; ".join(
+        f"the {k} came from {who[k]}" if k in who else f"who supplied the {k} is not recorded"
+        for k in ("cases", "grader"))
+    margin = [k for k in ("cases", "grader") if said.get(k) in ("margin", "both")]
+    return text + (". Margin supplied part or all of the test this verdict rests on" if margin else "")
+
+
+def _independence(v: dict, level: str) -> Optional[dict]:
+    base, said = INDEPENDENCE.get(level), supplied(v)
+    return {**base, "casesAndGraderFrom": said} if base and said else base
+
+
 def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_level: str,
               created_at: str, verdict_id: Optional[str] = None,
               cases_digest: Optional[str] = None) -> dict:
@@ -190,7 +230,7 @@ def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_
             "releaseRules": release_rules(v),
             "casesDigest": cases_digest,
             "refereeVersion": __version__,
-            "independence": INDEPENDENCE.get(assurance_level),
+            "independence": _independence(v, assurance_level),
             # Present only when the source could compare them (MAR-2442).
             **({"questions": {"onBothSides": q.get("on_both_sides"),
                               "compared": q.get("compared"), "changed": q.get("changed")}}
