@@ -347,6 +347,7 @@ TOKENS, NO_TEMP, TOOLS_OFF = ("max_completion_tokens instead of max_tokens", "no
 #: Not a change: an effort nobody could confirm the model takes. It belongs beside them, because
 #: it is what a reader of the result has to know about the request.
 UNSURE = "reasoning effort asked for, not confirmed"
+UNSURE_TEMP = "temperature 0 asked for, not confirmed"
 _ADJUST = {
     TOKENS: r"Unsupported parameter: 'max_tokens' .*max_completion_tokens",
     NO_TEMP: r"Unsupported (?:parameter|value): 'temperature' ",
@@ -359,23 +360,44 @@ def _listing() -> dict:
     return {m["id"]: m for m in _get("https://openrouter.ai/api/v1/models", {})}
 
 
+@functools.lru_cache(maxsize=256)
+def _hosts(model: str) -> list:
+    return _get(f"https://openrouter.ai/api/v1/models/{model}/endpoints", {})["endpoints"]
+
+
+def _each_host(ep: Endpoint, listed: str) -> list:
+    """What each host that could answer this endpoint's calls takes: the pinned one (a slug such as
+    ``google-vertex`` covers its regions), or every host of the model. Empty for a host that lists
+    nothing: it cannot say, so it confirms nothing."""
+    return [set(h.get("supported_parameters") or []) for h in _hosts(listed)
+            if not ep.host or f"{h.get('tag')}/".lower().startswith(ep.host.lower() + "/")]
+
+
 def _check_listed(ep: Endpoint) -> None:
     """Hold the settings against OpenRouter's own list, once, before the first call. OpenRouter
     drops a setting a model lacks without saying so, and the verdict would then name one that was
     never used. So a missing temperature is left out and said, and an effort the model does not
-    take is refused. A list that cannot be read, or cannot say, refuses nothing: the effort is then
-    reported as asked for only."""
+    take is refused. A list that cannot be read, or cannot say, refuses nothing: the setting is then
+    reported as asked for only. So is one that only some of the hosts take: on 2026-12-24 nine
+    models listed a temperature that a host of theirs did not (Gemini 3.6 to 3.8 Flash on Vertex,
+    Kimi K3 on Bedrock)."""
     if "listed" in ep.confirmed:
         return
-    m = None
-    if ep.kind == "openrouter":
+    m, hosts = None, []
+    router = urllib.parse.urlparse(ep.url).hostname == "openrouter.ai"  # by either kind
+    if router:
         try:
             m = _listing().get(ep.model) or _listing().get(ep.model.split(":")[0])
+            hosts = _each_host(ep, m["id"]) if m else []
         except Exception:  # noqa: BLE001, S110 - an unreadable list confirms nothing
             pass
     takes = (m or {}).get("supported_parameters") or []
-    if takes and "temperature" not in takes:
+    if takes and "temperature" not in takes or hosts and all(
+            h and "temperature" not in h for h in hosts):
         ep.adjusted.add(NO_TEMP)
+    elif router and takes_temperature(ep.model) and not (
+            hosts and all("temperature" in h for h in hosts)):
+        ep.adjusted.add(UNSURE_TEMP)
     if ep.reasoning:
         can = ((m or {}).get("reasoning") or {}).get("supported_efforts")
         if takes and "reasoning" not in takes and not can:
@@ -383,7 +405,7 @@ def _check_listed(ep: Endpoint) -> None:
         if can and ep.reasoning not in can:
             raise RuntimeError(f"{ep.model} does not take reasoning effort {ep.reasoning} on "
                                f"OpenRouter; it takes {', '.join(can)}")
-        if not can:
+        if not can or not (hosts and all("reasoning" in h for h in hosts)):
             ep.adjusted.add(UNSURE)
     ep.confirmed["listed"] = True
 
@@ -553,6 +575,8 @@ def describe(ep: Optional[Endpoint]) -> Optional[dict]:
     if NO_TEMP in ep.adjusted:
         sampling = "the model's default (it takes no temperature 0 there)" + (
             "; temperature 0 for tool calls" if TOOLS_OFF in ep.adjusted else "")
+    elif UNSURE_TEMP in ep.adjusted:
+        sampling = "temperature 0 asked for; OpenRouter does not confirm every host used it"
     adjusted = {"adjusted": sorted(ep.adjusted)} if ep.adjusted else {}
     if ep.reasoning:
         adjusted["reasoning_effort"] = ep.reasoning

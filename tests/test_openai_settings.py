@@ -146,10 +146,16 @@ def test_the_changes_share_one_time_limit(monkeypatch):
 
 
 #: The two shapes in OpenRouter's /api/v1/models, read 2026-12-23.
-LISTED = {"openai/gpt-6-luna": {"supported_parameters": ["reasoning"], "reasoning": {
+LISTED = {"openai/gpt-6-luna": {"id": "openai/gpt-6-luna", "supported_parameters": ["reasoning"], "reasoning": {
     "supported_efforts": [
     "max", "xhigh", "high", "medium", "low", "none"], "default_effort": "medium"}},
-    "openai/gpt-4.1": {"supported_parameters": ["temperature"]}}
+    "openai/gpt-4.1": {"id": "openai/gpt-4.1", "supported_parameters": ["temperature"]}}
+
+
+@pytest.fixture(autouse=True)
+def _one_host_that_takes_what_the_model_lists(monkeypatch):
+    monkeypatch.setattr(endpoints, "_hosts", lambda model: [
+        {"tag": "openai", "supported_parameters": LISTED[model]["supported_parameters"]}])
 
 
 def _parse(**d):
@@ -263,3 +269,46 @@ def test_the_exact_id_is_read_first_and_a_router_is_not_refused(monkeypatch):
     auto = _parse(model="openrouter/auto", reasoning_effort="low")
     endpoints._check_listed(auto)
     assert endpoints.UNSURE in auto.adjusted
+
+
+VERTEX = {"tag": "google-vertex/global", "supported_parameters": ["reasoning"]}
+STUDIO = {"tag": "google-ai-studio", "supported_parameters": ["temperature", "reasoning"]}
+
+
+@pytest.mark.parametrize("host,hosts,said,note", [
+    ("google-vertex", [VERTEX, STUDIO], "the model's default", "no temperature"),
+    ("google-ai-studio", [VERTEX, STUDIO], "temperature 0", None),
+    ("", [VERTEX, STUDIO], "temperature 0 asked for", endpoints.UNSURE_TEMP),
+    ("google", [VERTEX, STUDIO], "temperature 0 asked for", endpoints.UNSURE_TEMP),
+    ("", [STUDIO, {"tag": "silent"}], "temperature 0 asked for", endpoints.UNSURE_TEMP),
+    ("silent", [STUDIO, {"tag": "silent"}], "temperature 0 asked for", endpoints.UNSURE_TEMP),
+    ("", None, "temperature 0 asked for", endpoints.UNSURE_TEMP)])
+def test_the_temperature_said_is_the_one_the_host_takes(monkeypatch, host, hosts, said, note):
+    """Gemini 3.8 Flash lists a temperature, and its Vertex host takes none (read 2026-12-24)."""
+    monkeypatch.setattr(endpoints, "_listing", lambda: {"google/g": {
+        "id": "google/g", "supported_parameters": ["temperature", "reasoning"],
+        "reasoning": {"supported_efforts": ["low"]}}})
+    monkeypatch.setattr(endpoints, "_hosts", lambda model: hosts if hosts else 1 / 0)
+    ep = _parse(model="google/g", **({"provider": host} if host else {}))
+    endpoints._check_listed(ep)
+    got = endpoints.describe(ep)
+    assert got["sampling"].startswith(said) and (note or got["sampling"] == said)
+    assert got.get("adjusted") == ([note] if note else None)
+
+
+def test_an_effort_a_host_does_not_take_is_called_asked_for(monkeypatch):
+    monkeypatch.setattr(endpoints, "_listing", lambda: LISTED)
+    monkeypatch.setattr(endpoints, "_hosts", lambda model: [
+        {"tag": "a", "supported_parameters": ["reasoning"]},
+        {"tag": "b", "supported_parameters": ["seed"]}])
+    ep = _parse(reasoning_effort="low")
+    endpoints._check_listed(ep)
+    assert endpoints.UNSURE in ep.adjusted
+
+
+def test_openrouter_reached_as_a_plain_compatible_address_is_read_too(monkeypatch):
+    monkeypatch.setattr(endpoints, "_listing", lambda: LISTED)
+    ep = endpoints.Endpoint("openai_compatible", "https://openrouter.ai/api/v1/chat/completions",
+                            "openai/gpt-6-luna", 1.0, 2.0, {})
+    endpoints._check_listed(ep)
+    assert endpoints.describe(ep)["sampling"].startswith("the model's default")

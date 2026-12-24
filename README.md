@@ -1190,7 +1190,9 @@ what a person decided to ship.
   off: `replay` changes the setting the endpoint names. To choose the reasoning effort yourself, pass
   `--candidate-reasoning none` (or `"reasoning_effort"` in the endpoint JSON): test the one you
   will ship. On OpenRouter it also
-  leaves out a temperature the model does not take, by OpenRouter's own list. The summary, the result (`adjusted`) and the
+  reads OpenRouter's own list for the model and for each host that could answer: a temperature none
+  of them takes is left out, and one that only some take, or that cannot be confirmed, is reported as
+  asked for. Pin a host with `"provider"` to know which you get. The summary, the result (`adjusted`) and the
   receipt (`requestAdjustments`) say which. Azure's `azure_openai` address predates the reasoning
   setting, so for tool cases, or to choose an effort, on a newer model use `openai_compatible` with
   `https://<resource>.openai.azure.com/openai/v1`. The price:
