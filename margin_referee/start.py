@@ -23,7 +23,8 @@ MODELS_URL = "https://openrouter.ai/api/v1/models"
 SKIP = {"node_modules", "venv", "env", "dist", "build", "target", "vendor", "site-packages",
         "__pycache__"}
 MAX_FILES, MAX_BYTES = 20_000, 20_000_000
-CODE = {".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".go", ".rb", ".java", ".kt", ".rs", ".cs",
+CODE = {".py", ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".go",
+        ".rb", ".java", ".kt", ".rs", ".cs",
         ".php", ".yaml", ".yml", ".toml", ".json"}
 _MODEL = re.compile(r"""["'`:=\s/](gpt-\d[\w.\-]*|o[134](?:-mini|-pro)?|claude-[\w.\-]*\d[\w.\-]*|"""
                     r"""gemini-\d[\w.\-]*)(?=["'`\s,;)\]}]|$)""", re.M)
