@@ -132,6 +132,17 @@ def key(sample: dict) -> str:
     return f"sample:{sample.get('id')}"
 
 
+def _sent(x):
+    """A sample's input without what Inspect fills in anew on every run: a chat message's ``id``,
+    ``source`` and ``metadata``. Everything else stays, so a field not known here (a tool
+    message's ``error`` is sent to the model in place of its content, and so is some of a content
+    part's ``internal``) reads as a changed question, never as the same one."""
+    if not isinstance(x, list):
+        return x
+    return [{k: v for k, v in m.items() if v is not None and k not in ("id", "source", "metadata")}
+            if isinstance(m, dict) and "role" in m else m for m in x]
+
+
 def per_sample(log: dict, scorer: str, threshold: float) -> dict:
     """``{case: [(outcome, cost, epoch), ...]}``, one entry per epoch. The outcome is 1.0, 0.0,
     or the reason the sample is unanswered."""
@@ -211,7 +222,8 @@ def compare(baseline: dict, candidate: dict, *, scorer: str, threshold: float = 
         scored_by=scoring.UNKNOWN,  # an Inspect scorer is a code check or a model grader, and the log does not say which
         critical=critical, stopped="; ".join(notes), rules=rules, rule_fails=fails,
         questions=tuple(experiments.asked(
-            (key(s), [s["input"], s["choices"]] if s.get("choices") else s.get("input"),
+            (key(s), [_sent(s["input"]), s["choices"]] if s.get("choices")
+             else _sent(s.get("input")),
              s.get("target")) for s in log.get("samples") or []
             if isinstance(s, dict) and s.get("id") is not None) for log in (baseline, candidate)),
         cost_missing="not_recorded" if nothing else "unknown",

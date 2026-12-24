@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections import Counter
 from dataclasses import dataclass
 from statistics import median
@@ -341,6 +342,50 @@ def never_changes(results: list) -> dict:
                  cases=const[:20])
 
 
+#: Words that tell a model it is being tested, and made-up details real traffic does not carry.
+#: Kept to phrases that rarely mean anything else: a case is read by a person, not failed by this.
+TELLS = (
+    ("saying it is a test", re.compile(
+        r"\bthis is (?:only )?an? (?:test|eval(?:uation)?|benchmark)\b(?! of (?:our|my)\b)|\byou (?:are being|will be) "
+        r"(?:graded|evaluated|scored|tested)\b|\byour (?:answer|response|reply) will be "
+        r"(?:graded|evaluated|scored)\b", re.I)),
+    ("a made-up name or address", re.compile(
+        r"[\w.+-]+@example\.(?:com|org|net)\b|\bj(?:ohn|ane) doe\b|\blorem ipsum\b|"
+        r"\bacme (?:corp|inc|co)\b|\b123 main st|\b555-01\d\d\b(?!-)", re.I)),
+)
+
+
+def _texts(x) -> list:
+    """Every string a message's content holds, whatever its shape (text, or a list of parts)."""
+    if isinstance(x, str):
+        return [x]
+    return [t for v in (x.values() if isinstance(x, dict) else x if isinstance(x, list) else ())
+            for t in _texts(v)]
+
+
+def reads_like_a_test(cases: list) -> dict:
+    """Cases that give themselves away. Models behave differently when they can tell they are being
+    tested (METR, 2026-12-22), so a suite that looks like one can flatter a model. Only what the
+    model is sent is read, never the check or its expected value."""
+    if not cases:
+        return _not("reads like a test", "supply cases with inputs")
+    found: dict = {}
+    for c in cases:
+        sent = "\n".join(t for m in c.messages if isinstance(m, dict)
+                         for t in _texts(m.get("content")))
+        for why, pattern in TELLS:
+            if pattern.search(sent):
+                found.setdefault(why, []).append(c.id)
+    hit = sorted({cid for ids in found.values() for cid in ids})
+    says = "no case has any of the phrases or placeholders this looks for" if not hit else (
+        f"{len(hit)} of {len(cases)} cases may tell the model it is a test: "
+        + "; ".join(f"{why} in {len(ids)} ({', '.join(map(str, ids[:3]))}"
+                    f"{', …' if len(ids) > 3 else ''})"
+                    for why, ids in found.items())
+        + ". Reword them like real traffic, or read them and keep them on purpose")
+    return _line("reads like a test", "observation", len(hit), len(cases), says, cases=hit[:20])
+
+
 def duplicates(cases: list, floor: int) -> dict:
     if not cases:
         return _not("duplicate cases", "supply cases with inputs")
@@ -540,6 +585,7 @@ def checkup(cases: list, results: list, *, expected: Optional[list] = None,
              saturation(base_cases, base, candidates),
              never_changes(results),
              duplicates(cases, floor),
+             reads_like_a_test(cases),
              discrimination({m: v for m, v in strict.items() if v}),
              judge_agreement(results),
              segment_coverage(seg_of, tuple(critical), candidates),

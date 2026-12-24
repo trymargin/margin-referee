@@ -106,7 +106,10 @@ def expected(row: dict):
     found = _json(row.get("assessments"))
     out = {str(a.get("assessment_name") or a.get("name")): _expectation(a["expectation"])
            for a in (found if isinstance(found, list) else [])
-           if isinstance(a, dict) and a.get("expectation") is not None}
+           # an expectation another one overrode stays in the trace with ``valid`` false; the
+           # scorer read below skips it the same way, and only the live one was asked
+           if isinstance(a, dict) and a.get("expectation") is not None
+           and a.get("valid") is not False}
     out.update({c: _json(row[c]) for c in ("expectations", "ground_truth", "targets", "target",
                                            "expected_response")
                 if row.get(c) not in (None, "")})

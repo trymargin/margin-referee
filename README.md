@@ -1341,6 +1341,7 @@ when nothing blocks, 2 when something does. The old fields (`graded`, `needed`, 
 | saturation | never; at 100% it says only a loss can show | results |
 | cases that never fail or never pass | never; each with its run count | results |
 | duplicate cases | the exact copies hide a suite under the gate floor | the cases |
+| reads like a test | never: it names cases that say "you will be graded" or use example.com or John Doe. [METR](https://metr.org/blog/2026-12-22-anthropic-alignment-assessment/) saw models act differently when they could tell they were being tested | the cases |
 | discriminating power | never | results from two or more models |
 | judge agreement | the judge's TPR or TNR against people is under 0.8 | `judge_pass` and `human_pass`, 10 of each kind |
 | segment coverage | a `--critical` segment is under the cases it needs on its own | segment labels |

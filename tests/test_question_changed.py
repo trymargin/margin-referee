@@ -175,6 +175,17 @@ def test_mlflow_expected_answers_are_read_where_mlflow_puts_them(where):
     assert v["questions"]["changed"] == N and v["decision"] == "not_enough_evidence"
 
 
+def test_mlflow_compares_the_live_expectation_not_one_it_overrode():
+    """MLflow keeps a superseded expectation in the trace with ``valid`` false."""
+    def rows(old):
+        return [{**r, "assessments": [
+            {"assessment_name": "expected_response", "expectation": {"value": f"x{i}"}},
+            {"assessment_name": "expected_response", "valid": False,
+             "expectation": {"value": f"{old}{i}"}}]} for i, r in enumerate(mlflow("b", ask))]
+    v = mlflow_eval.compare(rows("stale"), rows("older"), scorer="s")
+    assert v["quality"] == "holds" and v["questions"]["changed"] == 0
+
+
 def test_langsmith_reference_answers_are_compared_when_both_exports_have_them():
     def side(name, a):
         return {**ls(name, ask), "examples": [{"id": f"e{i}", "outputs": {"a": f"{a}{i}"}}
@@ -210,3 +221,33 @@ def test_inspect_choices_are_part_of_the_question():
         return log
     v = inspect_log.compare(side("b", ["1", "2"]), side("c", ["2", "1"]), scorer="s")
     assert v["questions"]["changed"] == N
+
+
+def test_what_inspect_and_mlflow_write_anew_on_a_run_is_not_a_changed_question():
+    """Both found by the cloud run that fixed MAR-2442 separately (2026-12-23)."""
+    def chat(run):
+        return lambda i: [{"id": f"{run}{i}", "role": "user", "source": run, "metadata": {"r": run},
+                           "content": [{"type": "text", "text": ask(i)}]}]
+    v = inspect_log.compare(inspect("b", chat("r1")), inspect("c", chat("r2")), scorer="s")
+    assert v["quality"] == "holds" and v["questions"]["changed"] == 0
+    v = inspect_log.compare(inspect("b", chat("r1")), inspect("c", lambda i: [
+        {"role": "user", "content": [{"type": "text", "text": "other"}]}]), scorer="s")
+    assert v["questions"]["changed"] == N
+
+    def rows(*old):
+        said = [{"assessment_name": "a", "expectation": {"value": x}, "valid": False} for x in old]
+        return [{**r, "assessments": [{"assessment_name": "a", "expectation": {"value": "now"}},
+                                      *said]} for r in mlflow("b", ask)]
+    v = mlflow_eval.compare(rows(), rows("replaced"), scorer="s")
+    assert v["quality"] == "holds" and v["questions"]["changed"] == 0
+
+
+def test_a_changed_tool_error_is_a_changed_question():
+    """Inspect sends a tool message's error to the model in place of its content."""
+    def told(what):
+        return lambda i: [{"role": "user", "content": ask(i)},
+                          {"role": "tool", "content": "", "tool_call_id": "t",
+                           "error": {"type": "unknown", "message": what}}]
+    v = inspect_log.compare(inspect("b", told("account closed")),
+                            inspect("c", told("rate limited")), scorer="s")
+    assert v["decision"] != "ship" and v["questions"]["changed"] == N
