@@ -1024,7 +1024,20 @@ error. Datadog's rows carry no price, so `check` claims no saving (`cost: not_re
 ## Judging two Langfuse experiments
 
 Ran two Langfuse experiments on the same dataset, say a coding agent with no skill and with a
-candidate skill version? Save each experiment's items and `check` judges them:
+candidate skill version? Name them, and `check` reads both with your project's API keys:
+
+```
+export LANGFUSE_PUBLIC_KEY=pk-lf-... LANGFUSE_SECRET_KEY=sk-lf-...   # LANGFUSE_HOST if self-hosted
+margin-referee check lf:no-skill lf:skill-v2 --scorer correct
+```
+
+`lf:<experiment name>` reads every item under that name, page by page, from your Langfuse
+(Langfuse Cloud unless `LANGFUSE_HOST` says otherwise). Nothing goes anywhere else. Refused, never
+judged: a read that would stop partway or was cut off, a name two experiments share (save each by
+its `experimentId` and check the files), a name with no items, and a name with a comma in it
+(Langfuse reads that as two names). With a project key, each lost case links to its trace with no
+other flag.
+Saved files work too:
 
 ```
 margin-referee check no-skill.json skill-v2.json --source langfuse --scorer correct
@@ -1032,10 +1045,10 @@ margin-referee check no-skill.json skill-v2.json --source langfuse --scorer corr
 
 A dataset item's metadata can name its `segment`, its `group` and `"critical": true`, read as in the
 other sources; they are exported only with `itemMetadata` in `fields`. Add `--langfuse-project https://cloud.langfuse.com/project/<id>`, copied from your browser, and each
-lost case in the verdict links to its trace (`case_links`). The export carries no project id, so
-without the address no case is linked.
+lost case in the verdict links to its trace (`case_links`). A saved export carries no project id,
+so for a file without the address no case is linked.
 
-Save one experiment per file from Langfuse's public API, `GET /api/public/experiment-items` with
+To save one yourself, read one experiment per file from Langfuse's public API, `GET /api/public/experiment-items` with
 `experimentName=<name>`, `fields=core,io,scores,itemMetadata` and a `fromStartTime`, following `meta.cursor`
 to the last page (one page, a list of pages, or JSON lines of items are all read). Items are
 paired by `input` together with `expectedOutput`, never by item or trace id; repeat trials of

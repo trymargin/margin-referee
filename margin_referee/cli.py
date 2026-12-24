@@ -643,6 +643,8 @@ def _check(a) -> int:
     if pf and a.candidate == a.baseline and not (a.baseline_provider and a.candidate_provider):
         raise SystemExit("one promptfoo file for both sides: name each side's provider with "
                          "--baseline-provider and --candidate-provider")
+    from margin_referee import langfuse_experiment  # lf: read live, once, before judging
+    a.source = langfuse_experiment.read_live(a.baseline, a.candidate, a.source)
     kw = dict(threshold=a.threshold, candidates=a.candidates, critical=tuple(a.critical or ()),
               rules=_rules(a) or _default_rules(a, pf),  # before either experiment is read
               judge_false_pass_rate=a.judge_false_pass_rate, max_drop=md)
@@ -743,7 +745,7 @@ def _verdict(a, kw: dict, md, pf: bool) -> dict:
                "openai-evals": openai_evals, "benchrouter": benchrouter_eval}[a.source]
         try:
             if a.source == "langfuse":
-                kw["project"] = a.langfuse_project
+                kw["project"] = a.langfuse_project or langfuse_experiment.live_project(a.candidate)
             sides = [mod.load(x) for x in (a.baseline, a.candidate)]
             v = mod.compare(*sides, scorer=a.scorer, **kw)
         except (ValueError, OSError) as exc:
@@ -1187,7 +1189,8 @@ def main(argv=None) -> int:
                    help="how many caller models or tool lists you plan to try on these cases")
     c = sub.add_parser("check", help="a second opinion on two experiments you already scored "
                        "(Braintrust export or bt:<experiment id>; LangSmith export or "
-                       "ls:<experiment id or name>; Inspect logs; MLflow results tables; "
+                       "ls:<experiment id or name>; Langfuse export or lf:<experiment name>; "
+                       "Inspect logs; MLflow results tables; "
                        "promptfoo results; DeepEval test runs); runs nothing, spends nothing",
                        epilog="exit codes: 0 holds up (with or without a cost saving), 1 got "
                               "worse, 2 too close to call or not enough evidence, 3 the input "
@@ -1205,7 +1208,7 @@ def main(argv=None) -> int:
                                         "promptfoo", "deepeval", "datadog", "langfuse",
                                         "harbor", "openai-evals", "benchrouter"),
                    default="braintrust",
-                   help="what an exported FILE holds (ls: and bt: say so themselves): inspect "
+                   help="what an exported FILE holds (ls:, bt: and lf: say so themselves): inspect "
                         "is an Inspect .eval or .json log; mlflow is a results table "
                         "(mlflow.genai.evaluate result_df or search_traces as JSON, or "
                         "mlflow.evaluate's eval_results_table.json); promptfoo is the file "
@@ -1229,7 +1232,7 @@ def main(argv=None) -> int:
     c.add_argument("--langfuse-project", metavar="URL", default="",
                    help="langfuse: your project's address, copied from the browser "
                         "(https://cloud.langfuse.com/project/<id>); each worse case in the "
-                        "verdict then links to its trace")
+                        "verdict then links to its trace (lf: finds it from the key)")
     c.add_argument("--forced", action="store_true",
                    help="the current model is being retired or removed, so staying is not an "
                         "option; changes the advice printed for a too-close answer")

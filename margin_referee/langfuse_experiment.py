@@ -3,7 +3,8 @@ and the candidate (a model, a prompt, or a skill version against no skill). Noth
 nothing is spent. The verdict is :func:`margin_referee.decide.decide`'s, reached through the same
 pairing as a Braintrust check (:func:`experiments.judge`).
 
-An experiment is read from Langfuse's public API, ``GET /api/public/experiment-items`` with
+``lf:<experiment name>`` reads it live with the project's API keys (below); otherwise an
+experiment is read from Langfuse's public API, ``GET /api/public/experiment-items`` with
 ``fields=core,io,scores,itemMetadata`` (read from the published OpenAPI spec, 2026-12-03). Save one experiment
 per file: the ``data`` items of every page, a list of pages, or a JSON-lines file of items::
 
@@ -34,10 +35,14 @@ The rules:
 """
 from __future__ import annotations
 
+import base64
+import http.client
 import json
+import os
 import re
 import urllib.parse
-from typing import Optional
+import urllib.request
+from typing import Any, Callable, Optional
 
 from margin_referee import experiments, scoring
 from margin_referee.mlflow_eval import value
@@ -63,6 +68,11 @@ def parse(text: str) -> list:
         else:
             raise ValueError("not Langfuse experiment items: save the data of "
                              "GET /api/public/experiment-items")
+    ids = sorted({str(i["experimentId"]) for i in items if i.get("experimentId")})
+    if len(ids) > 1:  # a name is not an experiment: two runs can share one (MAR-2444)
+        raise ValueError(f"these items come from {len(ids)} experiments ({', '.join(ids[:5])}"
+                         f"{', …' if len(ids) > 5 else ''}) that share a name; save each one's "
+                         "items to its own file (experimentId=<id>) and check the files")
     names = {i.get("experimentName") for i in items}
     if len(names) > 1:
         raise ValueError(f"one file is one experiment; this one holds {len(names)}: "
@@ -70,9 +80,110 @@ def parse(text: str) -> list:
     return items
 
 
-def load(path: str) -> list:
-    with open(path) as f:
-        return parse(f.read())
+#: Langfuse Cloud, the address read when ``LANGFUSE_HOST`` is unset.
+CLOUD = "https://cloud.langfuse.com"
+#: ``fromStartTime`` is required by the API; the epoch drops no item, however old. No later
+#: start is offered: a start inside a run would judge part of it, silently.
+EPOCH = "1970-01-01T00:00:00Z"
+#: Items per page (the API's maximum) and pages per experiment. A read that would need more
+#: pages is refused, never judged on part of the experiment.
+PAGE, MAX_PAGES = 100, 2000
+_FIELDS = "core,io,scores,itemMetadata"
+#: ``lf:<name>`` reads, kept for this process: one check reads each side several times (a
+#: second judge, other bars), and every read must see the same items.
+_LIVE: dict = {}
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib would send the Authorization header on to a redirect's target, another host
+    included; a redirect is refused instead (it surfaces as an HTTP error)."""
+    def redirect_request(self, *a, **kw):
+        return None
+
+
+def _http(host: str, public_key: str, secret_key: str) -> Callable[[str, dict], Any]:
+    auth = base64.b64encode(f"{public_key}:{secret_key}".encode()).decode()
+    opener = urllib.request.build_opener(_NoRedirect)
+
+    def get(path: str, params: dict) -> Any:
+        q = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
+        req = urllib.request.Request(f"{host}{path}" + (f"?{q}" if q else ""), headers={
+            "Authorization": f"Basic {auth}", "Accept": "application/json",
+            "User-Agent": "margin-referee"})
+        with opener.open(req, timeout=60) as r:
+            return json.load(r)
+    return get
+
+
+def fetch(name: str, get: Callable[[str, dict], Any], max_pages: int = MAX_PAGES) -> list:
+    """Every item of the experiment named ``name``, cursor-paged to the end through
+    ``get(path, params)``. ``ValueError`` for a name the API would split, an experiment with no
+    items, or one longer than ``max_pages`` pages: part of an experiment is never judged."""
+    name = name.strip()
+    if not name:
+        raise ValueError("lf: needs an experiment name, like lf:my-experiment")
+    if "," in name:
+        raise ValueError(f"lf:{name}: Langfuse reads a comma in experimentName as a list of "
+                         "names, so this experiment cannot be asked for by name; save its "
+                         "items to a file instead")
+    items: list = []
+    cursor = None
+    for _ in range(max_pages):
+        page = get("/api/public/experiment-items", {
+            "experimentName": name, "fields": _FIELDS, "fromStartTime": EPOCH,
+            "limit": PAGE, "cursor": cursor})
+        if not isinstance(page, dict) or not isinstance(page.get("data"), list):
+            raise ValueError(f"lf:{name}: Langfuse did not answer with experiment items")
+        items += [i for i in page["data"] if isinstance(i, dict)]
+        cursor = (page.get("meta") or {}).get("cursor")
+        if not cursor:
+            break
+    else:
+        raise ValueError(f"lf:{name}: more than {max_pages * PAGE} items; part of an "
+                         "experiment is not judged. Save its items to a file instead")
+    if not items:
+        raise ValueError(f"lf:{name}: no experiment items with that name")
+    return parse(json.dumps(items))
+
+
+def project_of(get: Callable[[str, dict], Any], host: str) -> str:
+    """The project address the key belongs to, or "" when the key is not project-scoped."""
+    try:
+        data = (get("/api/public/projects", {}) or {}).get("data") or []
+    except (OSError, ValueError, AttributeError, http.client.HTTPException):
+        return ""  # an organization key, or no clean answer: no links, the same verdict
+    pid = data[0].get("id") if len(data) == 1 and isinstance(data[0], dict) else None
+    url = f"{host}/project/{pid}" if isinstance(pid, str) and pid else ""
+    return url if url and _PROJECT.fullmatch(url) else ""  # an id links cannot carry: none
+
+
+def live_project(source: str) -> str:
+    """The project address an ``lf:`` read found, or ""."""
+    return (_LIVE.get(source) or ({}, ""))[1]
+
+
+def load(path: str, get=None) -> list:
+    """A saved file, or ``lf:<experiment name>`` read with ``LANGFUSE_PUBLIC_KEY`` and
+    ``LANGFUSE_SECRET_KEY`` from ``LANGFUSE_HOST`` (default Langfuse Cloud). ``get`` is the
+    transport (tests)."""
+    if not path.startswith("lf:"):
+        with open(path) as f:
+            return parse(f.read())
+    if path not in _LIVE:
+        host = (os.environ.get("LANGFUSE_HOST") or os.environ.get("LANGFUSE_BASE_URL")
+                or CLOUD).strip().rstrip("/")
+        if get is None:
+            pk, sk = (os.environ.get(k, "").strip()
+                      for k in ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"))
+            if not (pk and sk):
+                raise SystemExit("set LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY (a project's "
+                                 "API keys) to read lf:<experiment name>")
+            get = _http(host, pk, sk)
+        try:
+            _LIVE[path] = (fetch(path[3:], get), project_of(get, host))
+        except (OSError, http.client.HTTPException) as exc:  # a cut-off body too: never exit 1
+            raise ValueError(f"{path}: Langfuse could not be read at {host}: {exc!r}")
+    return _LIVE[path][0]
 
 
 def key(item: dict) -> Optional[str]:
@@ -187,3 +298,20 @@ def compare(baseline: list, candidate: list, *, scorer: str, threshold: float = 
              unscored={"baseline": len(b_why), "candidate": len(c_why)},
              counts={"baseline": b_n, "candidate": c_n})
     return v
+
+
+def read_live(baseline: str, candidate: str, source: str) -> str:
+    """``lf:<experiment name>`` on either side: read each live from Langfuse once, before
+    anything is judged, so every later read of a side sees the same items (MAR-2444). Returns
+    the source to judge with: ``langfuse`` when either side is ``lf:``, else ``source``."""
+    live = [x for x in (baseline, candidate) if x.startswith("lf:")]
+    if not live:
+        return source
+    if source not in ("braintrust", "langfuse"):  # braintrust is check's default
+        raise SystemExit(f"lf: reads a Langfuse experiment: drop --source {source}")
+    try:
+        for x in live:
+            load(x)
+    except ValueError as exc:
+        raise SystemExit(f"langfuse: {exc}")
+    return "langfuse"
