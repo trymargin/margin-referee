@@ -40,7 +40,7 @@ Done when each job, claim and request has a line.
 | About to release | everything on your page that the release touches. Exit 1 stops it |
 | Someone says the new version is better | `check` on both runs |
 | Swapping a model, prompt or tool | `fit`; `forecast` before anything that costs money; then `check` if both sides are already scored, else ask your owner about `replay` |
-| The code names a model | `retiring` on every name, once a month. If one is ending: tell your owner the date; `suggest`; save the old model's answers while it still runs (`replay --cases-out`) |
+| The code names a model | `retiring --in .` once a month: it finds the names and the lines. If one is ending: tell your owner the date; `suggest`; save the old model's answers while it still runs (`replay --cases-out`) |
 | Scores moved and nobody knows why | `noise` if nothing changed, `judge` if the grader changed, `trend` for a daily score |
 | Your tests always pass | `break` on the grader, `audit` on the cases, `controls` |
 | An agent acts on the outside world and there is a log | `runs` on the whole log |

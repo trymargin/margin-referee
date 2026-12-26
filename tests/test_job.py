@@ -168,6 +168,22 @@ def test_rows_left_unprinted_are_missing_and_order_does_not_matter(command):
     assert r["misses"][0]["saw"] == [{"item": 1, "seen": "missing", "text": ""}]
 
 
+def test_a_row_that_may_drop_out_has_to_be_reported_as_missing(command):
+    paid, one = {**MINE, "should": ["missing"]}, {"id": "one", "output": ROWS[:1]}
+    said = _report(command("'missing' if x['Qty'] == 'a few' else 'nothing'"), paid, one, generate=0)
+    assert _by(said) == {"mine": "caught", "one": "clean"}
+    silent = HONEST.replace("i, x in enumerate(c[\"output\"]):", "i, x in enumerate(c[\"output\"][:1]):")
+    r = _report(command(code=silent), paid, one, generate=0)
+    assert _by(r) == {"mine": "missed", "one": "clean"}
+    assert r["misses"][0]["saw"] == [{"item": 1, "seen": "missing", "text": job.UNSAID}]
+    assert "row 1 missing (your command never named this row). Should see: missing." in "\n".join(job._lines(r["misses"]))
+
+
+def test_the_verdict_on_an_unnamed_row_is_the_same_each_time_it_is_asked():
+    case, slots = {"should": ("missing",), "item": 0}, [{"item": 0, "seen": "missing", "text": "", "unsaid": True}]
+    assert job._verdict(case, slots) == job._verdict(case, slots) and job._verdict(case, slots)[0] == "missed"
+
+
 def test_a_job_that_remembers_earlier_rows_is_refused(command):
     """Flagging the planted copies as repeats is not catching them."""
     code = """
@@ -313,7 +329,7 @@ def test_an_accepted_id_listed_twice_is_refused():
     ({"id": "a", "output": [1]}, "must be an object"), ({"id": "a", "output": [{}]}, "must be an object"),
     ({"id": "a", "output": ROWS, "item": 1}, 'no "should"'),
     ({"id": "a", "output": ROWS, "input_was": "correct"}, 'no "should"'),
-    ({**MINE, "should": "loud"}, "one or more of"), ({**MINE, "should": "missing"}, "one or more of"),
+    ({**MINE, "should": "loud"}, "one or more of"), ({**MINE, "should": ["missing", "x"]}, "one or more of"),
     ({**MINE, "should": []}, "one or more of"), ({**MINE, "should": 5}, "one or more of"),
     ({**MINE, "input_was": "odd"}, '"correct" or "misread"'),
     ({**MINE, "item": 2}, "which row"), ({**MINE, "item": True}, "which row"),
@@ -560,7 +576,9 @@ def test_proposed_cases_run_apart_and_never_change_the_answer(command, tmp_path)
 
 @pytest.mark.parametrize("text, why", [
     ("nope", "not JSON"), (json.dumps(MINE), "already the id"), (json.dumps({**MINE, "id": "p", "crash": 1}), "exited 1"),
-    ("[" * 200000, "")])
+    # a short id: pytest puts the test id in PYTEST_CURRENT_TEST, and on Linux one environment
+    # string over 128 KiB makes every child process fail to start (E2BIG)
+    pytest.param("[" * 200000, "", id="deeply-nested")])
 def test_a_proposed_file_that_cannot_run_is_reported_and_changes_nothing(command, tmp_path, text, why):
     cmd = command("'left out' if x['Qty'] == 'a few' else 'nothing'",
                   HONEST.replace("def out", "assert not any('crash' in c for c in cases)\ndef out"))

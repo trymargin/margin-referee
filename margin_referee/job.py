@@ -38,6 +38,7 @@ from margin_referee import breaks
 #: What a person would see. The first three tell them something; the last two do not.
 TOLD = ("warned", "stopped", "left out")
 QUIET, MISSING = "nothing", "missing"
+UNSAID = "your command never named this row"
 SEEN = (*TOLD, QUIET, MISSING)
 ANY = (*TOLD, QUIET)   # accounted for: anything but missing
 #: How bad each is, to tell a miss that got worse from one that is only still there.
@@ -159,8 +160,8 @@ def cases(text: str) -> tuple[list[dict], list[dict]]:
                 raise ValueError(f'{who}: has "{about[0]}" but no "should"')
             continue
         may = [r["should"]] if isinstance(r["should"], str) else r["should"]
-        if not isinstance(may, list) or not may or any(m not in ANY for m in may):
-            raise ValueError(f'{who}: "should" must be one or more of {", ".join(ANY)}')
+        if not isinstance(may, list) or not may or any(m not in SEEN for m in may):
+            raise ValueError(f'{who}: "should" must be one or more of {", ".join(SEEN)}')
         r["should"] = tuple(may)
         if r.get("input_was") not in ("correct", "misread"):
             raise ValueError(f'{who}: "input_was" must be "correct" or "misread"')
@@ -261,20 +262,29 @@ def watch(todo: list[dict], command: str, timeout: float) -> list[list[dict]]:
         raise ValueError("the job never printed {\"done\": <cases read>}, so it may have stopped early")
     got: list[list[dict]] = [[] for _ in todo]
     for (k, i), s in slots.items():
-        got[number[k]].append(s or {"item": i, "seen": MISSING, "text": ""})
+        got[number[k]].append(s or {"item": i, "seen": MISSING, "text": "", "unsaid": True})
     return got
 
 
 def _verdict(case: dict, slots: list[dict]) -> tuple[str, list[dict]]:
-    """(result, what was wrong). The other rows of a list may be flagged, but not vanish."""
+    """(result, what was wrong). The other rows of a list may be flagged, but not vanish. A case may say a
+    row can drop out quietly (``missing``); a row the command never named is a fault all the same, or a
+    command that has stopped looking would pass."""
     may = case.get("should")
+    unsaid = [s.get("unsaid", False) for s in slots]
+    slots = [{k: v for k, v in s.items() if k != "unsaid"} for s in slots]
     if may is None:
         gone = [s for s in slots if s["seen"] == MISSING]
         said = [s for s in slots if s["seen"] in TOLD]
         ran = all(s["seen"] is not None for s in slots)
         return "missed" if gone else "not run" if not ran else "flagged" if said else "clean", gone
-    bad = [s for s in slots if s["seen"] is not None
-           and s["seen"] not in (may if s["item"] == case["item"] else ANY)]
+    bad = []
+    for s, never in zip(slots, unsaid):
+        mine = s["item"] == case["item"]
+        if never and mine and MISSING in may:
+            bad.append({**s, "text": UNSAID})
+        elif s["seen"] is not None and s["seen"] not in (may if mine else ANY):
+            bad.append(s)
     return ("missed" if bad else "not run" if any(s["seen"] is None for s in slots)
             else "caught"), bad
 
@@ -526,7 +536,7 @@ def _lines(entries: list[dict]) -> list[str]:
     out = []
     for m in entries:
         saw = ", ".join(sorted({(f"row {s['item']} " if s["item"] is not None else "") + s["seen"]
-                                for s in m["saw"]}))
+                                + (f" ({UNSAID})" if s["text"] == UNSAID else "") for s in m["saw"]}))
         out += [f"  {m['id']}" + (f" ({m['change']})" if m["change"] else "")
                 + (" WORSE THAN LAST TIME" if m.get("got_worse") else "")
                 + (f" [miss {m['miss']}]" if "miss" in m else ""),

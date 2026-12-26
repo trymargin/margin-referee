@@ -1,0 +1,302 @@
+"""Which models does this project name, and on which lines? For ``retiring --in FOLDER``.
+
+Reads code and config on this machine and keeps only names shaped like OpenAI's, Anthropic's or
+Google's. A comment is not a call, and a name used only in tests breaks no customer, so tests are told
+apart. What it cannot see: a name built at run time, or kept in ``.env`` or a host's settings. Those
+files hold secrets, so they are not opened; the answer says so. A file that names many models is a list
+(prices, a menu), not a call: it is named apart, so it cannot bury the one line that matters.
+"""
+from __future__ import annotations
+
+import ast
+import collections
+import json
+import os
+import pathlib
+import re
+import subprocess
+import warnings
+
+_SKIP = {".git", ".hg", "node_modules", "bower_components", ".venv", "venv", "site-packages",
+         "__pycache__", ".next", ".nuxt", ".tox", ".mypy_cache", ".pytest_cache", "vendor"}
+_KINDS = {".py", ".ipynb", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".go", ".rb",
+          ".java", ".kt", ".scala", ".rs", ".php", ".cs", ".swift", ".ex", ".exs", ".sh", ".vue", ".svelte",
+          ".json", ".jsonc", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".properties", ".tf",
+          ".prisma", ".bicep", ".baml", ".prompty", ".tfvars", ".mk", ".bash", ".zsh", ".ps1", ".gradle", ".http"}
+_LOCKS = {"package-lock.json", "pnpm-lock.yaml", "npm-shrinkwrap.json", "composer.lock"}
+_BIG = 5_000_000
+LIST = 12   # this many different models in one file make it a list of models, not a program that calls them
+#: One written name, with whatever a library or a host puts around it.
+_TOKEN = re.compile(r"[\w~][\w./:@~-]*")
+_MODEL = re.compile(
+    r"claude-[a-z0-9.-]*\d[\w.-]*|gemini-(?:\d|embedding|robotics|pro|flash)[\w.-]*|(?:imagen|veo)-\d[\w.-]*"
+    r"|(?:gpt|sora|dall-e|tts|whisper)-\d[\w.-]*|chatgpt-[a-z0-9][\w.-]*|text-embedding-[\w.-]+"
+    r"|o\d(?:-(?:mini|pro|preview|deep-research)[\w.-]*)?")
+_WHO = "anthropic|amazon|meta|mistral|cohere|ai21|deepseek|openai|qwen|writer|stability|google|minimax|moonshot(?:ai)?|nvidia|twelvelabs|zai"
+#: A Bedrock ID: a region group perhaps, the maker, a dot, then a name with a dash and a digit. amazon.com is neither.
+AWS = re.compile(rf"(?:(us-gov|[a-z]{{2,6}})\.)?((?:{_WHO})\.(?=[\w.:-]*\d)(?:[a-z][\w.]*-[\w.-]*|v\d[\w.]*))((?::\w+)*)", re.I)
+_HINT = re.compile(rf"claude|gemini|imagen|veo|gpt|sora|dall-e|tts|whisper|text-embedding|o\d|(?:{_WHO})\.[a-z]")
+#: What may stand before the name: a maker, a router or a library's word for a host. A folder is none of these.
+_BEFORE = {"openai", "anthropic", "google", "openrouter", "litellm", "models", "publishers", "azure", "azure_ai",
+           "vertex_ai", "vertex_ai_beta", "vertex", "gemini", "google-gla", "google-vertex", "google_genai",
+           "google-genai", "google_vertexai", "google-ai-studio", "openai-chat", "openai-responses", "openai_responses",
+           "bedrock", "bedrock_converse", "converse", "amazon-bedrock", "azure-openai", "azure_openai", "gateway"}
+_SHORT = re.compile(r"o\d")
+_FILE = re.compile(r"\.(?:py|[cm]?[jt]sx?|jsonl?|ya?ml|toml|md|txt|csv|html|png|svg)$")
+#: Where a name stands bare. In a program it is a whole quoted word, so a sentence about a model is not a call.
+_BARE = {".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".properties", ".sh", ".prompty", ".mk", ".bash", ".zsh"}
+_HASH = {".py", ".rb", ".sh", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".properties", ".tf", ".ex",
+         ".exs", ".baml", ".php", ".tfvars", ".mk", ".bash", ".zsh", ".ps1"}
+_NO_COMMENT = {".json"}
+#: Only names that mean test code everywhere: ``mocks/`` and ``specs/`` hold real code in real projects.
+_TEST = re.compile(r"(?:^|/)(?:tests?|__tests__|testdata|__mocks__)/"
+                   r"|(?:^|/)(?:test_[^/]*|conftest\.py|[^/]*[._-](?:test|spec|stories)\.[^/]*)$")
+
+
+def _code(line: str, kind: str) -> str:
+    """The line without its comment. A mark inside quotes is text, not a comment."""
+    if kind in _NO_COMMENT:
+        return line
+    if re.match(r"\s*(?:\*|/\*|<!--)", line):
+        return ""
+    mark, quote, i = ("#",) if kind in _HASH else ("//",), "", 0
+    if kind in (".tf", ".php", ".baml"):
+        mark = ("#", "//")
+    while i < len(line):
+        c = line[i]
+        if quote:
+            if c == "\\":
+                i += 1
+            elif c == quote:
+                quote = ""
+        elif c in "\"'`" and not (c == "'" and i and line[i - 1].isalnum()):   # don't: no quote opens there
+            quote = c
+        elif line.startswith(mark, i) and (c == "/" or not i or line[i - 1].isspace()):
+            return line[:i]
+        i += 1
+    return line
+
+
+def _read(token: str) -> tuple[str, str] | None:
+    """``(the name to look up, whose dates it follows: "" its maker's, else the host's)`` or None."""
+    token = token.strip(".-:/")
+    if "://" in token:
+        return None
+    if token.startswith("ft:"):
+        return (token, "") if _MODEL.fullmatch(token.split(":")[1]) else None
+    parts = [x for x in re.split(r"/", token) if x]
+    last, before = parts[-1], [x.lstrip("~").lower() for x in parts[:-1]]
+    if "publishers" in before:                       # projects/P/locations/L/publishers/google/models/NAME
+        before = before[before.index("publishers"):]
+    if AWS.fullmatch(last) and not _FILE.search(last):
+        return token, "Amazon Bedrock"
+    lib, colon, rest = last.partition(":")
+    if colon and lib.lower() in _BEFORE:             # openai:gpt-4o
+        before, last = [*before, lib.lower()], rest
+    name, _, at = last.partition("@")                # Google Cloud: claude-sonnet-4@20250514. Others put a mode there
+    at = re.fullmatch(r"\d{8}|default|latest", at)
+    name = name.split(":")[0].rstrip(".-")
+    if AWS.fullmatch(name) and not _FILE.search(name):
+        return token, "Amazon Bedrock"
+    if not _MODEL.fullmatch(name) or _FILE.search(name) or any(x not in _BEFORE for x in before[:1] + before[-1:]):
+        return None
+    if at and not _HOSTS & set(before) or {"vertex_ai", "vertex_ai_beta", "vertex", "google-vertex", "google_vertexai", "publishers"} & set(before):
+        return token, "Google Cloud"
+    if {"azure", "azure_ai", "azure-openai", "azure_openai"} & set(before):
+        return token, "Azure"
+    if {"bedrock", "bedrock_converse", "amazon-bedrock"} & set(before):
+        return token, "Amazon Bedrock"
+    return name, ""
+
+
+def names(line: str, kind: str) -> list[tuple[str, str]]:
+    """Every model this line of a file of that kind (``.py``) calls, as :func:`_read` gives them."""
+    if not _HINT.search(line):   # nearly every line, and all of most built files
+        return []
+    line, out = _code(line, kind), []
+    if kind in _BARE:
+        line = line.replace(":-", ": ")   # a shell default, ${MODEL:-gpt-4o}
+    for m in _TOKEN.finditer(line):
+        if not _HINT.search(m[0]):
+            continue
+        left, right = line[m.start() - 1:m.start()], line[m.end():m.end() + 1]
+        quoted = bool(left) and left in "\"'`" and left == right
+        flag = re.search(r"--?m(?:odel)?[ =]\"?'?$", line[max(0, m.start() - 12):m.start()])
+        bare = kind in _BARE and (not left or left in " \t=:[,\"'") and (
+            not right or right in " \t,]}\"'")
+        if not (quoted or flag or bare):
+            continue
+        got = _read(m[0])
+        # "o3" alone is as likely an id: only on a line about a model
+        if got and not (_SHORT.fullmatch(got[0]) and not re.search(r"model|openai|llm|reasoning", line, re.I)):
+            out.append(got)
+    return out
+
+
+#: The line hands a model to something: ``model="..."``, ``"model": "..."``, ``modelId: ...``.
+_ASKS = re.compile(r"""\bmodel(?:_?(?:name|id))?["']?\s*(?:=(?!=)|:)""", re.I)
+
+
+def _files(root: pathlib.Path) -> list[str]:
+    """What git would keep, so an ignored build or a secret file is never opened; else every file."""
+    try:
+        r = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--cached", "--others",
+                            "--exclude-standard"], capture_output=True, timeout=60)
+        if r.returncode == 0:
+            return sorted({f for f in r.stdout.decode("utf-8", "replace").split("\0") if f})
+    except (OSError, subprocess.SubprocessError):
+        pass
+    out = []
+    for folder, dirs, names in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in _SKIP)
+        out += [os.path.relpath(os.path.join(folder, n), root) for n in sorted(names)]
+    return out
+
+
+def _kind(p: pathlib.Path) -> str:
+    bare = p.name.startswith(("Dockerfile", "Containerfile", "Makefile", "Procfile"))
+    return ".conf" if bare else p.suffix.lower()
+
+
+def _text(raw: bytes) -> str:
+    return raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", "replace")
+
+
+def _cell(line: str) -> str:
+    """The code on one line of a notebook file, which keeps each line as a JSON string."""
+    try:
+        got = json.loads(line.strip().rstrip(","))
+    except ValueError:
+        return ""
+    return got if isinstance(got, str) else ""
+
+
+def _docs(text: str) -> set[int]:
+    """The lines of a Python file that are docstrings: an example in one is not a call."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return set()
+    return {n for x in ast.walk(tree) if isinstance(x, ast.Expr) and isinstance(x.value, ast.Constant)
+            and isinstance(x.value.value, str) for n in range(x.lineno, (x.end_lineno or x.lineno) + 1)}
+
+
+_HOSTS = {"azure", "azure_ai", "azure-openai", "azure_openai", "bedrock", "bedrock_converse", "amazon-bedrock"}
+#: Code that sends plain Gemini names to Google Cloud. The setting read but not set counts: its value may be in .env.
+_ON_CLOUD = re.compile(r"""\bvertexai["']?\s*[=:]\s*(?!["'\s]*(?:false|none|null|undefined|0)\b)\S | \bvertexai\.init\( | \bfrom\s+vertexai\b
+    | \bGOOGLE_GENAI_USE_(?:VERTEXAI|ENTERPRISE)\b(?!["'\])]*\s*[=:,]\s*["']?(?:false|0|no|off)\b)
+    | (?<![\w.])(?:Chat)?VertexAI\w*\s*\( | \.vertexAI\(\s*true | \bgoogle[-_]vertexai\b | \blangchain_google_vertexai\b
+    | \bcreateVertex\b | @ai-sdk/google-vertex""", re.I | re.X)
+
+
+#: Code that sends plain OpenAI names to Azure.
+_ON_AZURE = re.compile(r"""\b(?:Async)?Azure(?:Chat)?OpenAI\w*\s*\( | \bcreateAzure\b | @ai-sdk/azure\b | \.openai\.azure\.com\b
+    | (?:["'.]|\$\{?)AZURE_OPENAI_\w+ | ^[\s\-]*(?:export\s+|ENV\s+)?["']?AZURE_OPENAI_\w+["']?\s*[=:]
+    | \b(?:api_type|provider|model_provider)["']?\s*[=:]\s*["']?azure(?:_openai)?\b
+    | \bazurerm_cognitive_deployment\b | \bMicrosoft\.CognitiveServices/accounts/deployments\b""", re.I | re.X)
+_STRING = re.compile(r"""(["'`])(?:\\.|(?!\1).)*\1""")
+_A_NAME = re.compile(r"""["'`][\w.:/@\-]*["'`]""")
+
+
+#: Code that sends plain Claude names to Google Cloud.
+_ON_CLAUDE_CLOUD = re.compile(r"""\b(?:Async)?AnthropicVertex\s*\( | \bChatAnthropicVertex\b | \bvertexAnthropic\b | \bcreateVertexAnthropic\b
+    | @anthropic-ai/vertex-sdk | \banthropic\[vertex\] | \bCLAUDE_CODE_USE_VERTEX\b""", re.X)
+
+
+def _turns_on(on: re.Pattern, line: str) -> bool:
+    """A sentence in quotes that mentions a client is not a call to it. A quoted name, address or package is kept."""
+    return bool(on.search(_STRING.sub(lambda m: m[0] if _A_NAME.fullmatch(m[0]) else '""', line)))
+
+
+def _without_long_strings(text: str) -> dict[int, str]:
+    """``{line number: the line}`` for each line a triple-quoted Python string touches, with only the string's
+    own words blanked: prompts and help text say things, and code before or after them on the line still counts."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return {}
+    lines, out = text.splitlines(), {}
+    for x in ast.walk(tree):
+        if not (isinstance(x, ast.JoinedStr) or isinstance(x, ast.Constant) and isinstance(x.value, str)):
+            continue
+        first, last = x.lineno, x.end_lineno or x.lineno
+        if last == first or last > len(lines):
+            continue
+        head = lines[first - 1].encode()
+        if not re.match(rb"""[rbfuRBFU]{0,2}(?:\"{3}|'{3})""", head[x.col_offset:]):
+            continue   # short strings joined over several lines, such as an address
+        for n in range(first, last + 1):
+            out[n] = ""
+        out[first] = head[:x.col_offset].decode("utf-8", "replace") + '""'
+        out[last] = '""' + lines[last - 1].encode()[x.end_col_offset:].decode("utf-8", "replace")
+    return out
+
+
+def find(folder: str) -> dict:
+    """``{"models": {name: [{"file", "line", "test"}]}, "hosted": {host: {name: [...]}}, "lists": {file: {"names", "test"}}, "files": how many were read,
+    "unread": files with a name we will not print}``."""
+    root = pathlib.Path(folder)
+    if not root.is_dir():
+        raise OSError(f"{folder} is not a folder")
+    found: dict[str, list[dict]] = {}
+    hosted: dict[str, dict[str, list[dict]]] = {}
+    lists: dict[str, dict] = {}
+    skipped: collections.Counter = collections.Counter()
+    read = unread = 0
+    cloud: dict[str, list[dict]] = {}
+    for rel in _files(root):
+        rel = rel.replace(os.sep, "/")
+        p = root / rel
+        kind = _kind(p)
+        if not rel.isprintable():   # a line break in a file's name could pose as our text to an agent
+            unread += kind in _KINDS
+            continue
+        if not kind and p.is_dir() and not p.is_symlink():   # git lists a submodule as one entry
+            skipped["submodules"] += 1
+            continue
+        if kind not in _KINDS or p.name.startswith(".env") or p.name in _LOCKS or _SKIP & set(rel.split("/")[:-1]):
+            continue
+        try:
+            if p.is_symlink():
+                skipped["links"] += 1
+                continue
+            if p.stat().st_size > _BIG:
+                skipped[f"files over {_BIG // 1_000_000} MB"] += 1
+                continue
+            text = _text(p.read_bytes())
+        except OSError:
+            skipped["files that would not open"] += 1
+            continue
+        read += 1
+        here: dict[tuple[str, str], list[dict]] = {}
+        called: set[tuple[str, str]] = set()
+        docs = _docs(text) if kind == ".py" and _HINT.search(text) else ()
+        low = text.lower()   # nearly no file names either host, so nearly no line is searched for one
+        hosts = [x for word, x in (("vert", ("Google Cloud", _ON_CLOUD)),
+                                   ("vert", ("Claude on Google Cloud", _ON_CLAUDE_CLOUD)), ("azure", ("Azure", _ON_AZURE)),
+                                   ("use_enterprise", ("Google Cloud", _ON_CLOUD)),
+                                   ("cognitiveservices", ("Azure", _ON_AZURE))) if word in low]
+        talk = _without_long_strings(text) if kind == ".py" and hosts else {}
+        for n, line in enumerate(text.splitlines(), 1):
+            if n in docs:
+                continue
+            asks = bool(_ASKS.search(line))
+            for host, on in dict(hosts).items():
+                if on.search(line) and _turns_on(on, _code(talk.get(n, line), kind)):
+                    cloud.setdefault(host, []).append({"file": rel, "line": n, "test": bool(_TEST.search(rel))})
+            for name in dict.fromkeys(names(_cell(line), ".py") if kind == ".ipynb" else names(line, kind)):
+                here.setdefault(name, []).append({"file": rel, "line": n, "test": bool(_TEST.search(rel))})
+                called |= {name} if asks else set()
+        own = [name for name, host in here if not host]
+        if len(own) >= LIST:
+            lists[rel] = {"names": own, "test": bool(_TEST.search(rel))}
+            # A price list that also makes a call. When most rows read ``"model": "..."``, that is its layout
+            here = {k: at for k, at in here.items() if k in called} if len(called) < LIST else {}
+        for (name, host), at in here.items():
+            (hosted.setdefault(host, {}) if host else found).setdefault(name, []).extend(at)
+    return {"models": dict(sorted(found.items())), "hosted": hosted, "lists": lists, "files": read, "unread": unread,
+            "cloud": cloud, "skipped": dict(skipped)}

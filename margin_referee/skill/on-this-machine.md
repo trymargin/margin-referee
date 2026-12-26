@@ -280,7 +280,7 @@ Needs: at least one correct input, and a command that runs your real job on each
 
 Exit: 0 nothing new gets through · 1 something new gets through · 2 it could not run, or not enough ran to say
 
-`seen` is warned, stopped, left out, nothing or missing. Read it from what the job produced: if your command says warned when nobody was, Margin cannot tell. Exit 2 is never a pass. With no saved report every miss counts as new. A miss that got worse is new. The report holds your cases, so keep it where they may be kept.
+`seen` is warned, stopped, left out, nothing or missing. A case may allow missing in `should`, for a row nobody needs telling about; print it for that row, because a row you never name is a miss. Read it from what the job produced: if your command says warned when nobody was, Margin cannot tell. Exit 2 is never a pass. With no saved report every miss counts as new. A miss that got worse is new. The report holds your cases, so keep it where they may be kept.
 
 ```sh
 margin-referee job orders cases.jsonl --run 'python3 run_job.py'   # exits 1 on the files below
@@ -306,16 +306,16 @@ Also: `--against`, `--accepted`, `--proposed`, `--jobs`, `--generate`, `--only`,
 
 ## margin-referee retiring
 
-**Is a model we run being switched off, or already answered by a different one?** During the survey, with every model name in the code and settings. Then once a month, and before a release.
+**Is a model we run being switched off, or already answered by a different one?** During the survey, on the whole project: `--in .` finds the names and gives the lines to change. Then once a month, and before a release.
 
-Needs: the model names you call · Costs: free, no key · Leaves the machine: plain requests for the makers' public pages, and OpenRouter's public model list. Your model names are matched here and are not sent
+Needs: the project folder, or the model names you call · Costs: free, no key · Leaves the machine: plain requests for the makers' public pages, and OpenRouter's public model list. Your model names are matched here and are not sent
 
 Exit: 0 nothing to do · 1 a model has ended, ends within 90 days or is answered by another one · 2 a page could not be read, or a model is not on it
 
-`rerouted` is the one no test and no error shows: the old name still answers, but another model does the work. `not listed` means the name exists and OpenAI has announced nothing. `unknown` is not a pass: it may be a misspelled name. Exit 1 on a date: tell your owner the date and the replacement, and save the old model's answers while it runs.
+`rerouted` is the one no test and no error shows: the old name still answers, but another model does the work. `not listed` means the name exists and OpenAI has announced nothing. `unknown` is not a pass: it may be a misspelled name. `--in` cannot see names kept in .env files, in a host's settings or built while the program runs: add those by name in a second run. Exit 1 on a date: tell your owner the date and the replacement, and save the old model's answers while it runs.
 
 ```sh
-margin-referee retiring openai/gpt-4.1 claude-haiku-5-5 --json
+margin-referee retiring --in . --json
 ```
 
 Also: `--within`

@@ -7,11 +7,13 @@ judges a model: that is what ``replay`` and ``check`` are for.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import pathlib
 import re
 import shlex
+import time
 import urllib.request
 from collections import Counter
 from typing import Optional
@@ -185,11 +187,31 @@ def next_step(found: dict) -> str:
             "the answers")
 
 
-def catalogue() -> list[dict]:
-    """OpenRouter's public model list. No key is sent."""
-    req = urllib.request.Request(MODELS_URL, headers={"User-Agent": "margin-referee"})
+def whole(r, seconds: float = 60, most: int = 20_000_000) -> bytes:
+    """A reply read under ONE time limit. urlopen's own limit is for each read, so a page that arrives a few
+    bytes at a time would never reach it."""
+    end, parts, size = time.monotonic() + seconds, [], 0
+    while True:
+        try:
+            part = r.read1(65536)
+        except http.client.HTTPException as e:   # cut off half way: not an OSError by itself
+            raise OSError(f"the page broke off: {type(e).__name__}") from e
+        if not part:
+            break
+        parts.append(part)
+        size += len(part)
+        if time.monotonic() > end:
+            raise OSError(f"the page was still arriving after {seconds:.0f} seconds")
+        if size > most:
+            raise OSError("the page is far larger than it should be")
+    return b"".join(parts)
+
+
+def catalogue(more: str = "") -> list[dict]:
+    """OpenRouter's public model list, of models that write text unless ``more`` asks for others. No key is sent."""
+    req = urllib.request.Request(MODELS_URL + more, headers={"User-Agent": "margin-referee"})
     with urllib.request.urlopen(req, timeout=20) as r:  # noqa: S310 (fixed https URL)
-        rows = json.load(r).get("data")
+        rows = json.loads(whole(r)).get("data")
     if not isinstance(rows, list) or not rows:
         raise ValueError("the public model list came back empty")
     return rows

@@ -154,15 +154,53 @@ raises the cases a verdict needs (125 for two), and the output says how many.
 ## Is a model you run being switched off? `retiring`
 
 ```
-margin-referee retiring openai/gpt-4.1 claude-haiku-5-5 gemini-2.5-flash
+margin-referee retiring --in .                                      # find every model this project names
+margin-referee retiring openai/gpt-4.1 claude-haiku-5-5 gemini-2.5-flash    # or ask about these
 ```
+
+`--in` reads your code and config on your machine and answers with the lines to change:
+
+```
+gpt-4o: ends 2027-01-14, in 19 days. Replacement its maker names: gpt-6-luna.
+    app/chat.py:41, config/prod.yaml:7 and 2 more
+```
+
+- A model named only in test files (`tests/`, `test_*.py`, `*.spec.ts` and the like) is marked and does not
+  change the exit code.
+- A file that names 12 or more models is taken for a list, such as prices. It is named apart with how many
+  of them have ended or are ending. A line in it that hands a model to something (`model="..."`) still
+  counts as a call, unless 12 or more lines read that way: then it is how the list is written. A list with
+  an ending model makes the exit code 2: a program may pick from it.
+- A Gemini, Imagen or Veo model named for Google Cloud (`vertex_ai/gemini-2.5-flash`) gets Google Cloud's
+  dates, which are not the Gemini API's. When the code turns Google Cloud on (`vertexai=True`,
+  `vertexai.init(`, `ChatVertexAI` and the like), each plain Gemini name is answered for both.
+- A Bedrock ID (`us.anthropic.claude-opus-4-1-20250805-v1:0`) gets Amazon's dates, which can differ from the
+  maker's and from region to region. The answer names the regions, and an ID that starts with `us.`, `eu.`
+  or the like is answered for those. In a folder, another maker's ID without a version (`-v1`) is named only
+  when Amazon's list has it. That list holds only models that are ending. For one that came to Bedrock after
+  September 7, 2026, look at its model card as well.
+- An OpenAI model named for Azure (`azure/gpt-4o`) gets Microsoft's dates, which differ from OpenAI's and from
+  version to version. When the code calls Azure (`AzureOpenAI(`, `AZURE_OPENAI_ENDPOINT` and the like), each
+  plain OpenAI name is answered for both. A deployment on Azure can have any name, which this cannot look up:
+  ask about the model and version behind it.
+- Claude on Google Cloud (`claude-haiku-4-5@20251001`, `AnthropicVertex(`) gets Google Cloud's dates for it. Those
+  are one page for each model and one of models already gone, so all of them are read each time: your model is
+  never asked for by name.
+- Another maker's model on Azure is named apart. Those dates are not read here, so a live call through one makes
+  the exit code 2. So does a name no page has: it may be gone already, or misspelled.
+- In a program only a whole quoted name counts, so a comment, a sentence or a docstring is not a call.
+- What git ignores is skipped and `.env` files are never opened. Links, submodules and files over 5 MB are
+  not read, and the answer says how many; a submodule or a file that size makes the exit code 2.
+- Names in your host's settings, and any put together while the program runs, are not seen: ask about them
+  by name.
+- No name found at all exits 2. That is not a pass.
 
 It reads OpenAI's, Anthropic's and Google's own pages when you run it and looks your models up on your
 machine, so the dates are today's and the names you typed are not sent. For each it says one of:
 
 - `ending`, with the date and the replacement its maker names
 - `rerouted`: the old name still answers, but another model does the work. No error shows this
-- `ended`, or `ending, no date yet`
+- `ended`, or `ending, no date yet`. Google Cloud may keep a model past its date, and the answer says so
 - `no end announced`, with the date its maker promises to keep it until, if it gives one
 - `not listed`: OpenAI lists only models that are ending, and this is not one of them. The name is checked
   against OpenRouter's public list first, so a misspelled one is `unknown`
@@ -170,7 +208,8 @@ machine, so the dates are today's and the names you typed are not sent. For each
 
 Exit 1 when a model has ended, is rerouted or ends within 90 days (`--within`), 2 when one is unknown
 and none of those holds, 0 otherwise. "No end announced" is today's answer, so run it again each month.
-Amazon Bedrock, Google Cloud and Azure set their own dates.
+The clouds have their own dates. Ask with `vertex_ai/` in front for Google Cloud, `azure/` for Azure, and by its
+ID for Amazon Bedrock.
 
 ## When Margin gets in your way: `feedback`
 
@@ -361,6 +400,9 @@ The first is a correct input. It must go through with nothing said, and the file
 or a job that flags everything would look perfect. Leave out rows your job is right to flag. The
 second is a mistake you planted: `should` is what a person should see, `item` is which row (from 0),
 and `input_was` is `correct`, or `misread` if an earlier reader has to slip before this can happen.
+From 0.1.49 `should` can hold `missing`, for a row that may drop out with nobody told, such as a paid
+invoice in a list of who to chase. Your command has to print `missing` for it: a row it never named is
+still a miss, or a command that has stopped looking would pass.
 When a person finds a mistake, add it here and it is checked every time. `output` can be a list of
 rows, one item as your reader returned it, or text. Any other key reaches your command. The `id`,
 `should`, `item`, `input_was` and `note` do not.

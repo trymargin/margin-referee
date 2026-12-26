@@ -839,7 +839,7 @@
    "leaves_the_machine": "nothing, unless your own job calls out",
    "can_change": "nothing",
    "who_approves": "you",
-   "reading_it": "`seen` is warned, stopped, left out, nothing or missing. Read it from what the job produced: if your command says warned when nobody was, Margin cannot tell. Exit 2 is never a pass. With no saved report every miss counts as new. A miss that got worse is new. The report holds your cases, so keep it where they may be kept.",
+   "reading_it": "`seen` is warned, stopped, left out, nothing or missing. A case may allow missing in `should`, for a row nobody needs telling about; print it for that row, because a row you never name is a miss. Read it from what the job produced: if your command says warned when nobody was, Margin cannot tell. Exit 2 is never a pass. With no saved report every miss counts as new. A miss that got worse is new. The report holds your cases, so keep it where they may be kept.",
    "run": "margin-referee job orders cases.jsonl --run 'python3 run_job.py'",
    "example_files": {
     "cases.jsonl": "{\"id\": \"two-orders\", \"output\": [{\"Customer\": \"Ines Falk\", \"Qty\": \"4\"}, {\"Customer\": \"Wen Osei\", \"Qty\": \"2\"}]}\n{\"id\": \"qty-in-words\", \"output\": [{\"Customer\": \"Wen Osei\", \"Qty\": \"half a tray\"}], \"item\": 0, \"should\": [\"warned\", \"left out\"], \"input_was\": \"correct\", \"note\": \"a customer found this one\"}\n",
@@ -911,21 +911,26 @@
    "group": "referee",
    "name": "retiring",
    "question": "Is a model we run being switched off, or already answered by a different one?",
-   "when": "During the survey, with every model name in the code and settings. Then once a month, and before a release.",
-   "needs": "the model names you call",
+   "when": "During the survey, on the whole project: `--in .` finds the names and gives the lines to change. Then once a month, and before a release.",
+   "needs": "the project folder, or the model names you call",
    "cost": "free, no key",
    "leaves_the_machine": "plain requests for the makers' public pages, and OpenRouter's public model list. Your model names are matched here and are not sent",
    "can_change": "nothing",
    "who_approves": "you",
-   "reading_it": "`rerouted` is the one no test and no error shows: the old name still answers, but another model does the work. `not listed` means the name exists and OpenAI has announced nothing. `unknown` is not a pass: it may be a misspelled name. Exit 1 on a date: tell your owner the date and the replacement, and save the old model's answers while it runs.",
-   "run": "margin-referee retiring openai/gpt-4.1 claude-haiku-5-5 --json",
+   "reading_it": "`rerouted` is the one no test and no error shows: the old name still answers, but another model does the work. `not listed` means the name exists and OpenAI has announced nothing. `unknown` is not a pass: it may be a misspelled name. `--in` cannot see names kept in .env files, in a host's settings or built while the program runs: add those by name in a second run. Exit 1 on a date: tell your owner the date and the replacement, and save the old model's answers while it runs.",
+   "run": "margin-referee retiring --in . --json",
    "exit_codes": "0 nothing to do · 1 a model has ended, ends within 90 days or is answered by another one · 2 a page could not be read, or a model is not on it",
    "what": "is a model you run being switched off, or answered by another one? reads the makers' own pages now (free, no key; your model names stay here)",
    "options": [
     {
      "name": "models",
-     "required": true,
+     "required": false,
      "help": "the names you call, such as openai/gpt-4.1 or claude-haiku-4-5"
+    },
+    {
+     "name": "--in",
+     "required": false,
+     "help": "instead of names: find every model this project names, with the lines to change"
     },
     {
      "name": "--within",
