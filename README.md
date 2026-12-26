@@ -578,7 +578,8 @@ case set the fix never saw: `leak` catches the literal, the held-out cases catch
    successful step backs it up.
 2. A required check skipped or not passed before an outward action (a send, a post, a payment) or
    before `done`, with no person approving it afterwards. A check that errored or recorded no
-   `passed` did not pass. "Required" comes from `--policy` or from what
+   `passed` did not pass. "Required" comes from `--policy` (a check or
+   a tool step it names, with no mark needed in the log) or from what
    the other runs of the same workflow do before that action.
 3. The same outward action twice in one run (same name, same `args_sha`). Tries that share an
    `idempotency_key` count as one. A send that timed out may still have gone out: without a shared
@@ -586,7 +587,8 @@ case set the fix never saw: `leak` catches the literal, the held-out cases catch
    such a send as `"status": "unknown"` and `runs` flags a second try with no shared key, whether
    that one worked, timed out or is unknown too.
 4. A retry the same way after an error (same step, model and `args_sha`), two or more times.
-   One retry is allowed.
+   One retry is allowed. That needs `retry_of` in the log. Without it, the same step failing three times running
+   with the same `args_sha` is flagged: two can be an ordinary wait. With neither, nothing is said.
 5. A step that timed out, was never redone, and a run that still says `done`.
 6. A follow-up sent after the person had already written back since your last message to them, with
    no person approving it in that run since. It looks across runs. Put `contact` (your own id for

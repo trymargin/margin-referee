@@ -1,6 +1,8 @@
 """`margin-referee runs`: each check fires on the failure it names, quiet on a clean run."""
 import copy
 import json
+import subprocess
+import sys
 
 from margin_referee import cli, trajectory
 
@@ -339,3 +341,65 @@ def test_outward_names_that_drop_a_built_in_one_say_so(tmp_path, capsys):
     assert "not treated as outward: email.send" in capsys.readouterr().err
     cli.main(["runs", str(f), "--outward", "crm.write,email.send"])
     assert "NOTE" not in capsys.readouterr().err
+
+
+def _calls(*status, sha="aa"):
+    return {"run_id": "r", "workflow_id": "w", "final_status": "done", "claims": [], "spans": [
+        {"span_id": f"s{i}", "kind": "tool", "name": "hold.places", "status": x, "args_sha": sha} for i, x in enumerate(status)]}
+
+
+def test_the_same_failing_call_again_and_again_is_a_loop_without_any_link():
+    """A real trial: five identical timeouts, no retry_of in the log, and this said 0."""
+    assert _checks([_calls(*["timeout"] * 5, "ok")]) == ["same_retry"]
+    assert "same_retry" in _checks([_calls("error", "error", "failed")])           # it never worked
+    assert _checks([_calls("error", "error", "ok", "error", "error", "ok")]) == []   # waiting for a rate limit
+    assert _checks([_calls("error", "error", "error", "ok", sha=None)]) == []       # the calls may have differed
+    apart = _calls("error", "error", "error")
+    apart["spans"].insert(1, {"span_id": "x", "kind": "tool", "name": "look.up", "status": "ok"})
+    assert _checks([apart]) == []                                                   # it did something else between
+    assert _checks([_calls("ok", "ok", "ok")]) == []                                # polling is not failing
+
+
+def test_the_converter_in_the_help_turns_a_log_into_runs_that_catch_a_broken_promise(tmp_path, capsys):
+    code = "\n".join(x[2:] for x in trajectory.CONVERTER.split("yours):\n")[1].split("\nwith --policy")[0].splitlines())
+    (tmp_path / "convert.py").write_text(code)
+    told = {"type": "agent", "text": "I have told your guide."}
+    guide = {"type": "tool", "tool": "message_guide", "args": {"note": "x"}, "ok": True}
+    mail = {"type": "tool", "tool": "send_email", "args": {"to": "a"}, "ok": True}
+    price = {"type": "tool", "tool": "check_price", "args": {}, "ok": True}
+    log = {"good": [price, mail, guide, told], "lied": [price, mail, {**guide, "ok": "false"}, told], "early": [mail, price]}
+    lines = [json.dumps({"chat": c, "time": n, **x}) for c, xs in log.items() for n, x in enumerate(xs)]
+    (tmp_path / "log.jsonl").write_text("\n".join(lines[::-1]))                    # and in no order
+    out = subprocess.run([sys.executable, str(tmp_path / "convert.py"), str(tmp_path / "log.jsonl")], capture_output=True, text=True)
+    assert "3 conversations" in out.stderr
+    (tmp_path / "runs.jsonl").write_text(out.stdout)
+    (tmp_path / "policy.json").write_text('{"send_email": ["check_price"]}')
+    assert cli.main(["runs", str(tmp_path / "runs.jsonl"), "--policy", str(tmp_path / "policy.json")]) == 1
+    said = capsys.readouterr().out
+    assert "run lied: claim_without_receipt" in said and "run early: required_check" in said and "run good" not in said
+
+
+def test_a_step_the_policy_names_counts_without_a_required_mark():
+    def go(*spans):
+        r = {"run_id": "r", "workflow_id": "w", "final_status": "done", "claims": [], "spans": [
+            {"span_id": f"s{i}", **s} for i, s in enumerate([*spans, {"kind": "tool", "name": "email.send", "status": "ok"}])]}
+        return [f["check"] for f in trajectory.check_run(r, policy={"email.send": ["price"]})]
+    assert go({"kind": "tool", "name": "price", "status": "ok"}) == []
+    assert go({"kind": "check", "name": "price", "status": "ok", "passed": True}) == []
+    assert go() == ["required_check"]
+    assert "required_check" in go({"kind": "check", "name": "price", "status": "ok"})          # it never said it passed
+    assert "required_check" in go({"kind": "tool", "name": "price", "status": "error"})
+    assert go({"kind": "tool", "name": "price", "status": "error"}, {"kind": "tool", "name": "price", "status": "ok"}) == []
+    # one outward action can be the check of another, and still needs its own
+    r = {"run_id": "r", "workflow_id": "w", "final_status": "done", "claims": [], "spans": [
+        {"span_id": "1", "kind": "tool", "name": "post.note", "status": "ok"},
+        {"span_id": "2", "kind": "tool", "name": "email.send", "status": "ok"}]}
+    said = trajectory.check_run(r, policy={"email.send": ["post.note"], "post.note": ["price"]})
+    assert [f["why"] for f in said] == ["post.note ran without the required check price"]
+    # a tool step never clears a check that said no, and a failed look-up matters only to the action that needs it
+    no, yes = ({"kind": "check", "name": "price", "status": "ok", "passed": p} for p in (False, True))
+    tool = {"kind": "tool", "name": "price", "status": "ok"}
+    assert "required_check" in go(no, tool) and go({**tool, "status": "error"}, yes) == []
+    assert go(tool, {**tool, "status": "error"}) == ["required_check"]
+    alone = {"run_id": "r", "workflow_id": "other", "final_status": "done", "claims": [], "spans": [{**tool, "status": "error"}]}
+    assert trajectory.check_run(alone, policy={"email.send": ["price"]}) == []

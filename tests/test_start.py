@@ -73,9 +73,26 @@ def test_cases_in_a_team_s_own_format_are_found_and_not_called_missing(tmp_path,
     (tmp_path / "data").mkdir()
     (tmp_path / "data/results.csv").write_text("region,sales\n" + "west,4\n" * 50)   # a name is not enough
     out, said = _start(tmp_path, capsys)
-    assert out["own_format"] == [{"file": "evals/cases.jsonl", "rows": 120, "fields": ["id", "kind", "must_say"]},
-                                 {"file": "evals/runs/live.csv", "rows": 6, "fields": ["case", "answer"]}]
+    assert out["own_format"] == [{"file": "evals/cases.jsonl", "rows": 120, "fields": ["id", "kind", "must_say"],
+                                  "looks_like": "tests or results"},
+                                 {"file": "evals/runs/live.csv", "rows": 6, "fields": ["case", "answer"],
+                                  "looks_like": "tests or results"}]
     assert "no test cases" not in said and "120 rows" in said and "evil" not in said and "check --scorer correct" in said
+
+
+def test_an_agent_s_own_log_is_found_and_the_line_it_shows_is_one_runs_reads(tmp_path, capsys):
+    (tmp_path / "logs").mkdir()
+    rows = [{"chat": f"c{i}", "type": "customer", "text": "hi"} if i % 2 else {"chat": f"c{i}", "tool": "send_email", "ok": True}
+            for i in range(20)]
+    (tmp_path / "logs/december.jsonl").write_text("\n".join(map(json.dumps, rows)))
+    (tmp_path / "logs/access.jsonl").write_text("\n".join(json.dumps({"path": "/", "ms": i}) for i in range(20)))   # a web server's
+    (tmp_path / "logs/app.jsonl").write_text("\n".join(json.dumps({"level": "info", "function": "f", "message": "m"}) for i in range(20)))
+    (tmp_path / "logs/audit.jsonl").write_text("\n".join(json.dumps({"user": "a", "action": "login", "session": "s"}) for i in range(20)))
+    out, said = _start(tmp_path, capsys)
+    assert [(o["file"], o["looks_like"]) for o in out["own_format"]] == [("logs/december.jsonl", "agent log")]
+    assert "looks like a log of what an agent did" in said and start.RUN_LINE in said
+    (tmp_path / "one.json").write_text(json.dumps({"runs": [json.loads(start.RUN_LINE)]}))
+    assert cli.main(["runs", str(tmp_path / "one.json")]) == 0
 
 
 def test_the_result_line_it_suggests_can_be_compared(tmp_path, capsys):

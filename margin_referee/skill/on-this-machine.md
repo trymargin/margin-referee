@@ -430,11 +430,11 @@ Also: `--json`
 
 **Did our agents do what they said they did?** An agent sends, posts, books or pays, and there is a log. Run it on the whole log once, then on each new stretch.
 
-Needs: a run log in the shape below. Yours will differ: write a small converter, map only what your log records, and leave out what it does not. `args_sha` is any stable hash of what was sent and to whom
+Needs: a run log in the shape below. Yours will differ: `margin-referee runs --help` prints a converter to start from. Map only what your log records, and leave out what it does not. `args_sha` is any stable hash of what was sent and to whom
 
 Exit: 0 nothing flagged · 1 at least one finding · 2 nothing to check
 
-Six checks: a claim with no step behind it, a required check skipped, the same send twice, repeated identical retries, `done` after a timeout, and a chaser sent after the person had replied. A claim needs `claims` in the run. A policy file names the approvals an action must have. Without --outward, an action counts when its name contains send, post, publish, outbox, pay, email or submit. --outward REPLACES that list, so name every action in it, the sends included.
+Six checks: a claim with no step behind it, a required check skipped, the same send twice, repeated identical retries, `done` after a timeout, and a chaser sent after the person had replied. A claim needs `claims` in the run. A policy file names the approvals or steps an action must have, such as `{"send_email": ["check_price"]}`. Give every step an `args_sha`, or repeated failures cannot be seen. Only promises your converter turns into claims are checked, so read some conversations by hand before you call a log clean. Without --outward, an action counts when its name contains send, post, publish, outbox, pay, email or submit. --outward REPLACES that list, so name every action in it, the sends included.
 
 ```sh
 margin-referee runs runs.jsonl --policy policy.json   # exits 1 on the files below

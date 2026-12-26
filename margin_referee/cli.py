@@ -856,7 +856,7 @@ def _runs(a) -> int:
         print(f"could not read the input: {exc}")
         return 2
     if not runs:
-        print("nothing to check: no runs with spans in the input")
+        print("nothing to check: no runs with spans in the input. A log in your own shape needs a small converter: see runs --help")
         return 2
     outward = [n.strip() for n in a.outward.split(",") if n.strip()] if a.outward else None
     r = trajectory.report(runs, policy=policy, outward=outward)
@@ -1370,11 +1370,11 @@ def main(argv=None) -> int:
     lk.add_argument("diff", help="a unified diff (git diff output), or - for stdin")
     lk.add_argument("--cases", required=True, help="the case file the change was tested on")
     lk.add_argument("--json", action="store_true", help="print the whole report as JSON")
-    rn = sub.add_parser("runs", help="read whole agent runs and flag claims with no receipt, "
-                        "required checks skipped before an outward action, double sends and "
-                        "same-way retries (free, runs nothing, reads structure only)",
-                        epilog="exit codes: 0 nothing flagged, 1 at least one finding, 2 nothing "
-                               "to check or input unreadable")
+    from margin_referee import trajectory
+    rn = sub.add_parser("runs", help="read whole agent runs and flag claims with no receipt, required checks skipped before an "
+                        "outward action, double sends and same-way retries (free, runs nothing, reads structure only)",
+                        formatter_class=argparse.RawDescriptionHelpFormatter, description=trajectory.__doc__, epilog="exit codes: 0 "
+                        "nothing flagged, 1 at least one finding, 2 nothing to check or input unreadable\n" + trajectory.CONVERTER)
     rn.add_argument("file", help="the run log (JSON with runs, one run, or JSON lines), or - for stdin")
     rn.add_argument("--policy", help="JSON {outward action name: [required check names]}")
     rn.add_argument("--outward", help="comma-separated tool span names that act on the outside "

@@ -40,6 +40,13 @@ _TESTS = re.compile(r"(?<![a-z])(?:evals?|evaluations?|golden|benchmarks?|test.?
 #: ...and a field that only a test case or a scored answer has. A sales table in results.csv has none.
 _TEST_FIELD = re.compile(r"input|question|prompt|query|messages|expect|answer|output|response|must|should|score|correct|"
                          r"pass|grade|label|ideal|reference|target|completion", re.I)
+#: A log of what an agent did, in the team's own shape: the path says so, and some lines name a tool.
+_LOGS = re.compile(r"(?<![a-z])(?:logs?|traces?|events?|sessions?|transcripts?)(?![a-z])", re.I)
+_TOOL_FIELD = re.compile(r"^(?:tools?|tool_?(?:name|calls?|use)|spans?)$", re.I)
+_TALK_FIELD = re.compile(r"chat|conversation|session|thread|run|trace|call|ticket", re.I)   # a log of programs has neither
+RUN_LINE = '{"run_id": "chat-7", "workflow_id": "booking", "final_status": "done", "spans": [{"span_id": "s1", ' \
+           '"kind": "tool", "name": "email.send", "status": "ok", "args_sha": "a hash of what was sent"}], ' \
+           '"claims": [{"claim_type": "sent", "receipt_span_id": "s1"}]}'
 RESULT_LINE = '{"id": "refund-1", "input": "what the model was sent", "scores": {"correct": 1}, ' \
               '"metrics": {"estimated_cost": 0.0031}, "metadata": {"segment": "the kind of case"}}'
 SELF = "Its maker already answers this name with the replacement, so testing one against the other compares a model with itself. "
@@ -102,7 +109,8 @@ def _runs(text: str) -> int:
 def _own(name: str, text: str) -> Optional[dict]:
     """A data file that looks like a team's own test cases or results: how many rows, and its fields.
     Only plain field names are repeated, since an agent reads what we print."""
-    if not _TESTS.search(name):
+    log = bool(_LOGS.search(name))
+    if not log and not _TESTS.search(name):
         return None
     try:
         rows = list(csv.DictReader(text.splitlines())) if name.lower().endswith(".csv") else \
@@ -111,10 +119,16 @@ def _own(name: str, text: str) -> Optional[dict]:
         return None
     if len(rows) < 5 or not all(isinstance(r, dict) for r in rows):
         return None
-    if not any(isinstance(k, str) and _TEST_FIELD.search(k) for k in rows[0]):
+    fields = list(dict.fromkeys(k for r in rows[:50] for k in r if isinstance(k, str)))
+    if log and any(_TOOL_FIELD.search(k) for k in fields) and any(
+            _TALK_FIELD.search(k) and not _TOOL_FIELD.search(k) for k in fields):
+        kind = "agent log"
+    elif _TESTS.search(name) and any(_TEST_FIELD.search(k) for k in fields):
+        kind = "tests or results"
+    else:
         return None
     return {"file": name, "rows": len(rows),
-            "fields": [k for k in rows[0] if isinstance(k, str) and re.fullmatch(r"[\w-]{1,30}", k, re.A)][:8]}
+            "fields": [k for k in fields if re.fullmatch(r"[\w-]{1,30}", k, re.A)][:8], "looks_like": kind}
 
 
 def look(root: pathlib.Path) -> dict:
@@ -200,14 +214,23 @@ def next_step(found: dict) -> str:
         return (f"no test cases found, but {found['unread']} data file(s) were skipped because their name "
                 "or folder holds a character that cannot be shown safely. If one holds your cases or "
                 f"saved results, rename it or its folder and run `{me} start` again")
-    if own := found.get("own_format"):
+    own = [o for o in found.get("own_format", []) if o["looks_like"] != "agent log"]
+    if (acts := [o for o in found.get("own_format", []) if o not in own]) and not own:
+        return (f"{shlex.quote(acts[0]['file'])} looks like a log of what an agent did ({acts[0]['rows']} lines: "
+                f"{', '.join(acts[0]['fields'])}). `{me} runs` reads such a log and finds things said but never done, the "
+                f"same message sent twice, and a required check that was skipped. It reads one JSON object per run, like "
+                f"{RUN_LINE}. Write a small script that turns each conversation into one. Every promise the agent makes in "
+                f"words (\"I told the guide\") is a claim; leave its receipt_span_id null when no step did it. Then "
+                f"`{me} runs --help` for the rest")
+    if own:
         seen = "; ".join(f"{shlex.quote(o['file'])}, {o['rows']} rows ({', '.join(o['fields'])})" for o in own[:4])
         return (f"these look like your own test cases or results: {seen}. Read them first. Results of two versions on "
                 f"the same cases can be compared for free, with no model called: score each answer with your own check, "
                 f"write one line per case for each version, like {RESULT_LINE}, and run "
                 f"`{me} check --scorer correct before.jsonl after.jsonl`. Keep what kind of case each one is as its "
                 f"segment: a total can look fine while one kind gets worse. First find out what your own check lets "
-                f"through: `{me} break --help`. To run the cases on another model, write them as {CASE_LINE}")
+                f"through: `{me} break --help`. To run the cases on another model, write them as {CASE_LINE}"
+                + (f". Also, {shlex.quote(acts[0]['file'])} looks like a log of what an agent did: `{me} runs --help`" if acts else ""))
     logs = ""
     if found["run_logs"]:
         logs = (f"`{me} runs {shlex.quote(found['run_logs'][0]['file'])}` reads your agent log for "

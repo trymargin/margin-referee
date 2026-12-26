@@ -36,6 +36,7 @@ The checks, in order of harm:
 """
 from __future__ import annotations
 
+import itertools
 import json
 import re
 from collections import Counter, defaultdict
@@ -91,6 +92,38 @@ def is_outward(span: dict, outward: frozenset | None = None) -> bool:
     if outward is not None:
         return name in outward
     return any(w in name for w in OUTWARD_WORDS)
+
+
+#: A step that did not work. ``unknown`` is not one: it may have.
+FAILED = ("error", "timeout", "failed")
+#: The converter most logs need, printed by ``runs --help``.
+CONVERTER = '''
+a script to start from, for a log with one line a step (change the names on the right to yours):
+
+  import collections, hashlib, json, sys
+  chats, runs = collections.defaultdict(list), []
+  for line in open(sys.argv[1], encoding="utf-8"):
+      if line.strip():
+          x = json.loads(line); chats[x["chat"]].append(x)
+  for chat, steps in chats.items():
+      spans, claims, did = [], [], {}
+      for n, x in enumerate(sorted(steps, key=lambda x: x["time"])):
+          if x["type"] == "tool":
+              worked = x["ok"] is True                   # "false" in quotes is not True: check how yours is written
+              sha = hashlib.sha256(json.dumps(x.get("args"), sort_keys=True).encode()).hexdigest()[:12]
+              if worked:
+                  did[x["tool"]] = f"s{n}"
+              spans.append({"span_id": f"s{n}", "kind": "tool", "name": x["tool"],
+                            "status": "ok" if worked else "error", "args_sha": sha})
+          elif x["type"] == "agent" and "told your guide" in x["text"]:      # one line for each promise it makes in words
+              claims.append({"claim_type": "told the guide", "receipt_span_id": did.get("message_guide")})
+      runs.append({"run_id": chat, "workflow_id": "booking", "final_status": "done", "spans": spans, "claims": claims})
+  print("\\n".join(json.dumps(r) for r in runs))         # all or nothing: a crash half way must not look like a short log
+  print(len(runs), "conversations", file=sys.stderr)
+
+with --policy FILE, holding {"send_email": ["check_price"]}, an email sent before that step has worked is flagged: a
+policy may name a check or a plain tool step. Before you trust a clean answer: the report must count as many runs as
+there are conversations, and a promise your script does not look for is not checked, so read some by hand.'''
 
 
 def _ok(span: dict) -> bool:
@@ -255,14 +288,17 @@ def check_run(run: dict, *, policy: dict | None = None, peers: dict | None = Non
     # 2. required checks skipped or not passed before an outward action or done
     ran: set = set()
     failed: list = []   # not passed, and nobody has approved since
+    named = {n for names in (policy or {}).values() for n in names}   # the policy says required, so the log need not
     for s in spans:
-        if s.get("kind") == "check" and s.get("required"):
+        if s.get("kind") == "check" and (s.get("required") or s.get("name") in named):
             ran.add(s.get("name"))
             if s.get("passed") is not True or not _ok(s):
                 failed.append(s)
-        elif _approved(s):
+            continue
+        if _approved(s):
             failed = []   # an approval covers what came before it, never a later failure
-        elif is_outward(s, outward) and _ok(s):
+            continue
+        if is_outward(s, outward) and _ok(s):
             need = set((policy or {}).get(s.get("name"), ()))
             seen = (peers or {}).get((run.get("workflow_id"), s.get("name")), ())
             others = [chk for rid, chk in seen if rid != run["run_id"]]
@@ -274,6 +310,10 @@ def check_run(run: dict, *, policy: dict | None = None, peers: dict | None = Non
             for f in failed:
                 flag("required_check", s.get("span_id"),
                      f"{s.get('name')} ran after {f.get('name')} did not pass, with no approval since")
+        # A tool step the policy names is a check too: done while its last try worked. After its own checks above,
+        # since one outward action can be the check of another. It never clears a check that said it did not pass.
+        if s.get("kind") == "tool" and s.get("name") in named:
+            (ran.add if _ok(s) else ran.discard)(s.get("name"))
     if run.get("final_status") == "done":
         for f in failed:
             flag("required_check", f.get("span_id"),
@@ -323,6 +363,16 @@ def check_run(run: dict, *, policy: dict | None = None, peers: dict | None = Non
                                   and x is not s and sig(x) == sig(s) for x in spans):
             flag("same_retry", s.get("span_id"),
                  f"{s.get('name')} was retried the same way {depth} times after an error")
+    # Most logs do not link a retry to what it retries. The same step with the same arguments failing three times
+    # running, with no other step of its kind between, is the same loop. Two failures can be an ordinary wait for a
+    # rate limit, and without args_sha two calls may differ: nothing is said about either.
+    for kind in ("tool", "llm"):
+        for same, tries in itertools.groupby((s for s in spans if s.get("kind") == kind),
+                                             key=lambda s: (*sig(s), s.get("status") in FAILED)):
+            tries = list(tries)
+            if same[-1] and same[2] and len(tries) >= 3 and not any(s.get("retry_of") for s in tries):
+                flag("same_retry", tries[-1].get("span_id"),
+                     f"{same[0]} failed {len(tries)} times in a row with the same arguments")
 
     # 5. done after a timeout nothing redid
     if run.get("final_status") == "done":
