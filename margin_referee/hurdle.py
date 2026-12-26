@@ -138,25 +138,3 @@ def compare(runs: list[dict], *, by: str, baseline: str, candidate: str,
              runs_read=len(runs), repeats_passed=reliability,
              arms_seen=sorted({_arm(r, by) for r in runs}))
     return v
-
-
-def _demo() -> None:
-    def rec(task, cond, model, verdict, i):
-        return {"state": "complete", "verdict": verdict, "id": f"run_{task}{cond}{model}{i}",
-                "snapshot": {"target": {"id": "api"}, "task": {"id": task},
-                             "condition": {"id": cond},
-                             "agent": {"adapterId": "claude-code", "requestedModel": model}}}
-    runs = [rec(f"t{t}", cond, "m", "pass", i) for t in range(120)
-            for cond in ("baseline", "with-skill") for i in range(3)]
-    v = compare(runs, by="condition", baseline="baseline", candidate="with-skill")
-    assert v["quality"] == "holds" and v["cost"] == "unknown" and not v["promoted"], v
-    runs[1]["verdict"] = "fail"  # one repeat of t0 on baseline fails: t0 fails strictly
-    v = compare(runs, by="condition", baseline="baseline", candidate="with-skill")
-    assert v["repeats_passed"]["api/t0/claude-code/m"]["baseline"] == "2/3"
-    runs[2]["verdict"] = "incomplete"
-    assert compare(runs, by="condition", baseline="baseline",
-                   candidate="with-skill")["unanswered"] == 1
-
-
-if __name__ == "__main__":
-    _demo()

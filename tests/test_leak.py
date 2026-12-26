@@ -59,3 +59,24 @@ def test_values_only_in_an_expected_object_are_caught():
     assert [h["value"] for h in leak.report(diff, cases)["hits"]] == ["Acme Paper Co"]
     generic = "--- a/g\n+++ b/g\n+Read the supplier name from the letterhead.\n"
     assert leak.report(generic, cases)["hits"] == []
+
+
+def _labelled(*rows):
+    return "\n".join(json.dumps({"id": f"c{i}", "input": t, "check": "equals", "expected": e})
+                     for i, (t, e) in enumerate(rows))
+
+
+def test_a_category_name_in_a_prompt_is_not_the_answer_key_and_is_still_named():
+    cases = _labelled(*[(f"message {i}", ("refund", "other", "Ines Falk", "SKU-77")[i % 4]) for i in range(16)][:14],
+                      ("who", "Quinn Planter"), ("who else", "Quinn Planter"))
+    diff = "+++ b/p.txt\n+Answer refund or other.\n+If in doubt say Quinn Planter.\n+SKU-77 is a filter.\n"
+    r = leak.report(diff, cases)
+    assert r["categories"] == ["other", "refund"]
+    assert {h["value"] for h in r["hits"]} == {"Quinn Planter", "SKU-77"}   # two share it; one has digits
+
+
+def test_what_a_customer_wrote_is_a_leak_even_when_it_is_also_a_category():
+    cases = _labelled(("my \"blue widget\" broke", "return"), ("late", "return"), ("wrong size", "return"),
+                      ("hi", "other"), ("yo", "sales"), ("price", "sales"), ("cost", "sales"))
+    r = leak.report("+For \"blue widget\" answer return.\n", cases)
+    assert [h["value"] for h in r["hits"]] == ["blue widget"] and r["categories"] == ["return"]

@@ -1,0 +1,2 @@
+{"name": "packing", "cases": "examples/job/cases.jsonl", "run": "python3 examples/job/run_job.py"}
+{"name": "refunds", "run": "python3 refunds.py"}

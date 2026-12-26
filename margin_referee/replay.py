@@ -19,8 +19,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+from margin_referee import forecast, stats
 from margin_referee import rules as rules_mod
-from margin_referee import stats
 from margin_referee.cases import (MIN_EARLY_STOP_CASES, Case, grade, planned_looks, retries,
                                   stop_early, stop_reason)
 # The decision rule lives in ``decide``; these names stay importable from here.
@@ -173,7 +173,7 @@ def _side(case: Case, side: str, chat: Callable, system: Optional[str], max_toke
 
 def run(cases: list, baseline_chat: Callable, candidate_chat: Callable, *, cap_usd: float,
         candidate_system: Optional[str] = None, max_tokens: int = 8192,
-        workers: int = 8, repeats: int = 1, early_stop: bool = True,
+        workers: int = 8, repeats: int = 1, early_stop: bool = True, stop_below: float = 0.0,
         candidates: int = 1, candidate_tools: Optional[list] = None,
         seed: Optional[Result] = None, floor: Optional[int] = None,
         rules: Optional[rules_mod.Rules] = None,
@@ -184,7 +184,8 @@ def run(cases: list, baseline_chat: Callable, candidate_chat: Callable, *, cap_u
     whole case, every repeat included). With ``early_stop``, once ``MIN_EARLY_STOP_CASES`` cases
     have both sides the replay stops as soon as the answer is already ``do_not_ship``, at a z
     corrected for the planned looks and the ``candidates`` tried; it never stops early for
-    ship. ``candidate_tools`` is a tool change: the candidate is offered that tool list in
+    ship. ``stop_below`` also stops it when the forecast chance of any clear answer is under that
+    share: the run is then incomplete, so it can only end too close to call. ``candidate_tools`` is a tool change: the candidate is offered that tool list in
     place of each case's own, and the baseline keeps the case's tools.
 
     The run guards its own spend (2026-11-27). A 402 stops it at once: every later call would
@@ -259,11 +260,15 @@ def run(cases: list, baseline_chat: Callable, candidate_chat: Callable, *, cap_u
             if out.stopped:
                 break
             # never more looks than the test was corrected for (a tight cap shrinks batches)
-            if early_stop and looked < looks and len(out.pairs) >= MIN_EARLY_STOP_CASES:
+            if (early_stop or stop_below) and looked < looks and len(out.pairs) >= MIN_EARLY_STOP_CASES:
                 looked += 1
                 out.stopped_early = stop_early(out.pairs, len(cases), looks, bound, candidates,
-                                               len(out.unanswered))
+                                               len(out.unanswered)) if early_stop else None
                 if out.stopped_early:
+                    break
+                out.stopped = forecast.unlikely(out.pairs, len(cases), stop_below, max_drop=max_drop,
+                                                candidates=candidates)
+                if out.stopped:
                     break
         again = [] if out.stopped or out.stopped_early else retries(out.unanswered, max_tokens)
         if worst:  # only the retries the cap still has room for
@@ -275,6 +280,22 @@ def run(cases: list, baseline_chat: Callable, candidate_chat: Callable, *, cap_u
             if take(case, b, c, used) is None:  # a second failure keeps the first one's reason
                 out.unanswered.remove(u)
     return out
+
+
+def forecast_file() -> pathlib.Path:
+    """Where finished runs are kept for ``forecast`` to learn from, beside the ledger."""
+    return LEDGER.with_name("forecast.jsonl")
+
+
+def remember(res: Result, cases: list, candidates: int, max_drop: Optional[float],
+             stop_below: float = 0.0) -> None:
+    """A run that went to its end teaches the forecast. One that was cut short is only counted: how it
+    would have ended is not known."""
+    if res.refused or not res.pairs:
+        return
+    done = len(res.pairs) == len(cases) and not (res.stopped or res.stopped_early)
+    forecast.remember(forecast_file(), res.pairs, case_fps(cases), candidates=candidates, max_drop=max_drop,
+                      stop_below=stop_below, finished=done)
 
 
 def case_fps(cases: list) -> set:

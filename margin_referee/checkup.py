@@ -510,7 +510,6 @@ CONCERNS = (
 
 
 def _norm(text: str) -> str:
-    import re
     return " " + re.sub(r"[^a-z0-9]+", " ", text.lower()) + " "
 
 
@@ -595,10 +594,3 @@ def checkup(cases: list, results: list, *, expected: Optional[list] = None,
             f"{blocks} thing{'s' if blocks > 1 else ''} block{'' if blocks > 1 else 's'} a verdict")
     return {"lead": lead, "blockers": blocks, "lines": lines,
             "results": len(results), "models": models}
-
-
-if __name__ == "__main__":
-    assert RUN_FLOOR == 29 and round(unseen(11), 2) == 0.31
-    assert never_words(11, 11) == ("passed 11 of 11; a 10% failure rate would go unseen about "
-                                   "31% of the time: too few runs to say")
-    print("ok")

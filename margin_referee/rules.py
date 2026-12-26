@@ -413,19 +413,3 @@ def apply(v: dict, block: dict) -> dict:
                     "the must-pass case(s) " + ", ".join(block["missing_must_pass"])
                     + " have no answer on both sides") + ", so the rules are not shown to hold"
     return v
-
-
-def _demo() -> None:
-    r = load({"rules": [{"type": "empty_output"}, {"type": "must_pass", "cases": ["c1"]}]})
-    assert failures(r, "  ") == ["empty_output"] and failures(r, "ok") == []
-    assert failures(r, "", [{"function": {"name": "f"}}]) == []
-    for bad in ({"type": "nope"}, {"type": "empty_output", "x": 1}, []):
-        try:
-            load([bad] if bad else bad)
-        except RulesError:
-            continue
-        raise AssertionError(bad)
-
-
-if __name__ == "__main__":
-    _demo()

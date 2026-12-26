@@ -251,6 +251,8 @@ def test_fetch_pages_runs_by_cursor_and_feedback_by_offset_to_the_end():
     assert first["project_ids"] == ["11111111-2222-3333-4444-555555555555"]
     assert first["is_root"] is True and first["min_start_time"] == "2026-11-20T09:00:00Z"
     assert "INPUTS" not in first["selects"] and "OUTPUTS" not in first["selects"]
+    # a v2 run carries only what is selected: START_TIME dates the runs, METADATA the segment
+    assert "START_TIME" in first["selects"] and "METADATA" in first["selects"]
     assert api.calls[0][2] == {"name": "engine-fix", "page_size": 2}
     assert [b["offset"] for _, p, b in api.calls if p == "/api/v1/feedback"] == [0, 100, 200]
     v = check(exp("b", [1] * 250), got)

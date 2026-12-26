@@ -147,7 +147,9 @@ def _outcome(row: dict, scorer: str, threshold: float):
     found = [row[c] for c in (f"{scorer}/value", f"{scorer}/score") if row.get(c) is not None]
     if not found:
         for a in _json(row.get("assessments")) or []:
-            fb = a.get("feedback") if isinstance(a, dict) else None
+            if not isinstance(a, dict):
+                continue
+            fb = a.get("feedback")
             if a.get("assessment_name") != scorer or not isinstance(fb, dict) \
                     or a.get("valid") is False:
                 continue

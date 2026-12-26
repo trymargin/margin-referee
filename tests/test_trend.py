@@ -110,3 +110,11 @@ def test_a_trailing_comma_names_no_empty_label(tmp_path):
     assert cli._labels("insufficient_evidence, ") == {"insufficient_evidence"}
     r = trend.read(str(p), abstain_values=cli._labels("insufficient_evidence,"))
     assert r.abstained == 1 and r["2026-11-01"] == [1, 1]
+
+
+def test_a_categorical_label_without_pass_values_is_not_called_not_enough_data(tmp_path, capsys):
+    p = tmp_path / "s.jsonl"
+    p.write_text(json.dumps({"date": "2026-11-01T10:00:00Z", "label": "good"}) + "\n")
+    assert cli.main(["trend", str(p)]) == 2
+    out = capsys.readouterr().out
+    assert "categorical" in out and "not enough data" not in out

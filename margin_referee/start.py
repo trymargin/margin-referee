@@ -16,7 +16,7 @@ import urllib.request
 from collections import Counter
 from typing import Optional
 
-from margin_referee import cases, stats
+from margin_referee import cases, stats, trajectory
 
 MODELS_URL = "https://openrouter.ai/api/v1/models"
 #: Folders that hold other people's code or build output.
@@ -59,7 +59,7 @@ def _files(root: pathlib.Path, found: dict):
                 continue
 
 
-def _saved_run(path: pathlib.Path, text: str) -> Optional[str]:
+def _saved_run(text: str) -> Optional[str]:
     """The eval tool whose saved results this JSON file is, or None."""
     if '"results"' not in text and '"testCases"' not in text:
         return None
@@ -78,10 +78,20 @@ def _saved_run(path: pathlib.Path, text: str) -> Optional[str]:
     return None
 
 
+def _runs(text: str) -> int:
+    """How many agent runs ``runs`` can read in this file, 0 when it is not a run log."""
+    if '"spans"' not in text:
+        return 0
+    try:
+        return len(trajectory.load(text))
+    except (ValueError, RecursionError):
+        return 0
+
+
 def look(root: pathlib.Path) -> dict:
     """What is here: case files with how many rows can be graded, saved eval runs, eval configs
-    that have not been run, and the model names in the code."""
-    found: dict = {"cases": [], "saved_runs": [], "configs": [], "models": [], "unread": 0}
+    that have not been run, agent run logs, and the model names in the code."""
+    found: dict = {"cases": [], "saved_runs": [], "configs": [], "run_logs": [], "models": [], "unread": 0}
     models: Counter = Counter()
     for path in _files(root, found):
         name = str(path.relative_to(root))
@@ -103,10 +113,14 @@ def look(root: pathlib.Path) -> dict:
                 continue
             if graded:
                 found["cases"].append({"file": name, "cases": graded})
+            elif _runs(text):
+                found["run_logs"].append({"file": name, "runs": _runs(text)})
             continue
-        tool = _saved_run(path, text) if suffix == ".json" else None
+        tool = _saved_run(text) if suffix == ".json" else None
         if tool:
             found["saved_runs"].append({"file": name, "tool": tool})
+        elif suffix == ".json" and _runs(text):
+            found["run_logs"].append({"file": name, "runs": _runs(text)})
         elif "lock" not in path.name:
             models.update(set(_MODEL.findall(text)))
     found["cases"].sort(key=lambda c: -c["cases"])
@@ -155,9 +169,20 @@ def next_step(found: dict) -> str:
         return (f"no test cases found, but {found['unread']} data file(s) were skipped because their name "
                 "or folder holds a character that cannot be shown safely. If one holds your cases or "
                 f"saved results, rename it or its folder and run `{me} start` again")
-    return (f"there are no test cases here yet. Save about {need} real inputs with the right "
-            f"answer for each, one JSON object per line in cases.jsonl, like {CASE_LINE}. Have a "
-            f"person confirm the answers, then run `{me} start` again")
+    logs = ""
+    if found["run_logs"]:
+        logs = (f"`{me} runs {shlex.quote(found['run_logs'][0]['file'])}` reads your agent log for "
+                "double sends and claims with nothing behind them. ")
+    return (f"there are no test cases here yet, and two free checks need none. {logs}"
+            "If any code or prompt here decides that a message, record or answer is good enough, "
+            "find out what it lets through: save a few outputs it passes today, one per line, as "
+            '{"id": "1", "input": {}, "output": "what went out"} in outputs.jsonl, wrap it as a '
+            'command that reads those lines and prints {"row": 0, "passed": true} for each, and run '
+            f"`{me} break outputs.jsonl --grader 'python3 grader.py'`. If agents act for you and keep "
+            f"a log, see `{me} runs --help`. `{me} skill` explains the rest and how to choose. To "
+            f"compare two models later, save about {need} real inputs with the right answer for each, "
+            f"one JSON object per line in cases.jsonl, like {CASE_LINE}, and have a person confirm "
+            "the answers")
 
 
 def catalogue() -> list[dict]:
@@ -170,11 +195,15 @@ def catalogue() -> list[dict]:
     return rows
 
 
-def _price(row: dict) -> Optional[float]:
-    """USD per million tokens at three input tokens to one output, or None when not listed."""
+def _price(row: dict, in_out: float = 3, cached: float = 0) -> Optional[float]:
+    """USD per million tokens at ``in_out`` input tokens to one output, ``cached`` of the input
+    (0 to 1) read from cache, or None when not listed. No cached price listed: billed as fresh."""
     p = row.get("pricing") or {}
     try:
-        cost = (3 * float(p["prompt"]) + float(p["completion"])) / 4 * 1e6
+        fresh = float(p["prompt"])
+        read = float(p.get("input_cache_read") or fresh)
+        cost = (in_out * ((1 - cached) * fresh + cached * read) + float(p["completion"])) \
+            / (in_out + 1) * 1e6
     except (KeyError, TypeError, ValueError):
         return None
     return cost if cost > 0 else None
@@ -194,21 +223,35 @@ def _find(rows: list[dict], model: str) -> Optional[dict]:
     return hits[0] if len(hits) == 1 else None
 
 
-def suggest(rows: list[dict], model: str, *, limit: int = 2, any_price: bool = False) -> dict:
+def suggest(rows: list[dict], model: str, *, limit: int = 2, any_price: bool = False,
+            in_out: float = 3, cached: float = 0, ends: Optional[str] = None,
+            named: tuple = ()) -> dict:
     """Up to ``limit`` models to try against ``model``: its own lab's newest, then the newest from
     others, one per lab, from the known labs, text answers, no listed end date, and no dearer than
     ``model`` unless ``any_price``.
-    ``model`` having an end date of its own also lifts the price rule: it has to be replaced."""
+    ``model`` having an end date of its own also lifts the price rule: it has to be replaced.
+    ``ends`` is that date when its maker has announced one the public list does not carry, and
+    ``named`` the replacements the maker names: they come first, and with one to try the rest keep to
+    the price rule.
+    Which model is dearer depends on the traffic, so ``in_out`` and ``cached`` describe it."""
+    if not 0 < in_out < float("inf") or not 0 <= cached <= 1:
+        raise ValueError("--in-out must be above 0, and --cached a percentage from 0 to 100")
     base = _find(rows, model)
     if base is None:
         raise ValueError(f"{model!r} is not in OpenRouter's public list; use its "
                          "provider/model name from https://openrouter.ai/models")
-    ends, price = base.get("expiration_date"), _price(base)
-    capped = price is not None and not any_price and not ends
+    ends, price = ends or base.get("expiration_date"), _price(base, in_out, cached)
     out, labs, own = [], set(), base["id"].split("/")[0]
+    for name in named:
+        r = _find(rows, f"{own}/{name}")
+        if r and len(out) < limit and (cost := _price(r, in_out, cached)) is not None:
+            labs.add(own)
+            out.append({"model": r["id"], "usd_per_mtok": round(cost, 4), "named_by_its_maker": True})
+    by_maker = bool(out)
+    capped = price is not None and not any_price and (not ends or by_maker)
     for r in sorted(rows, key=lambda r: (r["id"].split("/")[0] != own, -(r.get("created") or 0))):
         lab, _, name = r["id"].partition("/")
-        cost = _price(r)
+        cost = _price(r, in_out, cached)
         if len(out) == limit:
             break
         if (lab not in LABS or lab in labs or ":" in name or _NOT_CHAT.search(name)
@@ -222,6 +265,8 @@ def suggest(rows: list[dict], model: str, *, limit: int = 2, any_price: bool = F
     return {"model": base["id"], "ends": ends,
             "usd_per_mtok": None if price is None else round(price, 4), "try": out,
             "cases_needed": stats.gate_floor(max(1, len(out))),
-            "basis": "the same lab's newest, then the newest from others"
+            "basis": ("the replacement its maker names, then " if by_maker else "") + "the same lab's newest, then the newest from others"
                      + (", no dearer than what you run now" if capped else "")
-                     + "; price is three input tokens to one output. Quality is not judged here"}
+                     + f"; price is {in_out:g} input tokens to one output"
+                     + (f", {cached:.0%} of input read from cache" if cached else "")
+                     + ". Quality is not judged here"}

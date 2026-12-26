@@ -24,7 +24,6 @@ Rows marked ``critical`` on either side are critical cases.
 from __future__ import annotations
 
 import json
-from typing import Optional
 
 from margin_referee import experiments, scoring
 
@@ -133,11 +132,3 @@ def compare(baseline: dict, candidate: dict, *, scorer: str, threshold: float = 
              run_cost_usd={"baseline": baseline.get("cost_usd"),
                            "candidate": candidate.get("cost_usd")})
     return v
-
-
-def _demo() -> Optional[None]:
-    row = lambda i, ok: {"case_id": f"c{i}", "outcome": "pass" if ok else "fail"}  # noqa: E731
-    base = {"rows": [row(i, i % 5 != 0) for i in range(20)]}             # 16 of 20
-    cand = {"rows": [row(i, i % 10 != 0) for i in range(20)]}            # 18 of 20
-    v = compare(base, cand, scorer=OUTCOME)
-    assert v["decision"] == "not_enough_evidence", v["decision"]       # "beats" on 20 cases

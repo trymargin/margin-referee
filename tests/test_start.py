@@ -46,6 +46,15 @@ def test_nothing_here_says_what_to_write(tmp_path, capsys):
     assert len(start.cases.parse(start.CASE_LINE).cases) == 1
 
 
+def test_no_cases_still_leads_somewhere_useful(tmp_path, capsys):
+    """Two cold agents were told only "save about 100 real inputs" and found `break` elsewhere."""
+    (tmp_path / "log.jsonl").write_text(json.dumps({"run_id": "r1", "spans": [], "claims": []}))
+    out, said = _start(tmp_path, capsys)
+    assert out["run_logs"] == [{"file": "log.jsonl", "runs": 1}] and not out["cases"]
+    assert said.index("runs log.jsonl") < said.index("break outputs.jsonl") < said.index("cases.jsonl")
+    assert '"output"' in said and '"passed": true' in said and "skill`" in said
+
+
 def test_saved_runs_and_configs_are_named(tmp_path, capsys):
     run = json.dumps({"results": {"results": [{"provider": {"id": "openai:gpt-4o"}}]}})
     assert "check --source promptfoo" in _start(_repo(tmp_path, out__json=run), capsys)[1]
@@ -127,6 +136,53 @@ def test_suggest_keeps_to_newer_cheaper_text_models_one_per_lab():
                                              "anthropic/claude-haiku-4.5"]
     assert _names("openai/old", any_price=True) == ["openai/new", "google/dear"]
     assert start.suggest(ROWS, "openai/old")["cases_needed"] == 125        # two were tried
+
+
+def test_which_model_is_dearer_follows_the_traffic(monkeypatch, capsys):
+    def row(name, created, fresh, out, **read):
+        return _row(name, created) | {"pricing": {"prompt": fresh, "completion": out, **read}}
+    rows = [row("openai/now", 1, "0.000001", "0.00001", input_cache_read="0.0000001"),
+            row("openai/chat", 2, "0.000002", "0.000004"),                  # cheap out, dear in
+            row("google/agent", 3, "0.000001", "0.00001", input_cache_read="0.00000005")]
+    monkeypatch.setattr(start, "catalogue", lambda: rows)
+
+    def run(*more):
+        code = cli.main(["suggest", "openai/now", *more])
+        got = capsys.readouterr()
+        return code, got.out and json.loads(got.out), got.err
+    assert [t["model"] for t in run()[1]["try"]] == ["openai/chat", "google/agent"]
+    s = run("--in-out", "94", "--cached", "85")[1]
+    assert [t["model"] for t in s["try"]] == ["google/agent"]
+    # by hand: (94 * (0.15 * 1 + 0.85 * 0.1) + 10) / 95 = 0.3378...
+    assert s["usd_per_mtok"] == 0.3378
+    assert "94 input tokens to one output, 85% of input read from cache" in s["basis"]
+    for bad in (("--in-out", "0"), ("--in-out", "nan"), ("--cached", "101"), ("--cached", "-1")):
+        code, out, said = run(*bad)
+        assert code == 2 and not out and "--in-out must be above 0" in said
+
+
+@pytest.fixture(autouse=True)
+def makers_pages(monkeypatch):
+    """What the makers' pages say, by model; no test here opens a connection."""
+    from margin_referee import retiring
+    says: dict = {}
+
+    def check(models, **k):
+        return {"models": [says.get(m, {"status": "unknown", "date": None, "replacement": []}) for m in models]}
+    monkeypatch.setattr(retiring, "check", check)
+    return says
+
+
+def test_the_makers_own_replacement_comes_first_and_the_price_rule_stays(monkeypatch, capsys, makers_pages):
+    """GPT-4.1 had 20 days left, the public list said nothing, and a model at four times its price came first."""
+    rows = [_row("openai/old", 10, 0.1), _row("openai/dear", 30, 9), _row("openai/named-1", 20, 0.05),
+            _row("google/dear", 30, 9), _row("google/cheap", 25, 0.05)]
+    monkeypatch.setattr(start, "catalogue", lambda: rows)
+    makers_pages["openai/old"] = {"status": "ending", "date": "2027-01-14", "replacement": ["named-1", "not-listed"]}
+    assert cli.main(["suggest", "openai/old"]) == 0
+    s = json.loads(capsys.readouterr().out)
+    assert [t["model"] for t in s["try"]] == ["openai/named-1", "google/cheap"]
+    assert (s["ends"], s["maker_says"]) == ("2027-01-14", "ending") and "its maker names" in s["basis"]
 
 
 def test_a_model_that_is_ending_is_replaced_whatever_it_costs():

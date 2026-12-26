@@ -101,3 +101,10 @@ def test_records_and_jsonl_exports_parse_alike(tmp_path):
     rec = json.dumps(BASE)
     jsonl = "\n".join(json.dumps(r) for r in BASE)
     assert mlflow_eval.parse(rec) == mlflow_eval.parse(jsonl) == BASE
+
+
+def test_a_non_dict_assessment_is_skipped_not_a_crash():
+    r = row(0, None)
+    del r["correctness/value"]
+    r["assessments"] = ["oops", None, {"assessment_name": "correctness", "feedback": {"value": True}}]
+    assert mlflow_eval._outcome(r, "correctness", 0.5) == 1.0

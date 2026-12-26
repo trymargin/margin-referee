@@ -4,7 +4,8 @@ switch verdict out. Nothing is re-run and nothing is spent.
 An experiment is read as Braintrust stores it: a list of events (a JSON array, JSONL, or the
 ``{"events": [...]}`` page that ``/v1/experiment/<id>/fetch`` returns). One case is one root span
 (``span_id == root_span_id``; every event when there are no span ids). Cases are paired across the
-two experiments by dataset record (``origin.id``, else ``dataset_record_id``), else by ``input``.
+two experiments by dataset record (``origin.id``, else ``dataset_record_id``), else by ``input``, else
+by the row's own ``id``. Several rows with none of these cannot be told apart and are refused.
 
 A case passes when the named score is at least ``threshold`` (default 1.0: full credit only). A
 case with no such score is left out and counted. A case one experiment has and the other lacks is
@@ -35,7 +36,8 @@ def parse_events(text: str) -> list[dict]:
     except ValueError:
         data = [json.loads(line) for line in text.splitlines() if line.strip()]
     if isinstance(data, dict):
-        data = data.get("events", [])
+        # a file with one row in it is one row, not a page of events
+        data = [data] if "events" not in data and "scores" in data else data.get("events", [])
     return [e for e in data if isinstance(e, dict)] if isinstance(data, list) else []
 
 
@@ -59,11 +61,17 @@ def fetch(experiment_id: str, api_key: str, base: str = API, page: int = 1000) -
             return out
 
 
+class UnmatchedRows(ValueError):
+    """Rows that cannot be matched between two runs: the file's shape, never a result."""
+
+
 def _key(e: dict) -> str:
     origin = e.get("origin") if isinstance(e.get("origin"), dict) else {}
     rid = origin.get("id") or e.get("dataset_record_id")
     if rid:
         return f"record:{rid}"
+    if e.get("input") is None and isinstance(e.get("id"), (str, int)) and str(e["id"]).strip():
+        return f"id:{e['id']}"
     return "input:" + json.dumps(e.get("input"), sort_keys=True, default=str)
 
 
@@ -111,7 +119,11 @@ def segments(events: Iterable[dict]) -> dict:
 def cases(events: Iterable[dict], scorer: str, threshold: float) -> tuple[dict, int]:
     """``{case key: (passed 0/1, cost or None)}`` and how many cases had no usable score."""
     out, unscored = {}, 0
-    for e in _roots(events):
+    roots = _roots(events)
+    if (nameless := sum(_key(e) == "input:null" for e in roots)) > 1:
+        raise UnmatchedRows(f"{nameless} rows have no input, no id and no dataset_record_id, so the cases "
+                         "cannot be told apart or matched. Give each row an id")
+    for e in roots:
         scores = e.get("scores") if isinstance(e.get("scores"), dict) else {}
         s = scores.get(scorer)
         if isinstance(s, bool):
@@ -290,6 +302,9 @@ def compare(baseline: list[dict], candidate: list[dict], *, scorer: str, thresho
     are release rules (:mod:`margin_referee.rules`), checked on each root span's ``output``."""
     b, b_unscored = cases(baseline, scorer, threshold)
     c, c_unscored = cases(candidate, scorer, threshold)
+    if b and c and not b.keys() & c.keys() and all(k.startswith("id:") for k in (*b, *c)):
+        raise UnmatchedRows("no row id is in both runs, and the rows have no input to match on. An id made "
+                            "anew for each run cannot pair cases: give each case the same id in both")
     fails = None
     if rules is not None:
         fails = paired_fails(*(output_fails(((_key(e), e["output"]) for e in _roots(side)
@@ -321,28 +336,6 @@ def load(source: str, api_key: Optional[str] = None) -> list[dict]:
         return fetch(source[3:], key)
     with open(source) as f:
         return parse_events(f.read())
-
-
-def _demo() -> None:
-    ev = lambda rid, s, cost: {"span_id": rid, "root_span_id": rid, "origin": {"id": rid},  # noqa
-                               "scores": {"correct": s}, "metrics": {"estimated_cost": cost}}
-    base = [ev(f"r{i}", 1, 0.01) for i in range(120)]
-    cand = [ev(f"r{i}", 1, 0.002) for i in range(120)]
-    assert compare(base, cand, scorer="correct")["promoted"]
-    # 118 of 120 against 120 of 120 reads as a tie on a dashboard; the bound says not proven
-    lost2 = [ev(f"r{i}", 1 if i >= 2 else 0, 0.002) for i in range(120)]
-    v = compare(base, lost2, scorer="correct")
-    assert v["lost"] == 2 and not v["promoted"] and "bound" in v["why"], v
-    assert not compare(base[:30], cand[:30], scorer="correct")["promoted"]  # too few cases
-    v = compare(base, cand[:-1], scorer="correct")
-    assert v["unanswered"] == 1 and not v["promoted"]
-    bare = [dict(e, metrics={}) for e in cand]
-    v = compare(base, bare, scorer="correct")
-    assert not v["promoted"] and "no estimated_cost" in v["why"], v
-
-
-if __name__ == "__main__":
-    _demo()
 
 
 def promptfoo_side(text: str, provider: Optional[str], name: str) -> tuple:

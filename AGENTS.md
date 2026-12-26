@@ -12,6 +12,9 @@ or `not_enough_evidence`. No account, no backend, no telemetry.
 
 ## Calling it for a person
 
+The whole product, and how to choose from it: `margin-referee skill`. Its reference files are
+generated from this CLI and Margin's other packages, so do not edit them here.
+
 0. **New to the repository?** `margin-referee start` lists the cases, saved runs and model names
    it finds and prints the next command. It only reads files. `margin-referee suggest <model>`
    names models to try; say they are untested until `replay` or `check` gives a verdict.
@@ -27,7 +30,13 @@ or `not_enough_evidence`. No account, no backend, no telemetry.
    This spends the person's own `OPENROUTER_API_KEY`. `--cap` is required; ask the person what
    cap to use and never raise it on your own. A replay that cannot reach a verdict is refused
    before it spends (exit 3).
-4. **A receipt someone else can check:** add `--receipt out.json`, and check one with
+4. **After a change to a job:** `margin-referee job <name> cases.jsonl --run "<command>" --against last.json
+   --json` puts correct inputs and planted mistakes through the whole job. 1 means something new gets
+   through: each entry in `misses` with `"status": "new"` has the input and a `replay` command. 2 is not
+   a pass. Never add to the accepted list or delete a case to turn a 1 into a 0; that is the
+   person's call. Suggest new cases in a separate file passed with `--proposed`. Report `false_alarms`,
+   `accepted_list` and `proposed` too.
+5. **A receipt someone else can check:** add `--receipt out.json`, and check one with
    `margin-referee verify out.json --key <base64 public key>`.
 
 ## Exit codes (`replay`, `check`, `hurdle`, `ontology-sql`)

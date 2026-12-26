@@ -343,7 +343,7 @@ def report(runs: list[dict], *, policy: dict | None = None, outward=None) -> dic
     findings = [f for r in runs for f in check_run(r, policy=policy, peers=peers, outward=outward)]
     late, checked, unsure = _answered(runs, outward)
     findings += late
-    by_check = {c: {"findings": 0, "runs": 0} for c in CHECKS}
+    by_check = {}
     for c in CHECKS:
         hit = [f for f in findings if f["check"] == c]
         by_check[c] = {"findings": len(hit), "runs": len({f["run_id"] for f in hit})}
@@ -355,6 +355,13 @@ def report(runs: list[dict], *, policy: dict | None = None, outward=None) -> dic
             "by_check": by_check,
             "by_workflow": {w: dict(c) for w, c in sorted(by_workflow.items())},
             "findings": findings}
+
+
+def not_counted(runs: list[dict], outward) -> list[str]:
+    """Tool names the built-in words would call outward and ``outward`` leaves out."""
+    mine = frozenset(n.lower() for n in outward)
+    return sorted({str(s.get("name")) for r in runs for s in r["spans"]
+                   if is_outward(s) and not is_outward(s, mine)})
 
 
 def counts_only(r: dict) -> dict:

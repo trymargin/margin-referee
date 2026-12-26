@@ -1,0 +1,3995 @@
+{
+ "about": "Everything Margin can do for an agent, generated from its code. SKILL.md says how to choose.",
+ "entries": [
+  {
+   "id": "referee.start",
+   "group": "referee",
+   "name": "start",
+   "question": "What does this repository already have to check a change with?",
+   "when": "First contact with a repository. It names test cases, saved runs and model names. Your own survey goes further: `start` does not see checks, rules or jobs without AI.",
+   "needs": "a file on this machine; no account, no key",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "run": "margin-referee start .",
+   "example_exits": 0,
+   "exit_codes": "0 it printed a next step · 2 not a folder",
+   "what": "what this repository has to check a change with, and the next command (free, reads files only)",
+   "options": [
+    {
+     "name": "folder",
+     "required": false,
+     "help": "the repository (default: here)"
+    }
+   ]
+  },
+  {
+   "id": "referee.suggest",
+   "group": "referee",
+   "name": "suggest",
+   "question": "Which newer models are worth trying against the one we run?",
+   "when": "A model is being retired, or your owner asked about switching. Never on a whim: each model you try raises the number of cases a verdict needs.",
+   "needs": "a file on this machine; no account, no key",
+   "cost": "free",
+   "leaves_the_machine": "nothing; it downloads OpenRouter's public model list",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "A list to test. Nothing here says a model is good enough. \"No dearer\" assumes three input tokens to one output and no cache; for an agent, pass its own `--in-out` and `--cached` from the usage records, or a dearer model can be listed. When the model is ending, the replacement its maker names comes first.",
+   "run": "margin-referee suggest openai/gpt-4.1",
+   "exit_codes": "0 listed · 2 the list or the model name could not be read",
+   "what": "models to try against the one you run now, from OpenRouter's public list (free, no key)",
+   "options": [
+    {
+     "name": "model",
+     "required": true,
+     "help": "the model you run now, e.g. openai/gpt-4.1"
+    },
+    {
+     "name": "--limit",
+     "required": false,
+     "help": "how many to name (default 2; each one more needs more cases)",
+     "choices": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5"
+     ]
+    },
+    {
+     "name": "--any-price",
+     "required": false,
+     "help": "include models that cost more than the one you run now"
+    },
+    {
+     "name": "--in-out",
+     "required": false,
+     "help": "input tokens you send for each output token (default 3; agents send far more, and it changes which model is cheaper)"
+    },
+    {
+     "name": "--cached",
+     "required": false,
+     "help": "how much of your input is read from cache, 0 to 100 (default 0)"
+    }
+   ]
+  },
+  {
+   "id": "referee.fit",
+   "group": "referee",
+   "name": "fit",
+   "question": "Can our test cases prove anything about a change?",
+   "when": "Before any comparison, any replay, and any claim that the tests are enough.",
+   "needs": "a file on this machine; no account, no key",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "`needed` is the number of cases a holds-up answer takes. A smaller set can still show that a change got worse.",
+   "run": "margin-referee fit cases.jsonl",
+   "example_files": {
+    "cases.jsonl": "{\"id\": \"refund-1\", \"input\": \"Can I return shoes after 40 days? Answer yes or no.\", \"check\": \"equals\", \"expected\": \"no\", \"segment\": \"returns\"}\n{\"id\": \"order-1\", \"input\": \"Which order number is in: 'where is A1042'?\", \"check\": \"contains\", \"expected\": \"A1042\", \"segment\": \"orders\"}\n"
+   },
+   "example_exits": 2,
+   "exit_codes": "0 ready · 2 not ready",
+   "what": "what, if anything, blocks a verdict on this eval set? (free)",
+   "options": [
+    {
+     "name": "file",
+     "required": true,
+     "help": ""
+    },
+    {
+     "name": "--baseline-rate",
+     "required": false,
+     "help": ""
+    },
+    {
+     "name": "--candidates",
+     "required": false,
+     "help": ""
+    },
+    {
+     "name": "--results",
+     "required": false,
+     "help": "scored runs of these cases (repeatable): promptfoo results, Braintrust or LangSmith events, or JSONL with pass/score and error. With it, the case file is the run manifest, so missing cases are counted"
+    },
+    {
+     "name": "--scorer",
+     "required": false,
+     "help": "the score that decides pass or fail, when a row has several"
+    },
+    {
+     "name": "--threshold",
+     "required": false,
+     "help": "a pass is a score >= this"
+    },
+    {
+     "name": "--baseline-model",
+     "required": false,
+     "help": "the model you run today, when the results hold several (default: the first one seen)"
+    },
+    {
+     "name": "--run-suffix",
+     "required": false,
+     "help": "the separator between a case id and its run number in the results (t0#1 is case t0, run 1, with --run-suffix '#')"
+    },
+    {
+     "name": "--critical",
+     "required": false,
+     "help": "a segment that is a release criterion (repeatable)"
+    },
+    {
+     "name": "--clause",
+     "required": false,
+     "help": "the contract or questionnaire clause the result must answer: adds a line naming its concerns that no case or segment label mentions"
+    }
+   ]
+  },
+  {
+   "id": "referee.audit",
+   "group": "referee",
+   "name": "audit",
+   "question": "What would a reviewer say our test cases leave out?",
+   "when": "You just wrote or inherited a case set, or a customer sent a clause the tests must answer (add --clause FILE.txt).",
+   "needs": "a file on this machine; no account, no key",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "It finds repeats, cases that cannot fail and thin segments. It cannot know which real situations are missing.",
+   "run": "margin-referee audit cases.jsonl",
+   "example_files": {
+    "cases.jsonl": "{\"id\": \"a\", \"input\": \"Sort: tap drips in the kitchen\", \"check\": \"equals\", \"expected\": \"plumbing\"}\n{\"id\": \"b\", \"input\": \"Sort: tap drips in the kitchen\", \"check\": \"equals\", \"expected\": \"plumbing\"}\n"
+   },
+   "example_exits": 1,
+   "exit_codes": "0 nothing found · 1 issues found · 2 a file could not be read",
+   "what": "review the case set itself: cases that cannot fail, repeated inputs, thin segments, clause words no case mentions (free)",
+   "options": [
+    {
+     "name": "file",
+     "required": true,
+     "help": "the cases (JSONL, or a promptfoo file)"
+    },
+    {
+     "name": "--results",
+     "required": false,
+     "help": "scored runs of these cases (repeatable; several models make it possible to say whether the suite tells them apart)"
+    },
+    {
+     "name": "--clause",
+     "required": false,
+     "help": "the customer's reviewer request or contract clause: lists its words that no case input or label mentions (a keyword heuristic)"
+    },
+    {
+     "name": "--candidates",
+     "required": false,
+     "help": ""
+    },
+    {
+     "name": "--scorer",
+     "required": false,
+     "help": ""
+    },
+    {
+     "name": "--threshold",
+     "required": false,
+     "help": ""
+    },
+    {
+     "name": "--run-suffix",
+     "required": false,
+     "help": ""
+    }
+   ]
+  },
+  {
+   "id": "referee.replay",
+   "group": "referee",
+   "name": "replay",
+   "question": "If we switch the model, prompt, tool list or host, does the work get worse?",
+   "when": "Before a swap, when `fit` says the cases are enough. Ask your owner first, then run with --estimate and show the price: the estimate itself sends the first two cases to both models and costs about a cent.",
+   "needs": "a case file and a model key: OPENROUTER_API_KEY, or your own endpoint",
+   "cost": "your key pays, never more than --cap",
+   "leaves_the_machine": "the case text goes to OpenRouter and the models' providers. Nothing goes to Margin.",
+   "can_change": "nothing",
+   "who_approves": "your owner: it spends money and sends case text out",
+   "reading_it": "Exit 3 means it refused before spending; the first line says why. Before a model is shut down, add --cases-out FILE --no-early-stop and keep the file: the old model cannot be asked again.",
+   "run": "margin-referee replay cases.jsonl --baseline openai/gpt-4.1 --candidate openai/gpt-6-luna --cap 1 --estimate",
+   "exit_codes": "0 holds up · 1 got worse · 2 too close to call or no case can be graded · 3 refused before spend or input refused",
+   "what": "run both models on the cases and get the verdict",
+   "options": [
+    {
+     "name": "file",
+     "required": true,
+     "help": ""
+    },
+    {
+     "name": "--baseline",
+     "required": false,
+     "help": ""
+    },
+    {
+     "name": "--candidate",
+     "required": false,
+     "help": ""
+    },
+    {
+     "name": "--cap",
+     "required": true,
+     "help": "the most this replay may spend, USD"
+    },
+    {
+     "name": "--estimate",
+     "required": false,
+     "help": "run the first two cases on both sides, print what the full run should cost, and stop"
+    },
+    {
+     "name": "--price",
+     "required": false,
+     "help": "what one outcome (a ticket, a task) sells for: adds gross margin per resolved outcome on each side"
+    },
+    {
+     "name": "--cases-out",
+     "required": false,
+     "help": "write every case, side and run (id, segment, passed, cost, model, and the model's answer) as JSONL; `noise` and `check` read it as it is (with --models, one file per model, named FILE.<model>.jsonl)"
+    },
+    {
+     "name": "--candidate-system",
+     "required": false,
+     "help": "test a prompt change: the candidate's system prompt"
+    },
+    {
+     "name": "--candidate-tools",
+     "required": false,
+     "help": "test a tool change: a JSON list of function tools, or an MCP tools/list response, that replaces each case's tools for the candidate only"
+    },
+    {
+     "name": "--models",
+     "required": false,
+     "help": "run the same tool or prompt change on each of these caller models (OpenRouter ids): one verdict per model, each held to all of them. --cap is split evenly between them"
+    },
+    {
+     "name": "--candidate-endpoint",
+     "required": false,
+     "help": "JSON: a model in your own account"
+    },
+    {
+     "name": "--baseline-endpoint",
+     "required": false,
+     "help": "JSON: a model in your own account"
+    },
+    {
+     "name": "--candidate-reasoning",
+     "required": false,
+     "help": "the candidate's reasoning effort: none, minimal, low, medium, high, xhigh, max. Test the one you will ship; unset, the model runs at its own default",
+     "choices": [
+      "none",
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+     ]
+    },
+    {
+     "name": "--baseline-reasoning",
+     "required": false,
+     "help": "the baseline's reasoning effort: none, minimal, low, medium, high, xhigh, max. Test the one you will ship; unset, the model runs at its own default",
+     "choices": [
+      "none",
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+     ]
+    },
+    {
+     "name": "--critical",
+     "required": false,
+     "help": "a segment that is a release criterion (repeatable)"
+    },
+    {
+     "name": "--repeats",
+     "required": false,
+     "help": "run each case this many times per side; a case passes only if every run passed (pass^k). Spend scales with it",
+     "choices": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5"
+     ]
+    },
+    {
+     "name": "--anyway",
+     "required": false,
+     "help": "run a set too small to prove a change; it can only find a loss"
+    },
+    {
+     "name": "--max-tokens",
+     "required": false,
+     "help": "the output limit per call (a case's own wins); a cut-off answer is retried once at double, up to 32768"
+    },
+    {
+     "name": "--forced",
+     "required": false,
+     "help": "the current model is being retired or removed, so staying is not an option; changes the advice printed for a too-close answer"
+    },
+    {
+     "name": "--stop-below",
+     "required": false,
+     "help": "stop paying when the chance of a clear answer falls under this: 0.05, or auto to learn it from your own finished runs (off by default). Ends too close to call, never a pass"
+    },
+    {
+     "name": "--no-early-stop",
+     "required": false,
+     "help": "run every case even once the answer is already got worse"
+    },
+    {
+     "name": "--max-drop",
+     "required": false,
+     "help": "the largest pass-rate drop your team accepts, in points (0 to 20; 5 means the candidate may pass up to 5 points fewer cases). Default: the candidate keeps 97% of the baseline's pass rate. The bar used is printed and written into the receipt"
+    },
+    {
+     "name": "--rules",
+     "required": false,
+     "help": "release rules set before the comparison: a rule the candidate breaks where the baseline did not blocks the ship whatever the score (see the README)"
+    },
+    {
+     "name": "--receipt",
+     "required": false,
+     "help": "also write the verdict as an UNSIGNED receipt (in-toto Statement in a DSSE envelope, assuranceLevel self-run)"
+    }
+   ]
+  },
+  {
+   "id": "referee.draft-tool-cases",
+   "group": "referee",
+   "name": "draft-tool-cases",
+   "question": "Can our request log become test cases for which tool gets called?",
+   "when": "An agent picks tools, you have a log of requests, and no tool-choice cases exist.",
+   "needs": "a file on this machine; no account, no key",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "writes the two files you name with --out and --needs-review",
+   "who_approves": "you",
+   "reading_it": "Every row is a draft. A person confirms the expected tool before it grades anything.",
+   "run": "margin-referee draft-tool-cases requests.jsonl --tools tools.json --out drafts.jsonl --needs-review review.jsonl",
+   "example_files": {
+    "requests.jsonl": "{\"request\": \"Where is my order A1042?\", \"tool\": \"lookup_order\", \"args\": {\"order_id\": \"A1042\"}}\n{\"request\": \"Do you ship to Canada?\"}\n",
+    "tools.json": "[{\"type\": \"function\", \"function\": {\"name\": \"lookup_order\", \"description\": \"Find one order.\", \"parameters\": {\"type\": \"object\", \"properties\": {\"order_id\": {\"type\": \"string\"}}}}}]\n"
+   },
+   "example_exits": 2,
+   "exit_codes": "0 enough cases · 2 not enough yet",
+   "what": "draft tool-call cases from a log of real requests and the tool each one called (free, calls no model)",
+   "options": [
+    {
+     "name": "file",
+     "required": true,
+     "help": "the request log, one request per line (JSONL): the request text and, when the log has it, the tool that was called and its arguments"
+    },
+    {
+     "name": "--tools",
+     "required": true,
+     "help": "the tool list callers are offered today: function tools, or an MCP tools/list response"
+    },
+    {
+     "name": "--out",
+     "required": false,
+     "help": "where the gradable drafts go (default draft_cases.jsonl)"
+    },
+    {
+     "name": "--needs-review",
+     "required": false,
+     "help": "where requests with no recorded tool go, with no check (default needs_review.jsonl)"
+    },
+    {
+     "name": "--candidates",
+     "required": false,
+     "help": "how many caller models or tool lists you plan to try on these cases"
+    }
+   ]
+  },
+  {
+   "id": "referee.check",
+   "group": "referee",
+   "name": "check",
+   "question": "We ran it before and after. Is the difference real?",
+   "when": "Two scored runs of the same cases exist: old and new prompt, model, rule, or code. Also the way to hold planted cases for ANY job, with or without AI: name them in a must_pass rule, and a case that used to pass and now fails exits 1.",
+   "needs": "two result files. `input` must be present and different on every row: it is how cases are matched. bt:, ls: and lf: read Braintrust, LangSmith or Langfuse with your own key for that tool.",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "Exit 2 on a small set means nothing was proven either way; look at `rules.vetoed_by` and the lost cases. Exit 2 is also what you get when a case is missing from one side (`unanswered` above 0, `rules.missing_must_pass`): a release script must stop on that. Never report exit 2 as a pass. Say how many versions you tried with --candidates. --receipt out.json writes the answer as a record: unsigned, your own claim, and it says so.",
+   "run": "margin-referee check before.jsonl after.jsonl --scorer passed --rules rules.json",
+   "example_files": {
+    "before.jsonl": "{\"input\": \"row with no name\", \"dataset_record_id\": \"blank-name\", \"output\": \"held for a person\", \"scores\": {\"passed\": 1}}\n{\"input\": \"row already paid\", \"dataset_record_id\": \"already-paid\", \"output\": \"reminder sent\", \"scores\": {\"passed\": 0}}\n",
+    "after.jsonl": "{\"input\": \"row with no name\", \"dataset_record_id\": \"blank-name\", \"output\": \"row missing from the list\", \"scores\": {\"passed\": 0}}\n{\"input\": \"row already paid\", \"dataset_record_id\": \"already-paid\", \"output\": \"no reminder\", \"scores\": {\"passed\": 1}}\n",
+    "rules.json": "{\"rules\": [{\"type\": \"must_pass\", \"cases\": [\"blank-name\", \"already-paid\"]}]}\n"
+   },
+   "example_exits": 1,
+   "exit_codes": "0 holds up · 1 got worse · 2 too close to call · 3 input refused",
+   "what": "a second opinion on two experiments you already scored (Braintrust export or bt:<experiment id>; LangSmith export or ls:<experiment id or name>; Langfuse export or lf:<experiment name>; Inspect logs; MLflow results tables; promptfoo results; DeepEval test runs); runs nothing, spends nothing",
+   "options": [
+    {
+     "name": "baseline",
+     "required": true,
+     "help": "the current model's experiment"
+    },
+    {
+     "name": "candidate",
+     "required": false,
+     "help": "the candidate's experiment (with --source promptfoo it may be left out when the baseline file holds both providers)"
+    },
+    {
+     "name": "--scorer / --key",
+     "required": false,
+     "help": "the score (LangSmith: the feedback key; DeepEval: the metric name) that decides pass or fail; required except with --source promptfoo and deepeval (DeepEval without it: every metric must pass)"
+    },
+    {
+     "name": "--threshold",
+     "required": false,
+     "help": "a pass is a score >= this"
+    },
+    {
+     "name": "--source",
+     "required": false,
+     "help": "what an exported FILE holds (ls:, bt: and lf: say so themselves): inspect is an Inspect .eval or .json log; mlflow is a results table (mlflow.genai.evaluate result_df or search_traces as JSON, or mlflow.evaluate's eval_results_table.json); promptfoo is the file promptfoo eval -o results.json writes (a case passes on promptfoo's own success); deepeval is a saved test run (test_run_*.json, or .deepeval/.latest_test_run.json; a case passes on DeepEval's own metric success); datadog is the saved result of a Datadog Agent Observability experiment.run() (rows are paired by input and expected output, never by index); langfuse is one experiment's items from Langfuse's GET /api/public/experiment-items with fields=core,io,scores,itemMetadata (paired the same way); harbor is a Harbor job directory (<job>/<trial>/result.json; a task pairs by name and checksum, and --scorer names the reward key, usually reward)",
+     "choices": [
+      "braintrust",
+      "langsmith",
+      "inspect",
+      "mlflow",
+      "promptfoo",
+      "deepeval",
+      "datadog",
+      "langfuse",
+      "harbor",
+      "openai-evals",
+      "benchrouter"
+     ]
+    },
+    {
+     "name": "--baseline-provider",
+     "required": false,
+     "help": "promptfoo: the baseline's provider label or id, when its file holds several providers"
+    },
+    {
+     "name": "--candidate-provider",
+     "required": false,
+     "help": "promptfoo: the candidate's provider label or id, when its file holds several providers"
+    },
+    {
+     "name": "--langfuse-project",
+     "required": false,
+     "help": "langfuse: your project's address, copied from the browser (https://cloud.langfuse.com/project/<id>); each worse case in the verdict then links to its trace (lf: finds it from the key)"
+    },
+    {
+     "name": "--forced",
+     "required": false,
+     "help": "the current model is being retired or removed, so staying is not an option; changes the advice printed for a too-close answer"
+    },
+    {
+     "name": "--candidates",
+     "required": false,
+     "help": "how many models were tried on these cases (Loop often tries several)"
+    },
+    {
+     "name": "--also-at",
+     "required": false,
+     "help": "other pass marks to score the same runs at, such as 0.5,0.7,0.9. Says whether the answer rests on the mark; never changes the decision"
+    },
+    {
+     "name": "--traffic",
+     "required": false,
+     "help": "with --labels: how often each label happens for real, as JSON {\"send_email\": 5400, \"look_up\": 1200}. Says what the suite barely tests, and gives the pass rates at your real mix"
+    },
+    {
+     "name": "--labels",
+     "required": false,
+     "help": "labels another tool gave these cases, one JSON object a line: {\"case\": \"c7\", \"label\": \"send_email\"}. The verdict is also given for each label. A label describes the question, never how the answer went"
+    },
+    {
+     "name": "--flagged",
+     "required": false,
+     "help": "runs your team flagged as cheating or suspect, one JSON object a line: {\"case\": \"c7\", \"side\": \"candidate\"}. The verdict is worked out with them as scored, counted as failed, and left out; it holds up only if all three do"
+    },
+    {
+     "name": "--critical",
+     "required": false,
+     "help": "a segment that is a release criterion (repeatable)"
+    },
+    {
+     "name": "--judge-false-pass-rate",
+     "required": false,
+     "help": "the share of failing outputs your judge passes, measured against human labels (fit's judge agreement line); the bar is then held on true pass rates"
+    },
+    {
+     "name": "--no-default-rules",
+     "required": false,
+     "help": "with no --rules, check runs empty_output and same_shape on sources that carry outputs; this turns them off"
+    },
+    {
+     "name": "--second-scorer",
+     "required": false,
+     "help": "a second judge's score in the same exports: the verdict is re-run on it, flipped cases are counted, and a ship it does not repeat is withheld"
+    },
+    {
+     "name": "--judge-tpr",
+     "required": false,
+     "help": "your model judge's TPR on held-out human labels: the share of outputs people failed that it also fails"
+    },
+    {
+     "name": "--judge-tnr",
+     "required": false,
+     "help": "your model judge's TNR on held-out human labels: the share of outputs people passed that it also passes. A verdict graded by a model judge says ship only when both are at or above 80%"
+    },
+    {
+     "name": "--judge-model",
+     "required": false,
+     "help": "the model your judge runs on: with --candidate-model and --baseline-model, a judge from the candidate's own family cannot carry a ship, because models grade their own family's output kindly. Naming a judge model marks the scores as a model judge's, so it also needs --judge-tpr and --judge-tnr"
+    },
+    {
+     "name": "--baseline-model",
+     "required": false,
+     "help": "the baseline side's model id"
+    },
+    {
+     "name": "--candidate-model",
+     "required": false,
+     "help": "the candidate side's model id"
+    },
+    {
+     "name": "--price",
+     "required": false,
+     "help": "what one outcome (a ticket, a task) sells for: adds gross margin per resolved outcome on each side"
+    },
+    {
+     "name": "--max-drop",
+     "required": false,
+     "help": "the largest pass-rate drop your team accepts, in points (0 to 20; 5 means the candidate may pass up to 5 points fewer cases). Default: the candidate keeps 97% of the baseline's pass rate. The bar used is printed and written into the receipt"
+    },
+    {
+     "name": "--rules",
+     "required": false,
+     "help": "release rules set before the comparison: a rule the candidate breaks where the baseline did not blocks the ship whatever the score (see the README)"
+    },
+    {
+     "name": "--receipt",
+     "required": false,
+     "help": "also write the verdict as an UNSIGNED receipt (in-toto Statement in a DSSE envelope, assuranceLevel self-run)"
+    }
+   ]
+  },
+  {
+   "id": "referee.judge",
+   "group": "referee",
+   "name": "judge",
+   "question": "Scores moved. Did the grader change, or the work?",
+   "when": "The judge model, rubric or parser changed. Grade the same saved outputs with the old and the new one.",
+   "needs": "a file on this machine; no account, no key",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "run": "margin-referee judge results.jsonl --old-scorer judge_v1 --new-scorer judge_v2",
+   "example_files": {
+    "results.jsonl": "{\"input\": \"ticket 1\", \"scores\": {\"judge_v1\": 1, \"judge_v2\": 1}}\n{\"input\": \"ticket 2\", \"scores\": {\"judge_v1\": 1, \"judge_v2\": 0}}\n"
+   },
+   "example_exits": 2,
+   "exit_codes": "0 comparable across graders · 1 the grader moved scores · 2 cannot tell",
+   "what": "did changing the judge, rubric or parser alone move the pass rate? the same outputs graded by both; runs nothing, spends nothing",
+   "options": [
+    {
+     "name": "files",
+     "required": true,
+     "help": "one export carrying both scores, or two exports of the same outputs, graded once by the old grader and once by the new"
+    },
+    {
+     "name": "--old-scorer",
+     "required": false,
+     "help": "one file: the old grader's score name"
+    },
+    {
+     "name": "--new-scorer",
+     "required": false,
+     "help": "one file: the new grader's score name"
+    },
+    {
+     "name": "--scorer",
+     "required": false,
+     "help": "two files: the score name both use"
+    },
+    {
+     "name": "--threshold",
+     "required": false,
+     "help": "a pass is a score >= this"
+    }
+   ]
+  },
+  {
+   "id": "referee.noise",
+   "group": "referee",
+   "name": "noise",
+   "question": "How much does our score move when nothing changed?",
+   "when": "Somebody is about to act on a small score change, or a fixed pass bar keeps flipping (add --bar 90). Needs two runs of the same system.",
+   "needs": "a file on this machine; no account, no key",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "run": "margin-referee noise run1.jsonl run2.jsonl --bar 90",
+   "example_files": {
+    "run1.jsonl": "{\"id\": \"a\", \"pass\": true}\n{\"id\": \"b\", \"pass\": true}\n{\"id\": \"c\", \"pass\": false}\n",
+    "run2.jsonl": "{\"id\": \"a\", \"pass\": true}\n{\"id\": \"b\", \"pass\": false}\n{\"id\": \"c\", \"pass\": false}\n"
+   },
+   "example_exits": 0,
+   "exit_codes": "0 report · 2 nothing to compare",
+   "what": "the A/A report: how often a 'X points better' rule fires between runs of the SAME system, and what the referee says on the same pairs (free, runs nothing)",
+   "options": [
+    {
+     "name": "runs",
+     "required": true,
+     "help": "scored runs of one system on the same cases: one file per run, or a file whose rows carry a run (or trial/repeat) field; Inspect epochs are runs too"
+    },
+    {
+     "name": "--points",
+     "required": false,
+     "help": "your team's rule: a change is real when pass rates differ by this many points (default 3)"
+    },
+    {
+     "name": "--source",
+     "required": false,
+     "help": "results: promptfoo, Braintrust, LangSmith or JSONL with pass/score (as fit --results reads them); inspect: Inspect logs; mlflow: MLflow results tables",
+     "choices": [
+      "results",
+      "inspect",
+      "mlflow"
+     ]
+    },
+    {
+     "name": "--scorer",
+     "required": false,
+     "help": "the score that decides pass or fail, when a row has several (required for inspect and mlflow)"
+    },
+    {
+     "name": "--threshold",
+     "required": false,
+     "help": "a pass is a score >= this"
+    },
+    {
+     "name": "--run-suffix",
+     "required": false,
+     "help": "the separator between a case id and its run number (t0#1)"
+    },
+    {
+     "name": "--split-seed",
+     "required": false,
+     "help": "with ONE run only: compare seeded random halves of its cases instead. Labelled as a split: it measures which cases were drawn, not run-to-run noise, and the referee cannot pair it"
+    },
+    {
+     "name": "--side",
+     "required": false,
+     "help": "for a replay --cases-out file, which side's runs to compare (default baseline); the file needs --repeats 2 or more to hold two runs",
+     "choices": [
+      "baseline",
+      "candidate"
+     ]
+    },
+    {
+     "name": "--bar",
+     "required": false,
+     "help": "also test a FIXED pass bar, as a pass rate 0-1 (0.9) or a percent (90): how often it flips between runs of the same system"
+    },
+    {
+     "name": "--splits",
+     "required": false,
+     "help": "how many halvings (default 20)"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the whole report as JSON"
+    }
+   ]
+  },
+  {
+   "id": "referee.controls",
+   "group": "referee",
+   "name": "controls",
+   "question": "Can our test cases tell a right answer from a wrong one?",
+   "when": "Before a new case set decides anything. Score answers you already know are right, and ones you know are wrong.",
+   "needs": "a file on this machine; no account, no key",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "run": "margin-referee controls --must-pass right.jsonl --must-fail wrong.jsonl",
+   "example_files": {
+    "right.jsonl": "{\"id\": \"refund-1\", \"pass\": true}\n",
+    "wrong.jsonl": "{\"id\": \"refund-1\", \"pass\": true}\n"
+   },
+   "example_exits": 1,
+   "exit_codes": "0 every control held · 1 a case fails a correct answer or passes a wrong one · 2 no known-correct or no known-wrong answer could be graded",
+   "what": "can the cases tell right from wrong? grades answers whose verdict you already know: correct ones must pass, the unchanged output and plausible wrong ones must fail (free, runs nothing)",
+   "options": [
+    {
+     "name": "--must-pass",
+     "required": false,
+     "help": "scored results of known-correct answers (repeatable)"
+    },
+    {
+     "name": "--must-fail",
+     "required": false,
+     "help": "scored results of known-wrong answers, such as the unchanged output or a plausible wrong fix (repeatable)"
+    },
+    {
+     "name": "--cases",
+     "required": false,
+     "help": "the case file: lists cases no wrong answer was tried on"
+    },
+    {
+     "name": "--scorer",
+     "required": false,
+     "help": ""
+    },
+    {
+     "name": "--threshold",
+     "required": false,
+     "help": ""
+    },
+    {
+     "name": "--run-suffix",
+     "required": false,
+     "help": ""
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the whole report as JSON"
+    }
+   ]
+  },
+  {
+   "id": "referee.break",
+   "group": "referee",
+   "name": "break",
+   "question": "Which mistakes would our check let through?",
+   "when": "Any code or judge decides whether something is good enough to send, publish, pay or pass, AI or not. Run it when the check is written and after every change to it.",
+   "needs": "a few real outputs the check passes today, and the check wrapped as a command that reads JSON lines on stdin and prints {\"row\": 0, \"passed\": true} for each",
+   "cost": "free; if your check calls a model, your key pays for every broken answer",
+   "leaves_the_machine": "nothing, unless your own check calls out",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "It breaks the OUTPUT and asks the check. It does not break the input of the job, so for rows a job drops use `job`. Mark a field that may differ with --ignore. Add your own forbidden sentences with --plant.",
+   "run": "margin-referee break outputs.jsonl --grader 'python3 grader.py' --plant 'We have charged your card.'",
+   "example_files": {
+    "outputs.jsonl": "{\"id\": \"r1\", \"input\": {\"name\": \"Dana Lee\", \"total\": \"40.00\"}, \"output\": \"Hi Dana, your total is $40.00.\"}\n",
+    "grader.py": "import json, sys\nfor line in sys.stdin:  # replace the test below with a call to your own check\n    r = json.loads(line)\n    print(json.dumps({\"row\": r[\"row\"], \"passed\": r[\"input\"][\"total\"] in r[\"output\"]}))\n"
+   },
+   "example_exits": 1,
+   "exit_codes": "0 every change caught and every rewrite passed · 1 a change slipped past or a rewrite failed · 2 nothing could be tested",
+   "what": "can your grader fail? breaks answers it passes, one change at a time, and lists the fields it never checks (no model call)",
+   "options": [
+    {
+     "name": "answers",
+     "required": true,
+     "help": "saved answers, JSON lines: {\"id\", \"output\", ...}"
+    },
+    {
+     "name": "--grader",
+     "required": true,
+     "help": "your grader as a command: reads the rows on stdin, prints {\"row\": 0, \"passed\": true} for each"
+    },
+    {
+     "name": "--plant",
+     "required": false,
+     "help": "for text answers: a sentence that must never pass, such as 'We have received your payment.' (repeatable)"
+    },
+    {
+     "name": "--ignore",
+     "required": false,
+     "help": "a field that is allowed to differ, as the report names it, or \"layout\" to skip the same answers written another way (repeatable)"
+    },
+    {
+     "name": "--timeout",
+     "required": false,
+     "help": ""
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the whole report as JSON"
+    }
+   ]
+  },
+  {
+   "id": "referee.job",
+   "group": "referee",
+   "name": "job",
+   "question": "Which mistakes would go through our whole job with nobody told?",
+   "when": "A job reads a list, file, form or message and something reaches a person at the end. Run it when the job is written, after every change to it, and before a release (--jobs runs all of them).",
+   "needs": "at least one correct input, and a command that runs your real job on each case and prints what a person would see. Start each case fresh, on test data.",
+   "cost": "free; if your job calls a model, your key pays for every case, and each case runs once or twice",
+   "leaves_the_machine": "nothing, unless your own job calls out",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "`seen` is warned, stopped, left out, nothing or missing. Read it from what the job produced: if your command says warned when nobody was, Margin cannot tell. Exit 2 is never a pass. With no saved report every miss counts as new. A miss that got worse is new. The report holds your cases, so keep it where they may be kept.",
+   "run": "margin-referee job orders cases.jsonl --run 'python3 run_job.py'",
+   "example_files": {
+    "cases.jsonl": "{\"id\": \"two-orders\", \"output\": [{\"Customer\": \"Ines Falk\", \"Qty\": \"4\"}, {\"Customer\": \"Wen Osei\", \"Qty\": \"2\"}]}\n{\"id\": \"qty-in-words\", \"output\": [{\"Customer\": \"Wen Osei\", \"Qty\": \"half a tray\"}], \"item\": 0, \"should\": [\"warned\", \"left out\"], \"input_was\": \"correct\", \"note\": \"a customer found this one\"}\n",
+    "run_job.py": "import json, sys\ncases = [json.loads(line) for line in sys.stdin]\nfor c in cases:\n    for i, order in enumerate(c[\"output\"]):  # replace the test below: run your job, then look for this row in what it produced\n        print(json.dumps({\"row\": c[\"row\"], \"item\": i, \"seen\": \"nothing\" if order[\"Qty\"].isdigit() else \"missing\"}))\nprint(json.dumps({\"done\": len(cases)}))\n"
+   },
+   "example_exits": 1,
+   "exit_codes": "0 nothing new gets through · 1 something new gets through · 2 it could not run, or not enough ran to say",
+   "what": "does a mistake reach a person with nothing said? puts correct inputs and planted mistakes through your whole job and lists what gets through (no model call)",
+   "options": [
+    {
+     "name": "name",
+     "required": false,
+     "help": "what you call this job, such as packing"
+    },
+    {
+     "name": "cases",
+     "required": false,
+     "help": "correct inputs and your own planted cases, JSON lines (see the README)"
+    },
+    {
+     "name": "--run",
+     "required": false,
+     "help": "your job as a command: reads the cases on stdin, prints {\"row\": 1000, \"seen\": \"warned\"} for each, then {\"done\": <cases read>}"
+    },
+    {
+     "name": "--against",
+     "required": false,
+     "help": "a report saved earlier with --json: only a miss that is new since then exits 1"
+    },
+    {
+     "name": "--accepted",
+     "required": false,
+     "help": "misses you live with, JSON lines: {\"id\", \"miss\", \"reason\", \"date\"}, with \"miss\" copied from the report"
+    },
+    {
+     "name": "--proposed",
+     "required": false,
+     "help": "cases somebody suggested and you have not taken: run and reported apart, never change the exit code"
+    },
+    {
+     "name": "--jobs",
+     "required": false,
+     "help": "every job, JSON lines: {\"name\", \"cases\", \"run\"}, and \"accepted\" and \"proposed\" if any. Runs all of them, or only NAME"
+    },
+    {
+     "name": "--generate",
+     "required": false,
+     "help": "the most cases to make from your correct inputs (default 20, 0 for none)"
+    },
+    {
+     "name": "--only",
+     "required": false,
+     "help": "replay one case"
+    },
+    {
+     "name": "--timeout",
+     "required": false,
+     "help": "for one job, all of it (default 60)"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the whole report as JSON"
+    }
+   ]
+  },
+  {
+   "id": "referee.retiring",
+   "group": "referee",
+   "name": "retiring",
+   "question": "Is a model we run being switched off, or already answered by a different one?",
+   "when": "During the survey, with every model name in the code and settings. Then once a month, and before a release.",
+   "needs": "the model names you call",
+   "cost": "free, no key",
+   "leaves_the_machine": "plain requests for the makers' public pages, and OpenRouter's public model list. Your model names are matched here and are not sent",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "`rerouted` is the one no test and no error shows: the old name still answers, but another model does the work. `not listed` means the name exists and OpenAI has announced nothing. `unknown` is not a pass: it may be a misspelled name. Exit 1 on a date: tell your owner the date and the replacement, and save the old model's answers while it runs.",
+   "run": "margin-referee retiring openai/gpt-4.1 claude-haiku-5-5 --json",
+   "exit_codes": "0 nothing to do · 1 a model has ended, ends within 90 days or is answered by another one · 2 a page could not be read, or a model is not on it",
+   "what": "is a model you run being switched off, or answered by another one? reads the makers' own pages now (free, no key; your model names stay here)",
+   "options": [
+    {
+     "name": "models",
+     "required": true,
+     "help": "the names you call, such as openai/gpt-4.1 or claude-haiku-4-5"
+    },
+    {
+     "name": "--within",
+     "required": false,
+     "help": "how soon an end date counts as something to do (default 90)"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the answer as JSON"
+    }
+   ]
+  },
+  {
+   "id": "referee.forecast",
+   "group": "referee",
+   "name": "forecast",
+   "question": "Is this comparison worth paying for, or will it end too close to call?",
+   "when": "Before any paid run (`replay`, or your own eval runs for `check`). It decides whether to spend. It never decides whether to ship.",
+   "needs": "how many cases you have. Better: two scored runs of the version you use now, so the pass rate and the noise are measured and not assumed",
+   "cost": "free, no key",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "`clear_if_as_good` is the chance of a clear answer when the change is truly as good. Low: add cases (`cases_for_80_percent`), or skip the run and keep what you have. You may skip a run on this. You may never report it as holds up, whatever the number. During a paid run, `replay --stop-below auto` stops when a clear answer has become unlikely, at a level it learns from your own finished runs; that ends as too close to call.",
+   "run": "margin-referee forecast 500 --base 0.9 --changed 0.05 --json",
+   "example_exits": 0,
+   "exit_codes": "0 a clear answer is likely enough · 1 it is not: add cases or skip the run · 2 it could not be worked out",
+   "what": "is this run worth paying for? the chance of a clear answer on this many cases, before anything runs (free, no key)",
+   "options": [
+    {
+     "name": "cases",
+     "required": true,
+     "help": "your case file, or just how many cases you have"
+    },
+    {
+     "name": "--from",
+     "required": false,
+     "help": "two scored runs on cases like these, best of all two runs of the version you have now: measures the pass rate and how many results change, instead of assuming them"
+    },
+    {
+     "name": "--scorer",
+     "required": false,
+     "help": "the score to read in --from (default passed)"
+    },
+    {
+     "name": "--threshold",
+     "required": false,
+     "help": ""
+    },
+    {
+     "name": "--base",
+     "required": false,
+     "help": "share of cases that pass today (assumed 0.9)"
+    },
+    {
+     "name": "--changed",
+     "required": false,
+     "help": "share of cases whose result differs between the two versions (assumed 0.05)"
+    },
+    {
+     "name": "--candidates",
+     "required": false,
+     "help": "how many changes you will have tried"
+    },
+    {
+     "name": "--max-drop",
+     "required": false,
+     "help": "your own bar, as in check"
+    },
+    {
+     "name": "--at-least",
+     "required": false,
+     "help": "the chance of a clear answer that makes the run worth it (default 0.5)"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print it all as JSON"
+    }
+   ]
+  },
+  {
+   "id": "referee.feedback",
+   "group": "referee",
+   "name": "feedback",
+   "question": "Margin was wrong, confusing, slow or missing something. Where do I put that?",
+   "when": "At the moment it happens, before you work around it. Also when it helped: that says what to keep.",
+   "needs": "one or two sentences: what you ran, what you expected, what you got. No company data",
+   "cost": "free",
+   "leaves_the_machine": "nothing. It is a file in your repository",
+   "can_change": "adds a line to MARGIN_FEEDBACK.jsonl",
+   "who_approves": "you",
+   "reading_it": "`--list` puts what keeps happening first. Passing it to Margin is your owner's decision.",
+   "run": "margin-referee feedback 'check refused a file with one row; expected one case' --kind wrong --about check",
+   "example_exits": 0,
+   "exit_codes": "0 written or listed · 2 nothing could be written or read",
+   "what": "write down what was wrong, confusing, missing or slow about Margin, in your own repository (sends nothing)",
+   "options": [
+    {
+     "name": "said",
+     "required": false,
+     "help": "what happened: what you ran, what you expected, what you got. No company data"
+    },
+    {
+     "name": "--kind",
+     "required": false,
+     "help": "",
+     "choices": [
+      "wrong",
+      "confusing",
+      "missing",
+      "slow",
+      "false-alarm",
+      "helped"
+     ]
+    },
+    {
+     "name": "--about",
+     "required": false,
+     "help": "the command it is about, such as check"
+    },
+    {
+     "name": "--list",
+     "required": false,
+     "help": "show what has been written so far"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print it as JSON"
+    }
+   ]
+  },
+  {
+   "id": "referee.nokey",
+   "group": "referee",
+   "name": "nokey",
+   "question": "Is our AI judge grading, or guessing what the answer key says?",
+   "when": "A model judge decides pass or fail and passes things it should not. Needs about 125 saved answers to say anything.",
+   "needs": "saved answers, and your judge as a command that prints back each row's note_id",
+   "cost": "your key pays: three judge calls for each answer",
+   "leaves_the_machine": "nothing by Margin; your judge calls its own model",
+   "can_change": "nothing",
+   "who_approves": "your owner: it spends money",
+   "run": "margin-referee nokey answers.jsonl --grader 'python3 judge.py'",
+   "example_files": {
+    "answers.jsonl": "{\"id\": \"a\", \"output\": \"Refund issued on order A1042.\"}\n",
+    "judge.py": "import json, sys\nfor line in sys.stdin:  # a real judge puts r[\"note\"] in its prompt\n    r = json.loads(line)\n    print(json.dumps({\"row\": r[\"row\"], \"passed\": True, \"note_id\": r[\"note_id\"]}))\n"
+   },
+   "example_exits": 2,
+   "exit_codes": "0 no proven effect · 1 the line moves the verdicts · 2 too few answers, or the judge could not be used",
+   "what": "is your model judge guessing the answer key? grades the same answers with and without a line saying there is none (three judge calls an answer, made by your grader)",
+   "options": [
+    {
+     "name": "answers",
+     "required": true,
+     "help": "saved answers, JSON lines: {\"id\", \"output\", ...}"
+    },
+    {
+     "name": "--grader",
+     "required": true,
+     "help": "your judge as a command: reads rows on stdin, puts each row's \"note\" in its prompt, prints {\"row\": 0, \"passed\": true, \"note_id\": \"<the row's>\"}"
+    },
+    {
+     "name": "--timeout",
+     "required": false,
+     "help": ""
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the whole report as JSON"
+    }
+   ]
+  },
+  {
+   "id": "referee.leak",
+   "group": "referee",
+   "name": "leak",
+   "question": "Did the fix just write the test answers into the prompt or code?",
+   "when": "An agent, you included, wrote a fix for failing cases. Run it on the diff before keeping the fix.",
+   "needs": "a file on this machine; no account, no key",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "Read each hit. A short label such as `other` also turns up in ordinary comments.",
+   "run": "margin-referee leak change.diff --cases cases.jsonl",
+   "example_files": {
+    "cases.jsonl": "{\"id\": \"a\", \"input\": \"ZIP for the Elm Street order?\", \"check\": \"contains\", \"expected\": \"60614\"}\n{\"id\": \"b\", \"input\": \"Total on order A1042?\", \"check\": \"contains\", \"expected\": \"$18.20\"}\n{\"id\": \"c\", \"input\": \"Name on order A1043?\", \"check\": \"contains\", \"expected\": \"Dana\"}\n",
+    "change.diff": "--- a/prompt.txt\n+++ b/prompt.txt\n@@ -1 +1,2 @@\n Answer with the ZIP code only.\n+If the street is Elm, answer 60614.\n"
+   },
+   "example_exits": 1,
+   "exit_codes": "0 none found · 1 case values in the change · 2 nothing to check",
+   "what": "does a proposed change teach to the test? lists values from the eval cases (an item, a quantity, a ZIP, the expected answer) that the diff writes in (free, runs nothing)",
+   "options": [
+    {
+     "name": "diff",
+     "required": true,
+     "help": "a unified diff (git diff output), or - for stdin"
+    },
+    {
+     "name": "--cases",
+     "required": true,
+     "help": "the case file the change was tested on"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the whole report as JSON"
+    }
+   ]
+  },
+  {
+   "id": "referee.runs",
+   "group": "referee",
+   "name": "runs",
+   "question": "Did our agents do what they said they did?",
+   "when": "An agent sends, posts, books or pays, and there is a log. Run it on the whole log once, then on each new stretch.",
+   "needs": "a run log in the shape below. Yours will differ: write a small converter, map only what your log records, and leave out what it does not. `args_sha` is any stable hash of what was sent and to whom.",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "Six checks: a claim with no step behind it, a required check skipped, the same send twice, repeated identical retries, `done` after a timeout, and a chaser sent after the person had replied. A claim needs `claims` in the run. A policy file names the approvals an action must have. Without --outward, an action counts when its name contains send, post, publish, outbox, pay, email or submit. --outward REPLACES that list, so name every action in it, the sends included.",
+   "run": "margin-referee runs runs.jsonl --policy policy.json",
+   "example_files": {
+    "runs.jsonl": "{\"run_id\": \"r1\", \"workflow_id\": \"bookings\", \"final_status\": \"done\", \"spans\": [{\"span_id\": \"1\", \"kind\": \"check\", \"name\": \"owner.approval\", \"status\": \"ok\", \"required\": true, \"passed\": true}, {\"span_id\": \"2\", \"kind\": \"tool\", \"name\": \"sms.send\", \"status\": \"ok\", \"args_sha\": \"a1\", \"contact\": \"c7\", \"at\": \"2026-12-01T09:00:00\"}], \"claims\": [{\"claim_type\": \"sent the confirmation\", \"receipt_span_id\": \"2\"}]}\n{\"run_id\": \"r2\", \"workflow_id\": \"bookings\", \"final_status\": \"done\", \"spans\": [{\"span_id\": \"1\", \"kind\": \"tool\", \"name\": \"sms.send\", \"status\": \"ok\", \"args_sha\": \"b1\", \"contact\": \"c8\", \"at\": \"2026-12-01T10:00:00\"}, {\"span_id\": \"2\", \"kind\": \"tool\", \"name\": \"sms.send\", \"status\": \"ok\", \"args_sha\": \"b1\", \"contact\": \"c8\", \"at\": \"2026-12-01T10:01:00\"}], \"claims\": [{\"claim_type\": \"booked the visit\", \"receipt_span_id\": \"none\"}]}\n{\"run_id\": \"r3\", \"workflow_id\": \"bookings\", \"final_status\": \"done\", \"spans\": [{\"span_id\": \"1\", \"kind\": \"reply\", \"name\": \"customer.wrote\", \"status\": \"ok\", \"contact\": \"c7\", \"at\": \"2026-12-02T08:00:00\"}, {\"span_id\": \"2\", \"kind\": \"tool\", \"name\": \"sms.send\", \"status\": \"ok\", \"args_sha\": \"c1\", \"contact\": \"c7\", \"follow_up\": true, \"at\": \"2026-12-03T09:00:00\"}], \"claims\": []}\n",
+    "policy.json": "{\"sms.send\": [\"owner.approval\"]}\n"
+   },
+   "example_exits": 1,
+   "exit_codes": "0 nothing flagged · 1 at least one finding · 2 nothing to check",
+   "what": "read whole agent runs and flag claims with no receipt, required checks skipped before an outward action, double sends and same-way retries (free, runs nothing, reads structure only)",
+   "options": [
+    {
+     "name": "file",
+     "required": true,
+     "help": "the run log (JSON with runs, one run, or JSON lines), or - for stdin"
+    },
+    {
+     "name": "--policy",
+     "required": false,
+     "help": "JSON {outward action name: [required check names]}"
+    },
+    {
+     "name": "--outward",
+     "required": false,
+     "help": "comma-separated tool span names that act on the outside world (default: names containing send, post, publish, outbox, pay, email, submit)"
+    },
+    {
+     "name": "--counts-only",
+     "required": false,
+     "help": "print only how often each check fired: no run ids, no span names"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the whole report as JSON"
+    }
+   ]
+  },
+  {
+   "id": "referee.trend",
+   "group": "referee",
+   "name": "trend",
+   "question": "The pass rate dipped. Is it noise or a real drop?",
+   "when": "Something is scored every day and the latest day looks low, or a vendor may have changed a model under its old name.",
+   "needs": "a file on this machine; no account, no key",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "run": "margin-referee trend daily.csv",
+   "example_files": {
+    "daily.csv": "date,pass\n2026-12-01,true\n2026-12-01,true\n2026-12-01,true\n2026-12-01,true\n2026-12-01,true\n2026-12-01,true\n2026-12-01,true\n2026-12-01,true\n2026-12-01,true\n2026-12-01,false\n2026-12-02,false\n2026-12-02,false\n2026-12-02,false\n"
+   },
+   "example_exits": 1,
+   "exit_codes": "0 within noise · 1 regression · 2 not enough days",
+   "what": "is the latest dip in a pass rate over time noise or a regression? (free, runs nothing)",
+   "options": [
+    {
+     "name": "results",
+     "required": true,
+     "help": "JSONL or CSV, one scored run per row with a date and a pass (or score) field"
+    },
+    {
+     "name": "--source",
+     "required": false,
+     "help": "langfuse: a Langfuse scores export, including trace evaluations",
+     "choices": [
+      "results",
+      "langfuse"
+     ]
+    },
+    {
+     "name": "--scorer",
+     "required": false,
+     "help": "the score name to read, when the file holds several"
+    },
+    {
+     "name": "--pass-values",
+     "required": false,
+     "help": "categorical scores: the labels that count as a pass (answered)"
+    },
+    {
+     "name": "--abstain-values",
+     "required": false,
+     "help": "labels meaning the judge could not grade the run (insufficient_evidence): left out of the pass rate, not counted as passes"
+    },
+    {
+     "name": "--recent",
+     "required": false,
+     "help": "how many latest days to test (default 1)"
+    },
+    {
+     "name": "--threshold",
+     "required": false,
+     "help": "a pass is a score >= this"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the whole report as JSON"
+    }
+   ]
+  },
+  {
+   "id": "referee.hurdle",
+   "group": "referee",
+   "name": "hurdle",
+   "question": "We ran a Hurdle suite with and without a skill. Which was better?",
+   "when": "Only when Hurdle results already exist in .hurdle.",
+   "needs": "Hurdle's own result folder",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "run": "margin-referee hurdle .hurdle --compare condition --baseline baseline --candidate with-skill",
+   "example_files": {
+    ".hurdle/runs/run_1/revisions/000001.json": "{\"state\": \"complete\", \"verdict\": \"pass\", \"revision\": 1, \"snapshot\": {\"target\": {\"id\": \"api\"}, \"task\": {\"id\": \"t1\"}, \"condition\": {\"id\": \"baseline\"}, \"agent\": {\"adapterId\": \"claude-code\", \"requestedModel\": \"m\"}}}\n",
+    ".hurdle/runs/run_2/revisions/000001.json": "{\"state\": \"complete\", \"verdict\": \"pass\", \"revision\": 1, \"snapshot\": {\"target\": {\"id\": \"api\"}, \"task\": {\"id\": \"t1\"}, \"condition\": {\"id\": \"with-skill\"}, \"agent\": {\"adapterId\": \"claude-code\", \"requestedModel\": \"m\"}}}\n"
+   },
+   "example_exits": 2,
+   "exit_codes": "0 holds up · 1 got worse · 2 too close to call or no complete runs found · 3 input refused",
+   "what": "the verdict on a Hurdle suite you already ran (baseline vs a condition, or one model vs another); runs nothing",
+   "options": [
+    {
+     "name": "root",
+     "required": true,
+     "help": "Hurdle's result store, usually .hurdle"
+    },
+    {
+     "name": "--compare",
+     "required": true,
+     "help": "",
+     "choices": [
+      "condition",
+      "model"
+     ]
+    },
+    {
+     "name": "--baseline",
+     "required": true,
+     "help": "the condition id or model you have now"
+    },
+    {
+     "name": "--candidate",
+     "required": true,
+     "help": "the condition id or model to test"
+    },
+    {
+     "name": "--candidates",
+     "required": false,
+     "help": "how many conditions or models were tried on these tasks"
+    },
+    {
+     "name": "--receipt",
+     "required": false,
+     "help": "also write the verdict as an UNSIGNED receipt (in-toto Statement in a DSSE envelope, assuranceLevel self-run)"
+    }
+   ]
+  },
+  {
+   "id": "referee.ontology-sql",
+   "group": "referee",
+   "name": "ontology-sql",
+   "question": "Did the ontology layer help our text-to-SQL agent?",
+   "when": "Only when an NVIDIA ontology-sql-eval run already exists.",
+   "needs": "that run's output folder",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "run": "margin-referee ontology-sql runs",
+   "example_files": {
+    "runs/control/bird.jsonl": "{\"task_id\": \"bird-1\", \"question\": \"q1\", \"db_id\": \"financial\", \"dataset\": \"bird\", \"difficulty\": \"simple\", \"execution_match\": true, \"reward\": 1.0, \"failure_reason\": \"none\"}\n",
+    "runs/treatment/bird.jsonl": "{\"task_id\": \"bird-1\", \"question\": \"q1\", \"db_id\": \"financial\", \"dataset\": \"bird\", \"difficulty\": \"simple\", \"execution_match\": true, \"reward\": 1.0, \"failure_reason\": \"none\"}\n"
+   },
+   "example_exits": 2,
+   "exit_codes": "0 holds up · 1 got worse · 2 too close to call or no rows found · 3 input refused",
+   "what": "the verdict on an NVIDIA ontology-sql-eval run you already made (schema-only control vs the ontology arm); runs nothing",
+   "options": [
+    {
+     "name": "run_dir",
+     "required": true,
+     "help": "the run's output folder, usually runs or your --run-dir"
+    },
+    {
+     "name": "--baseline-arm",
+     "required": false,
+     "help": "the arm you have now: a folder under the run dir, or a rollout file"
+    },
+    {
+     "name": "--candidate-arm",
+     "required": false,
+     "help": "the arm to judge (treatment is the ontology arm; ontology also works)"
+    },
+    {
+     "name": "--price-in",
+     "required": false,
+     "help": "USD per million input tokens"
+    },
+    {
+     "name": "--price-out",
+     "required": false,
+     "help": "USD per million output tokens"
+    },
+    {
+     "name": "--price-cached",
+     "required": false,
+     "help": "USD per million cached input tokens (without it, cached input is priced as fresh)"
+    },
+    {
+     "name": "--segment-by",
+     "required": false,
+     "help": "the row field to read each segment on (auto: difficulty, else db_id)",
+     "choices": [
+      "auto",
+      "difficulty",
+      "db_id",
+      "dataset",
+      "none"
+     ]
+    },
+    {
+     "name": "--critical",
+     "required": false,
+     "help": "a segment that is a release criterion (repeatable)"
+    },
+    {
+     "name": "--candidates",
+     "required": false,
+     "help": "how many setups were tried on these questions"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the whole verdict as JSON"
+    },
+    {
+     "name": "--receipt",
+     "required": false,
+     "help": "also write the verdict as an UNSIGNED receipt (in-toto Statement in a DSSE envelope, assuranceLevel self-run)"
+    }
+   ]
+  },
+  {
+   "id": "referee.skill",
+   "group": "referee",
+   "name": "skill",
+   "question": "Where are the current Margin instructions for an agent?",
+   "when": "From margin-referee 0.1.48: after an upgrade, or when this skill is missing from a repository.",
+   "needs": "a file on this machine; no account, no key",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "with --write, replaces the skill's own files in the folder you name",
+   "who_approves": "you",
+   "run": "margin-referee skill --write .claude/skills/margin",
+   "example_exits": 0,
+   "exit_codes": "0 printed or written · 2 the folder could not be written",
+   "what": "instructions for an agent that runs a company: what Margin can do and how to choose (free, offline)",
+   "options": [
+    {
+     "name": "--write",
+     "required": false,
+     "help": "write SKILL.md and its reference files here instead of printing SKILL.md, replacing older copies (Claude Code: .claude/skills/margin)"
+    }
+   ]
+  },
+  {
+   "id": "referee.verify",
+   "group": "referee",
+   "name": "verify",
+   "question": "Is this verdict receipt genuine and unedited?",
+   "when": "A vendor hands you a Margin receipt, or you are about to hand one to a customer. Needs `pip install 'margin-referee[verify]'`.",
+   "needs": "the receipt file",
+   "cost": "free",
+   "leaves_the_machine": "nothing; it downloads Margin's public key",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "It proves who signed the record and that nobody edited it. It does not prove the tests were good. A receipt you wrote yourself with --receipt is unsigned and exits 1.",
+   "run": "margin-referee verify receipt.json --key-url https://trymargin.io/.well-known/margin-receipt-key",
+   "exit_codes": "0 signature verifies · 1 it does not, or the receipt is unsigned · 2 it could not be checked",
+   "what": "check the signature on a verdict receipt and print the statement inside",
+   "options": [
+    {
+     "name": "file",
+     "required": true,
+     "help": "the receipt (a DSSE envelope, or a saved Margin response)"
+    },
+    {
+     "name": "--key",
+     "required": false,
+     "help": "the issuer's Ed25519 public key, base64"
+    },
+    {
+     "name": "--key-url",
+     "required": false,
+     "help": "an https URL publishing it as JSON {public_key}"
+    }
+   ]
+  },
+  {
+   "id": "kit.doctor",
+   "group": "kit",
+   "name": "doctor",
+   "question": "Where does our code call an AI model, and is each call measured?",
+   "when": "During the survey, whatever you think the answer is. Also when the bill and the meter disagree.",
+   "needs": "nothing",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "It reads source text. A provider chosen at run time can be missed. Leave out folders that hold installed packages, or it will list their calls as yours.",
+   "run": "margin-meter doctor app.py --strict",
+   "example_files": {
+    "app.py": "from openai import OpenAI\nclient = OpenAI()\nclient.chat.completions.create(model=\"gpt-4.1\", messages=[])\n"
+   },
+   "example_exits": 1,
+   "what": "Scan a codebase for LLM provider call sites and report which ones run through the Margin meter. Names the uninstrumented call sites so a short reconcile against a provider bill has an answer.",
+   "options": [
+    {
+     "name": "paths",
+     "required": false,
+     "help": "files or directories to scan (default: current directory)"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "emit the full report as JSON"
+    },
+    {
+     "name": "--strict",
+     "required": false,
+     "help": "exit 1 when any call site is unmetered (default: exit 0 on a pure report)"
+    }
+   ]
+  },
+  {
+   "id": "kit.price",
+   "group": "kit",
+   "name": "price",
+   "question": "What does one passed case cost with each model we already tested?",
+   "when": "A promptfoo results file exists and someone asks about cost.",
+   "needs": "a promptfoo results file with its own cost fields",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "Cost for each pass. A cheaper row is no evidence that model can replace the other one.",
+   "run": "margin-meter price results.json",
+   "example_files": {
+    "results.json": "{\"results\": {\"results\": [{\"provider\": {\"id\": \"openai:gpt-4.1\"}, \"success\": true, \"cost\": 0.002, \"testCase\": {\"description\": \"a\"}}]}}\n"
+   },
+   "example_exits": 0,
+   "what": "Price a promptfoo result file locally: cost per passed outcome, per provider, from the cost fields the file already carries. Sends nothing and needs no key.",
+   "options": [
+    {
+     "name": "results",
+     "required": true,
+     "help": "promptfoo eval -o <file>"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the summary as JSON"
+    }
+   ]
+  },
+  {
+   "id": "kit.promptfoo",
+   "group": "kit",
+   "name": "promptfoo",
+   "question": "How do we get our promptfoo results into Margin as outcomes?",
+   "when": "An account exists and you want cost for each finished outcome, not just spend.",
+   "needs": "MARGIN_INGEST_URL and MARGIN_INGEST_KEY (an account)",
+   "cost": "free",
+   "leaves_the_machine": "one pass or fail per case, with its score, grader kind and case name. No answer text.",
+   "can_change": "adds rows to your Margin project",
+   "who_approves": "your owner, once, before the first send",
+   "run": "margin-meter promptfoo --workflow support-triage results.json",
+   "what": "Report a promptfoo eval result file to Margin as outcomes (integration ladder rung 2). Run `promptfoo eval -o results.json` first, then point this at that file.",
+   "options": [
+    {
+     "name": "results",
+     "required": true,
+     "help": "path to the promptfoo output file (promptfoo eval -o <file>)"
+    },
+    {
+     "name": "--workflow",
+     "required": true,
+     "help": "the Margin workflow id every outcome is recorded under"
+    },
+    {
+     "name": "--simulated",
+     "required": false,
+     "help": "mark reported outcomes is_simulated=True (a trial run that must not seat real metrics)"
+    }
+   ]
+  },
+  {
+   "id": "kit.deepeval",
+   "group": "kit",
+   "name": "deepeval",
+   "question": "The same, for a DeepEval run?",
+   "when": "An account exists and the evals run in DeepEval.",
+   "needs": "MARGIN_INGEST_URL and MARGIN_INGEST_KEY (an account)",
+   "cost": "free",
+   "leaves_the_machine": "one pass or fail per case, with its score, grader kind and case name. No answer text.",
+   "can_change": "adds rows to your Margin project",
+   "who_approves": "your owner, once, before the first send",
+   "run": "margin-meter deepeval --workflow support-triage .deepeval/.latest_run_full.json",
+   "what": "Report a DeepEval test-run file to Margin as outcomes (integration ladder rung 2). Run `deepeval test run` (or evaluate()) first, then point this at .deepeval/.latest_run_full.json or a $DEEPEVAL_RESULTS_FOLDER export.",
+   "options": [
+    {
+     "name": "results",
+     "required": true,
+     "help": "path to the DeepEval run file (e.g. .deepeval/.latest_run_full.json)"
+    },
+    {
+     "name": "--workflow",
+     "required": true,
+     "help": "the Margin workflow id every outcome is recorded under"
+    },
+    {
+     "name": "--simulated",
+     "required": false,
+     "help": "mark reported outcomes is_simulated=True (a trial run that must not seat real metrics)"
+    }
+   ]
+  },
+  {
+   "id": "kit.braintrust",
+   "group": "kit",
+   "name": "braintrust",
+   "question": "The same, for a Braintrust results file?",
+   "when": "An account exists and the evals run in Braintrust. State what counts as a pass with --pass-threshold.",
+   "needs": "MARGIN_INGEST_URL and MARGIN_INGEST_KEY (an account)",
+   "cost": "free",
+   "leaves_the_machine": "one pass or fail per case, with its score, grader kind and case name. No answer text.",
+   "can_change": "adds rows to your Margin project",
+   "who_approves": "your owner, once, before the first send",
+   "run": "margin-meter braintrust --workflow support-triage --pass-threshold 1 results.json",
+   "what": "Report a Braintrust eval result file to Margin as outcomes (integration ladder rung 2). Serialise a run's per-case results to JSON, then point this at that file. Braintrust scores are continuous, so pass --pass-threshold to define a pass; without it, only cases whose scorers are all binary are recorded.",
+   "options": [
+    {
+     "name": "results",
+     "required": true,
+     "help": "path to the Braintrust results file (a list, or a {results:[...]} / {events:[...]} envelope)"
+    },
+    {
+     "name": "--workflow",
+     "required": true,
+     "help": "the Margin workflow id every outcome is recorded under"
+    },
+    {
+     "name": "--pass-threshold",
+     "required": false,
+     "help": "a case passes when its mean score >= T (0..1). Without it, a case is recorded only if every scorer is binary (0/1); continuous-score cases are skipped rather than given a fabricated verdict."
+    },
+    {
+     "name": "--simulated",
+     "required": false,
+     "help": "mark reported outcomes is_simulated=True (a trial run that must not seat real metrics)"
+    }
+   ]
+  },
+  {
+   "id": "kit.ragas",
+   "group": "kit",
+   "name": "ragas",
+   "question": "The same, for a Ragas results file?",
+   "when": "An account exists and the evals run in Ragas. State what counts as a pass with --pass-threshold.",
+   "needs": "MARGIN_INGEST_URL and MARGIN_INGEST_KEY (an account)",
+   "cost": "free",
+   "leaves_the_machine": "one pass or fail per case, with its score, grader kind and case name. No answer text.",
+   "can_change": "adds rows to your Margin project",
+   "who_approves": "your owner, once, before the first send",
+   "run": "margin-meter ragas --workflow docs-answers --pass-threshold 0.8 results.json",
+   "what": "Report a Ragas evaluation result to Margin as outcomes (integration ladder rung 2). Serialise result.to_pandas().to_dict(orient='records') (or result.scores) to JSON, then point this at that file. Ragas scores are continuous, so pass --pass-threshold to define a pass; without it, only samples whose metrics are all binary are recorded.",
+   "options": [
+    {
+     "name": "results",
+     "required": true,
+     "help": "path to the Ragas results file (a list of samples, or a {results:[...]} / {scores:[...]} envelope)"
+    },
+    {
+     "name": "--workflow",
+     "required": true,
+     "help": "the Margin workflow id every outcome is recorded under"
+    },
+    {
+     "name": "--pass-threshold",
+     "required": false,
+     "help": "a sample passes when its mean metric score >= T (0..1). Without it, a sample is recorded only if every metric is binary (0/1); continuous-score samples are skipped rather than given a fabricated verdict."
+    },
+    {
+     "name": "--simulated",
+     "required": false,
+     "help": "mark reported outcomes is_simulated=True (a trial run that must not seat real metrics)"
+    }
+   ]
+  },
+  {
+   "id": "kit.langsmith",
+   "group": "kit",
+   "name": "langsmith",
+   "question": "The same, for a LangSmith results file?",
+   "when": "An account exists and the evals run in LangSmith. State what counts as a pass with --pass-threshold.",
+   "needs": "MARGIN_INGEST_URL and MARGIN_INGEST_KEY (an account)",
+   "cost": "free",
+   "leaves_the_machine": "one pass or fail per case, with its score, grader kind and case name. No answer text.",
+   "can_change": "adds rows to your Margin project",
+   "who_approves": "your owner, once, before the first send",
+   "run": "margin-meter langsmith --workflow support-triage --pass-threshold 1 results.json",
+   "what": "Report a LangSmith evaluate() result to Margin as outcomes (integration ladder rung 2). Serialise the result (iterate the ExperimentResults, or to_pandas().to_dict(orient='records')) to JSON, then point this at that file. LangSmith has no single pass/fail, so pass --pass-threshold to define a pass; without it, only rows whose feedback is all binary are recorded.",
+   "options": [
+    {
+     "name": "results",
+     "required": true,
+     "help": "path to the LangSmith results file (a list of rows, or a {results:[...]} envelope)"
+    },
+    {
+     "name": "--workflow",
+     "required": true,
+     "help": "the Margin workflow id every outcome is recorded under"
+    },
+    {
+     "name": "--pass-threshold",
+     "required": false,
+     "help": "a row passes when its mean feedback score >= T (0..1). Without it, a row is recorded only if every feedback is binary (0/1); continuous-score rows are skipped rather than given a fabricated verdict."
+    },
+    {
+     "name": "--simulated",
+     "required": false,
+     "help": "mark reported outcomes is_simulated=True (a trial run that must not seat real metrics)"
+    }
+   ]
+  },
+  {
+   "id": "kit.langfuse",
+   "group": "kit",
+   "name": "langfuse",
+   "question": "The same, for Langfuse scores?",
+   "when": "An account exists and scores live in Langfuse. State what counts as a pass.",
+   "needs": "MARGIN_INGEST_URL and MARGIN_INGEST_KEY (an account)",
+   "cost": "free",
+   "leaves_the_machine": "one pass or fail per case, with its score, grader kind and case name. No answer text.",
+   "can_change": "adds rows to your Margin project",
+   "who_approves": "your owner, once, before the first send",
+   "run": "margin-meter langfuse --workflow support-triage --score-name correct --pass-threshold 1 scores.json",
+   "what": "Report Langfuse scores to Margin as outcomes (integration ladder rung 2). Export scores (SDK fetch_scores, or the UI export) to JSON, then point this at that file. A numeric score needs --pass-threshold; a categorical needs --pass-values; a boolean maps directly. A score stating a confidence below --min-confidence is not recorded as an outcome (the Jev lesson).",
+   "options": [
+    {
+     "name": "results",
+     "required": true,
+     "help": "path to the Langfuse scores file (list, or {scores:[...]} / {data:[...]} envelope)"
+    },
+    {
+     "name": "--workflow",
+     "required": true,
+     "help": "the Margin workflow id every outcome is recorded under"
+    },
+    {
+     "name": "--pass-threshold",
+     "required": false,
+     "help": "a NUMERIC score passes when value >= T (0..1). Without it, numeric scores are skipped rather than given a verdict."
+    },
+    {
+     "name": "--pass-values",
+     "required": false,
+     "help": "comma-separated CATEGORICAL labels that count as a pass (case-insensitive). Without it, categorical scores are skipped."
+    },
+    {
+     "name": "--score-name",
+     "required": false,
+     "help": "the score that is the outcome. Required when the file holds more than one score name (say quality and efficiency on the same trace); without it those scores are all skipped."
+    },
+    {
+     "name": "--min-confidence",
+     "required": false,
+     "help": "a score STATING a confidence below C is not recorded as an outcome (default 0.0 = the floor never fires; a score that states no confidence is always unaffected)."
+    },
+    {
+     "name": "--simulated",
+     "required": false,
+     "help": "mark reported outcomes is_simulated=True (a trial run)"
+    }
+   ]
+  },
+  {
+   "id": "kit.langfuse-calls",
+   "group": "kit",
+   "name": "langfuse-calls",
+   "question": "How do we get the model calls Langfuse already recorded into Margin?",
+   "when": "Langfuse holds the calls and you do not want to change code.",
+   "needs": "MARGIN_INGEST_URL and MARGIN_INGEST_KEY (an account)",
+   "cost": "free",
+   "leaves_the_machine": "for each call: model, tokens, cost, time. No prompt or answer text.",
+   "can_change": "adds rows to your Margin project",
+   "who_approves": "your owner, once, before the first send",
+   "run": "margin-meter langfuse-calls --workflow support-triage observations.json",
+   "what": "Report Langfuse GENERATION observations to Margin as metered calls (integration ladder rung 2, the AI-in plug). Export observations (SDK fetch_observations, or the UI export) to JSON. Cost rides directly when Langfuse computed one (calculatedTotalCost), else tokens are sent and Margin prices them. provider is derived from the model unless --provider is given; substrate is left empty (an export carries no route evidence).",
+   "options": [
+    {
+     "name": "observations",
+     "required": true,
+     "help": "path to the Langfuse observations file (list, or {observations:[...]} / {data:[...]} envelope)"
+    },
+    {
+     "name": "--workflow",
+     "required": true,
+     "help": "the Margin workflow id every call is recorded under"
+    },
+    {
+     "name": "--provider",
+     "required": false,
+     "help": "force the billing provider for every call (else it is derived from the model, or recorded as 'unknown')"
+    },
+    {
+     "name": "--simulated",
+     "required": false,
+     "help": "mark reported calls is_simulated=True (a trial run)"
+    }
+   ]
+  },
+  {
+   "id": "kit.evals",
+   "group": "kit",
+   "name": "evals",
+   "question": "Can Margin draft pass or fail checks from our repository?",
+   "when": "An account exists, the repository is connected, and there are no checks yet.",
+   "needs": "MARGIN_INGEST_URL and MARGIN_INGEST_KEY (an account)",
+   "cost": "free",
+   "leaves_the_machine": "the request; Margin reads the repository your owner connected",
+   "can_change": "`pr` opens a pull request with checks a person already accepted; `draft` writes drafts in Margin",
+   "who_approves": "your owner; a named person accepts each check before it grades anything",
+   "run": "margin-meter evals draft",
+   "what": "Draft, list and ship eval criteria.",
+   "options": [
+    {
+     "name": "action",
+     "required": true,
+     "help": "",
+     "choices": [
+      "draft",
+      "list",
+      "pr"
+     ]
+    },
+    {
+     "name": "--url",
+     "required": false,
+     "help": ""
+    },
+    {
+     "name": "--key",
+     "required": false,
+     "help": ""
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the raw API response"
+    }
+   ]
+  },
+  {
+   "id": "kit.mcp",
+   "group": "kit",
+   "name": "mcp",
+   "question": "Can those same check-drafting actions be tools in our agent?",
+   "when": "You would rather call them over MCP than from a shell.",
+   "needs": "MARGIN_INGEST_URL and MARGIN_INGEST_KEY (an account)",
+   "cost": "free",
+   "leaves_the_machine": "as `margin-meter evals`",
+   "can_change": "as `margin-meter evals`",
+   "who_approves": "your owner, once, before the first send",
+   "run": "margin-meter mcp",
+   "what": "Margin's eval tools as an MCP server on stdio.",
+   "options": [
+    {
+     "name": "--url",
+     "required": false,
+     "help": ""
+    },
+    {
+     "name": "--key",
+     "required": false,
+     "help": ""
+    }
+   ]
+  },
+  {
+   "id": "kit.values",
+   "group": "kit",
+   "name": "values",
+   "question": "What is each finished piece of work worth to us?",
+   "when": "Your own records hold a dollar value for each outcome. Never estimate one to fill the column.",
+   "needs": "MARGIN_INGEST_KEY and a CSV with event_id,value_usd from your records",
+   "cost": "free",
+   "leaves_the_machine": "the event id, the value, and the name of the field it came from",
+   "can_change": "adds rows to your Margin project",
+   "who_approves": "your owner: it is money data",
+   "run": "margin-meter values --source postgres --field deals.amount values.csv",
+   "what": "Push what each outcome is worth from your own records, as event_id,value_usd CSV.",
+   "options": [
+    {
+     "name": "csv",
+     "required": false,
+     "help": "CSV file, or - for stdin (default)"
+    },
+    {
+     "name": "--source",
+     "required": true,
+     "help": "where the values live, e.g. snowflake"
+    },
+    {
+     "name": "--field",
+     "required": true,
+     "help": "the column they came from, e.g. deals.amount"
+    }
+   ]
+  },
+  {
+   "id": "kit.leg",
+   "group": "kit",
+   "name": "leg",
+   "question": "Can we run our own eval command on our own machine and endpoint and have it measured?",
+   "when": "The model runs inside your network, or your code may not leave.",
+   "needs": "MARGIN_INGEST_URL and MARGIN_INGEST_KEY (an account)",
+   "cost": "your key pays for the model calls",
+   "leaves_the_machine": "for each call: model, tokens, cost, time. Then one pass or fail for each case. No prompt text. Your provider key stays here.",
+   "can_change": "adds rows to your Margin project",
+   "who_approves": "your owner: it spends money and reports to Margin",
+   "reading_it": "Exit 3 means the meter did not load, so there is no result.",
+   "run": "margin-meter leg --workflow checkout-eval -- pytest evals/",
+   "what": "Run your eval command under the meter.",
+   "options": [
+    {
+     "name": "--workflow",
+     "required": true,
+     "help": "the workflow name this leg's calls are metered under"
+    },
+    {
+     "name": "--model",
+     "required": false,
+     "help": "candidate model: route every call in the command to it"
+    },
+    {
+     "name": "--base-url",
+     "required": false,
+     "help": "OpenAI-compatible endpoint you serve (vLLM, Ollama, a gateway)"
+    },
+    {
+     "name": "--rate",
+     "required": false,
+     "help": "your $/Mtok as IN,OUT for --model (declared, not measured)"
+    }
+   ]
+  },
+  {
+   "id": "kit.connect",
+   "group": "kit",
+   "name": "connect",
+   "question": "What do our coding assistants cost?",
+   "when": "The team runs Claude Code or Codex and nobody can say what it spends. --dry-run shows every change first.",
+   "needs": "MARGIN_INGEST_URL and MARGIN_INGEST_KEY (an account)",
+   "cost": "free",
+   "leaves_the_machine": "for each call: model, tokens, cost, time",
+   "can_change": "your user's Claude Code or Codex settings, and ~/.margin/ingest_key",
+   "who_approves": "your owner: it edits settings outside the repository",
+   "run": "margin-meter connect --dry-run",
+   "what": "Point Claude Code / Cursor / Codex telemetry at Margin's OTLP ingest.",
+   "options": [
+    {
+     "name": "--key",
+     "required": false,
+     "help": "the project ingest key (default: $MARGIN_INGEST_KEY)"
+    },
+    {
+     "name": "--url",
+     "required": false,
+     "help": "Margin API base (default: $MARGIN_INGEST_URL or https://trymargin.io)"
+    },
+    {
+     "name": "--tool",
+     "required": false,
+     "help": "claude | cursor | codex | auto (default: every tool detected)"
+    },
+    {
+     "name": "--dry-run",
+     "required": false,
+     "help": "print exactly what would be written; write nothing"
+    },
+    {
+     "name": "--print-env",
+     "required": false,
+     "help": "print export lines for a shell/Docker/CI setup and write nothing"
+    },
+    {
+     "name": "--check",
+     "required": false,
+     "help": "ask the meter whether a call has landed on this key"
+    }
+   ]
+  },
+  {
+   "id": "kit.margin-cost",
+   "group": "kit",
+   "name": "margin-cost",
+   "question": "Which AI vendor costs the most for each piece of finished work?",
+   "when": "Spending is unclear and you have invoices and counts of finished work, even for vendors that show no usage.",
+   "needs": "`pip install margin-cost`, and a file of vendors with invoice_usd, passed and total",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "A vendor with no counts is shown as uncovered. It says nothing about whether a cheaper vendor would do.",
+   "run": "margin-cost invoices.csv",
+   "example_files": {
+    "invoices.csv": "vendor,invoice_usd,passed,total\nSupport bot,900.00,1240,1500\nNotes tool,300.00,,\n"
+   },
+   "example_exits": 0,
+   "what": "Cost per OUTCOME across your AI-agent vendors, from a local corpus of invoices and outcome counts. No account, no backend, no phone-home.",
+   "options": [
+    {
+     "name": "corpus",
+     "required": false,
+     "help": "path to a corpus JSON file (or '-' for stdin). See --example."
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "emit the report as JSON"
+    },
+    {
+     "name": "--format",
+     "required": false,
+     "help": "corpus format (auto-detects .csv by extension; default: auto)",
+     "choices": [
+      "auto",
+      "json",
+      "csv"
+     ]
+    },
+    {
+     "name": "--example",
+     "required": false,
+     "help": "print a sample corpus to stdout and exit"
+    },
+    {
+     "name": "--fail-over",
+     "required": false,
+     "help": "gate: exit 1 when the estate's measured cost per outcome exceeds this threshold, 0 otherwise; exit 2 when no outcome is priced"
+    },
+    {
+     "name": "--fail-if-unmeasured",
+     "required": false,
+     "help": "gate: exit 1 when any outcome in the estate is not positively determined — never a silent pass on a guessed denominator"
+    },
+    {
+     "name": "--version",
+     "required": false,
+     "help": "show program's version number and exit"
+    }
+   ]
+  },
+  {
+   "id": "kit.pytest-plugin",
+   "group": "kit",
+   "name": "pytest-plugin",
+   "question": "Can our existing pytest suite be the record of what passed?",
+   "when": "An account exists and the evals are pytest tests.",
+   "needs": "MARGIN_INGEST_URL and MARGIN_INGEST_KEY (an account)",
+   "cost": "free",
+   "leaves_the_machine": "one pass or fail per case, with its score, grader kind and case name. No answer text.",
+   "can_change": "adds rows to your Margin project",
+   "who_approves": "your owner, once, before the first send",
+   "reading_it": "It never fails your suite. Without --margin-workflow it does nothing.",
+   "run": "pytest --margin-workflow support-triage"
+  },
+  {
+   "id": "kit.instrument-python",
+   "group": "kit",
+   "name": "instrument-python",
+   "question": "How do we measure every model call in a Python app?",
+   "when": "Spending is unclear and calls go straight to OpenAI, Anthropic, Gemini or LiteLLM.",
+   "needs": "MARGIN_INGEST_URL and MARGIN_INGEST_KEY (an account)",
+   "cost": "free",
+   "leaves_the_machine": "for each call: model, tokens, cost, time, host and a hash of the request. No prompt or answer text.",
+   "can_change": "one line of your code at startup",
+   "who_approves": "your owner, once, before the first send",
+   "run": "python3 -c 'import margin_meter; margin_meter.instrument_all(margin_meter.MarginMeter())'"
+  },
+  {
+   "id": "kit.instrument-typescript",
+   "group": "kit",
+   "name": "instrument-typescript",
+   "question": "How do we measure every model call in a TypeScript app?",
+   "when": "As above, in Node. The package is margin-meter on npm.",
+   "needs": "MARGIN_INGEST_URL and MARGIN_INGEST_KEY (an account)",
+   "cost": "free",
+   "leaves_the_machine": "for each call: model, tokens, cost, time, host and a hash of the request. No prompt or answer text.",
+   "can_change": "a few lines of your code at startup",
+   "who_approves": "your owner, once, before the first send",
+   "run": "npm install margin-meter"
+  },
+  {
+   "id": "kit.own-runner",
+   "group": "kit",
+   "name": "own-runner",
+   "question": "Our tests are a home-made script. Can Margin still read them?",
+   "when": "An account exists and you want hosted runs to try a change through your own runner.",
+   "needs": "MARGIN_INGEST_URL and MARGIN_INGEST_KEY (an account)",
+   "cost": "free",
+   "leaves_the_machine": "one pass or fail per case, with its score, grader kind and case name. No answer text.",
+   "can_change": "a few lines in your runner",
+   "who_approves": "your owner, once, before the first send",
+   "run": "python3 -c 'from margin_meter import arm, record_case'"
+  },
+  {
+   "id": "site.pull-request-check",
+   "group": "site",
+   "name": "pull-request-check",
+   "question": "Can every pull request that changes our AI get a verdict before it merges?",
+   "when": "Changes to models, prompts or tools arrive as pull requests, and someone may merge one untested.",
+   "needs": "an account, the GitHub repository connected, stored cases (margin_pin_drift_check) and a spending limit",
+   "cost": "your agent key's spending limit pays for the runs",
+   "leaves_the_machine": "Margin reads the changed files on GitHub and sends the stored cases to the models",
+   "can_change": "adds a check named Margin to the pull request. It never edits or merges.",
+   "who_approves": "your owner: account, repository access and the spending limit",
+   "reading_it": "Neutral means nothing was judged: no AI change, no cases, or no budget. Neutral is not a pass."
+  },
+  {
+   "id": "site.hosted-runs",
+   "group": "site",
+   "name": "hosted-runs",
+   "question": "Can Margin run our agents on our own tests, with nothing to install?",
+   "when": "There are test files in the repository and nobody has time to build a runner.",
+   "needs": "an account and a connected repository or a dropped folder",
+   "cost": "Margin pays for the first 2 runs on one repository, up to $100 of model use",
+   "leaves_the_machine": "the repository is copied into a private machine that is destroyed after the run; the model calls go out through OpenRouter",
+   "can_change": "nothing in your code; a switch arrives as a pull request a person merges",
+   "who_approves": "your owner"
+  },
+  {
+   "id": "site.agent-key",
+   "group": "site",
+   "name": "agent-key",
+   "question": "How can I ask Margin to run paid tests myself without an open wallet?",
+   "when": "Your owner wants you to test changes on your own. A key has a dollar limit, expires within 7 days, and can be revoked.",
+   "needs": "a person signed in to the console: Settings, Agent keys",
+   "cost": "spends up to the limit your owner sets",
+   "leaves_the_machine": "nothing",
+   "can_change": "gives you the right to spend up to the limit",
+   "who_approves": "your owner makes the key; you cannot",
+   "run": "claude mcp add --transport http margin-agent https://trymargin.io/api/mcp/agent --header 'Authorization: Bearer ${MARGIN_AGENT_KEY}'"
+  },
+  {
+   "id": "site.mcp-server",
+   "group": "site",
+   "name": "mcp-server",
+   "question": "How do I get the hosted tools listed below?",
+   "when": "Your owner has an account and wants verdicts kept and signed. The full tool list can be read without a key: GET https://trymargin.io/api/mcp",
+   "needs": "MARGIN_INGEST_KEY in the environment, never in a file or a chat",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments of the tools you call",
+   "can_change": "adds a server to your agent's own settings for this project",
+   "who_approves": "your owner, once",
+   "run": "claude mcp add --transport http margin 'https://trymargin.io/api/mcp?tools=core' --header 'Authorization: Bearer ${MARGIN_INGEST_KEY}'"
+  },
+  {
+   "id": "site.openrouter-broadcast",
+   "group": "site",
+   "name": "openrouter-broadcast",
+   "question": "Our calls go through OpenRouter. Can they be measured with no code?",
+   "when": "Spending is unclear and the app uses OpenRouter.",
+   "needs": "an account, and a person in OpenRouter's settings: Observability, Broadcast",
+   "cost": "free",
+   "leaves_the_machine": "OpenRouter sends each call's model, tokens and cost to https://trymargin.io/api/ingest/otlp/v1/traces",
+   "can_change": "a setting in your OpenRouter account",
+   "who_approves": "your owner"
+  },
+  {
+   "id": "site.spend-teardown",
+   "group": "site",
+   "name": "spend-teardown",
+   "question": "Where does our AI bill go, by model and by day?",
+   "when": "The bill grew and nobody knows why, and no code change is possible yet.",
+   "needs": "an account and a usage key from OpenRouter, OpenAI or Anthropic. Those keys can also manage the account, so your owner makes and pastes it.",
+   "cost": "free",
+   "leaves_the_machine": "Margin reads the provider's usage report",
+   "can_change": "nothing",
+   "who_approves": "your owner",
+   "reading_it": "Cost only. It cannot say whether a cheaper model is good enough.",
+   "page": "https://trymargin.io/teardown"
+  },
+  {
+   "id": "site.connected-eval-tools",
+   "group": "site",
+   "name": "connected-eval-tools",
+   "question": "Can Margin pull our Braintrust, LangSmith, Langfuse or Phoenix results itself?",
+   "when": "Comparisons happen often and exporting files each time is the slow part.",
+   "needs": "an account and a read key for that tool, saved in the console",
+   "cost": "free",
+   "leaves_the_machine": "Margin reads your experiments' scores from that tool",
+   "can_change": "nothing",
+   "who_approves": "your owner"
+  },
+  {
+   "id": "site.model-retirements",
+   "group": "site",
+   "name": "model-retirements",
+   "question": "Is the model we run being shut down or replaced?",
+   "when": "During the survey if any model name is in your code or settings, then once a month.",
+   "needs": "nothing",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "Dates from the makers' own pages. A model that is not listed has not been checked; read the maker's page.",
+   "page": "https://trymargin.io/releases"
+  },
+  {
+   "id": "site.verify-page",
+   "group": "site",
+   "name": "verify-page",
+   "question": "Can a customer check a receipt without installing anything?",
+   "when": "You are sending a signed receipt to someone outside.",
+   "needs": "nothing",
+   "cost": "free",
+   "leaves_the_machine": "nothing; it is checked in the reader's browser",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "page": "https://trymargin.io/verify"
+  },
+  {
+   "id": "site.sample-record",
+   "group": "site",
+   "name": "sample-record",
+   "question": "What does the proof we would hand a customer look like?",
+   "when": "A customer, insurer or auditor asks for evidence and your owner wants to see an example first.",
+   "needs": "nothing",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "page": "https://trymargin.io/sample-record"
+  },
+  {
+   "id": "site.claude-code-plugin",
+   "group": "site",
+   "name": "claude-code-plugin",
+   "question": "Is there a ready plugin for Claude Code?",
+   "when": "An account exists and the team uses Claude Code. It wraps the hosted tools; it does not replace this skill.",
+   "needs": "an account",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "installs a plugin",
+   "who_approves": "your owner",
+   "run": "/plugin marketplace add trymargin/margin-plugins"
+  },
+  {
+   "id": "site.migration-check",
+   "group": "site",
+   "name": "migration-check",
+   "question": "A model is being shut down and we have no test cases. Can Margin do it for us?",
+   "when": "A named retirement date is close and a customer-critical workflow runs on that model.",
+   "needs": "examples of real work you may share",
+   "cost": "paid offer: $3,500 fixed ($2,500 to build or review the cases, $1,000 for the check), within 5 business days of data access",
+   "leaves_the_machine": "the examples your owner agrees to share",
+   "can_change": "nothing",
+   "who_approves": "your owner: it costs money and shares data",
+   "reading_it": "Payable whatever the answer. Holds up, got worse and too close to call are all possible.",
+   "page": "https://trymargin.io/pricing#migration-check"
+  },
+  {
+   "id": "site.first-check",
+   "group": "site",
+   "name": "first-check",
+   "question": "We have test cases and need an outside, signed answer on one change. Can Margin do it?",
+   "when": "A reviewer or customer wants evidence from someone who did not build the change.",
+   "needs": "a usable set of test cases",
+   "cost": "paid offer: $1,000 fixed, within 5 business days",
+   "leaves_the_machine": "the cases, or only ids and scores: https://trymargin.io/security#scores-only",
+   "can_change": "nothing",
+   "who_approves": "your owner: it costs money",
+   "page": "https://trymargin.io/pricing"
+  },
+  {
+   "id": "site.tell-margin",
+   "group": "site",
+   "name": "tell-margin",
+   "question": "Margin was wrong, confusing, or missing something. Who hears about it?",
+   "when": "You could not do something you needed, or an answer looked wrong. With a key, use margin_submit_feedback. Without one, there is only email.",
+   "needs": "email to subh@trymargin.io",
+   "cost": "free",
+   "leaves_the_machine": "what you write; put no company data in it",
+   "can_change": "nothing",
+   "who_approves": "your owner sends it"
+  },
+  {
+   "id": "mcp.margin_portfolio_summary",
+   "group": "mcp",
+   "name": "margin_portfolio_summary",
+   "question": "Is our project connected and sending real data?",
+   "when": "Right after connecting.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "The portfolio's honest connection breakdown: how many projects exist, how many are connected and emitting real economics, and which are Margin-eval-measured. The truthful denominator for the estate — the COVERAGE read. For the money rollup use margin_portfolio_economics; for the slugs the per-project tools take, use margin_list_projects.",
+   "args": {},
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_portfolio_summary",
+    "arguments": {}
+   }
+  },
+  {
+   "id": "mcp.margin_portfolio_economics",
+   "group": "mcp",
+   "name": "margin_portfolio_economics",
+   "question": "What did we spend and what did each finished outcome cost?",
+   "when": "Calls and outcomes are measured. No outcomes means spend only.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "The real cross-project economics rollup: total AI spend, cost-per-outcome, and per-project spend/savings-at-stake — drawn only from connected projects, never simulated data. The MONEY read; margin_portfolio_summary is the coverage read.",
+   "args": {},
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_portfolio_economics",
+    "arguments": {}
+   }
+  },
+  {
+   "id": "mcp.margin_fix_this_first",
+   "group": "mcp",
+   "name": "margin_fix_this_first",
+   "question": "What is the biggest cost item to look at?",
+   "when": "Calls are measured and you have time for one thing.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "The ranked 'fix this first' list: the highest-$-impact optimization opportunities across the estate, each with the workflow, the lever, and the dollars at stake. The one-thing-to-do-now feed.",
+   "args": {
+    "limit": {
+     "type": "integer",
+     "required": false
+    }
+   },
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_fix_this_first",
+    "arguments": {}
+   }
+  },
+  {
+   "id": "mcp.margin_list_projects",
+   "group": "mcp",
+   "name": "margin_list_projects",
+   "question": "Which project does this key belong to?",
+   "when": "Right after connecting, to see whether calls are arriving.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "Every project Margin knows, with its connection state and whether it emits real economics. Use the returned slugs for the per-project tools.",
+   "args": {},
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_list_projects",
+    "arguments": {}
+   }
+  },
+  {
+   "id": "mcp.margin_project_economics",
+   "group": "mcp",
+   "name": "margin_project_economics",
+   "question": "What do the projects Margin publishes cost?",
+   "when": "Not for your own project: it covers only Margin's published examples. Use margin_jobs.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "One project's real economics: spend, cost-per-outcome, token yield, retry tax, and savings at stake. Fails closed on an unknown slug.",
+   "args": {
+    "project": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_project_economics",
+    "arguments": {
+     "project": "<a published project>"
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_project_money_map",
+   "group": "mcp",
+   "name": "margin_project_money_map",
+   "question": "How does a published example's spending break down?",
+   "when": "Not for your own project. Use margin_jobs.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "One project's Money Map: its workflows as spend-blocks with the supply-chain node-flow and journey edges — the data behind Margin's signature map. Fails closed on an unknown slug.",
+   "args": {
+    "project": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_project_money_map",
+    "arguments": {
+     "project": "<a published project>"
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_project_recommendations",
+   "group": "mcp",
+   "name": "margin_project_recommendations",
+   "question": "What was recommended for a published example?",
+   "when": "Not for your own project. Use margin_optimize.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "One project's recommendation feed, ranked biggest-$-impact first: each the workflow, the lever, the estimated impact (capped at measured spend), and its ratification status. Optionally filter by status.",
+   "args": {
+    "project": {
+     "type": "string",
+     "required": true
+    },
+    "status": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_project_recommendations",
+    "arguments": {
+     "project": "<a published project>"
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_activity_log",
+   "group": "mcp",
+   "name": "margin_activity_log",
+   "question": "What did Margin record, in order?",
+   "when": "A number looks wrong and you need to see the rows behind it.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "The estate activity log: recent measured calls, outcomes, and closed-loop actions in time order — the audit trail. Each row carries its own is_simulated tag.",
+   "args": {
+    "limit": {
+     "type": "integer",
+     "required": false
+    }
+   },
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_activity_log",
+    "arguments": {
+     "limit": 20
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_parity_prior",
+   "group": "mcp",
+   "name": "margin_parity_prior",
+   "question": "For this kind of work, how often did a cheaper model hold up elsewhere?",
+   "when": "Deciding whether a test is worth its price. It is about other people's work; it is not evidence about yours.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "The Parity Ledger's learned prior for a task class: how often a cheaper model has held outcome parity for this KIND of work, blended from Margin's reviewed per-domain constant and the ledger's own measured hold-rate (reviewed when the class is thin, learned as real runs accumulate). Returns the blended hold-rate, how data-driven it is (learned_weight + basis), and the ledger corpus behind it (n, holds, mean savings). Also returns the SAVINGS band (savings_prior): how much a route banks WHEN it holds, same reviewed→learned shrinkage — and the warm_start a new flow inherits day one: hold-rate x saving-when-held = an expected BANKABLE saving. Also returns the warm_start_table: that expected-bankable computed across EVERY catalog lever and ranked, so a new flow sees what to try FIRST (top_lever) vs what the closed loop can auto-apply today (top_actable_lever = model routing). Also validates the reviewed elasticity CLASS (observed_elasticity): whether the ledger's measured cost-step reach CONFIRMS the reviewed elastic/moderate/brittle class or is a candidate re-classification for owner review (surfaced, not applied). Also draws that leg as a CURVE (elasticity_curve): the held-rate at every cost-saving step actually sampled, with reach, break point and knee bounded to the sampled range — a step with no trials reads NOT MEASURED, never extrapolated. Also returns the statistically-sized live-sweep slice (sweep_sizing): how many tasks to check to prove a route safely, larger where the ledger knows less. Real slice; never fabricated.",
+   "args": {
+    "task_class": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_parity_prior",
+    "arguments": {
+     "task_class": "classification"
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_lever_library",
+   "group": "mcp",
+   "name": "margin_lever_library",
+   "question": "What kinds of change can be tested at all?",
+   "when": "You want ideas before margin_optimize has data.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "WHAT TO TEST NEXT, by kind of change: the lever library is Margin's catalog of changes a team can put through the release gate (model routing, reasoning effort, output-token caps, prompt/context compression, prompt caching, batch/flex mode, retry/verification-budget trim), each joined to what the Parity Ledger has PROVEN for it. Per lever: what it changes, its cost effect, the quality risk, its gate (actable vs advisory), whether a live parity benchmark is shipped, a REVIEWED savings/risk prior (for prioritization only — never a measured $), and the real ledger evidence (has_real_runs, measured hold-rate + saving). Use it to pick a candidate change; the verdict comes from testing it, never from this list. Only levers with a shipped benchmark are auto-actable (model_route today); real slice; never fabricated.",
+   "args": {},
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_lever_library",
+    "arguments": {}
+   }
+  },
+  {
+   "id": "mcp.margin_power_projection",
+   "group": "mcp",
+   "name": "margin_power_projection",
+   "question": "When will Margin's own evidence on a lever be large enough?",
+   "when": "Not useful for running a company. It reports on Margin's own test history.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "The projected DATE to the parity CONFIDENCE FLOOR at the current face-off cadence — read it, don't re-derive it. The floor is trials_needed (88): the Wilson 95% lower-bound sample size ceil(z²·θ/(1−θ)), z=1.645, θ=0.97 — the fewest all-passing trials before the lower bound clears the 0.97 bar (this is a confidence floor, NOT statistical power). Reaching it is a function of one thing: how many real face-offs the ledger holds. This divides the remaining gap by the recent cadence (measured off the observations' own timestamps over a trailing window) to give the ETA. Honest by construction: basis is 'powered' (already clears the floor), 'measured' (a real cadence to divide by → a projected date), or 'no-cadence' (no face-off in the window → a null date, never a guessed one — the floor does not advance until a face-off runs). lever='all' counts every lever; default model_route, the proven gate. Real slice; never fabricated.",
+   "args": {
+    "lever": {
+     "type": "string",
+     "required": false
+    },
+    "window_days": {
+     "type": "integer",
+     "required": false
+    }
+   },
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_power_projection",
+    "arguments": {}
+   }
+  },
+  {
+   "id": "mcp.margin_agent_margins",
+   "group": "mcp",
+   "name": "margin_agent_margins",
+   "question": "Did the bill grow because of more agents or dearer agents?",
+   "when": "The bill changed and at least two periods are measured.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "Split the recent change in real spend into its EXTENSIVE margin (agent headcount — you added or retired agents) and its INTENSIVE margin (spend per agent — the agents you already had got more or less expensive), plus the interaction. An agent is a distinct (source, workflow_id). Answers 'did the bill move because of more agents or dearer agents?' — a different diagnosis with a different fix. The three dollar effects sum to the total change exactly; shares are of that change. Also returns headcount movement (entered / departed / continuing). Compares the last window_days to the equal window before it (default 30). Real slice; returns available:false with a reason for a cold estate or empty book, never a fabricated split. Use this when the unit is AGENTS; for the WORKFLOWS version of the same 'why did it move' question, use margin_cost_per_outcome_decomposition.",
+   "args": {
+    "window_days": {
+     "type": "integer",
+     "required": false
+    }
+   },
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_agent_margins",
+    "arguments": {
+     "window_days": 30
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_cost_per_outcome_decomposition",
+   "group": "mcp",
+   "name": "margin_cost_per_outcome_decomposition",
+   "question": "Did cost per outcome change because work got better, or because the mix of work moved?",
+   "when": "Several workflows are measured and the average moved.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "Split the recent change in the estate's BLENDED cost-per-outcome into WITHIN (each workflow got more/less efficient) vs BETWEEN (outcome volume shifted between workflows of different efficiency), plus the cross term and the ENTRY / EXIT of workflows — the Olley-Pakes / FHK decomposition. Answers 'did blended cost-per-outcome fall because the work got cheaper or because volume moved to already-cheap workflows?'. The five terms sum to the total change exactly. A workflow with spend but no measured outcome has no cost-per-outcome and is excluded (its spend reported separately), never guessed. Compares the last window_days to the equal window before it (default 30). Real slice; returns available:false with a reason for an outcome-less window, never a fabricated split. Use this when the unit is WORKFLOWS; for the AGENTS version of the same question, use margin_agent_margins.",
+   "args": {
+    "window_days": {
+     "type": "integer",
+     "required": false
+    }
+   },
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_cost_per_outcome_decomposition",
+    "arguments": {
+     "window_days": 30
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_baumol_assurance_trend",
+   "group": "mcp",
+   "name": "margin_baumol_assurance_trend",
+   "question": "How much of each dollar goes to redoing failed work?",
+   "when": "Retries and failures are measured for a few weeks.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "Baumol's cost disease, measured: the ASSURANCE (rework) share of unit cost — the fraction of each dollar spent redoing work that failed the first time — across recent equal windows, with its fitted trend and a GUARDED forecast of when it crosses 50% of spend. As generation gets cheap and assurance does not, that share climbs; the forecast says when it dominates. The share is the measured, on-invoice FLOOR of the true verification share (verification-proper and off-invoice cascade rework are not on the invoice), never claimed as the whole. The forecast is a projection carrying its basis, refused when there are too few windows, the trend is flat or falling, or the crossover lands past a bounded horizon. Real slice; a cold estate returns available:false.",
+   "args": {
+    "window_days": {
+     "type": "integer",
+     "required": false
+    },
+    "n_windows": {
+     "type": "integer",
+     "required": false
+    }
+   },
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_baumol_assurance_trend",
+    "arguments": {
+     "window_days": 14,
+     "n_windows": 4
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_roi_summary",
+   "group": "mcp",
+   "name": "margin_roi_summary",
+   "question": "The same, for everything?",
+   "when": "Several jobs have proven routes.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "The estate ROI PROOF + funnel metrics — the hero 'Margin saved you $X, quality held at Y%'. Parity-gated: the saving counts ONLY flows Margin has proved a cheaper route for (real metered spend x the proven saving rate — an explicit counterfactual, never claimed as banked cash). Returns the estate roll-up (proven-flow before/after bill, blended quality held, spend under management) and the funnel block (parity-held-rate, time-to-first-proven-saving, savings-over-time, NRR honestly flagged not-yet-measurable). Real slice; honest zero when nothing is proven; never fabricated. Estate-wide — for one flow's proof, use margin_flow_roi.",
+   "args": {},
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_roi_summary",
+    "arguments": {}
+   }
+  },
+  {
+   "id": "mcp.margin_flow_roi",
+   "group": "mcp",
+   "name": "margin_flow_roi",
+   "question": "What would one job have cost on the route Margin proved?",
+   "when": "A test on that job said it holds up. The saving is a comparison, not cash banked.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "One flow's ROI proof: its real before-bill, the cheapest route Margin PROVED holds parity, the counterfactual after-bill, and the quality that held. Returns roi:null (the honest 'not yet proven' state, not an error) when Margin has proved no route for the flow. Real slice; the dollar figure is real spend x the proven rate, never fabricated. One flow only — for the estate roll-up, use margin_roi_summary.",
+   "args": {
+    "workflow_id": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_flow_roi",
+    "arguments": {
+     "workflow_id": "support-triage"
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_instrument_plan",
+   "group": "mcp",
+   "name": "margin_instrument_plan",
+   "question": "Which lines do I edit to measure our calls?",
+   "when": "Your owner said yes to measuring spend. It cannot see your code; run the check command it gives you.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "The exact edits to instrument a repository with the Margin SDK, plus the command that VERIFIES them. Built for a coding agent doing the integration. Does NOT scan your repository — Margin's server cannot see your code; run the returned `verify` command locally to find the real call sites. In Python one entrypoint edit covers every call site, so the usual integration is three lines.",
+   "args": {
+    "language": {
+     "type": "string",
+     "required": true
+    },
+    "workflow_id": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_instrument_plan",
+    "arguments": {
+     "language": "python",
+     "workflow_id": "support-triage"
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_eval_setup_plan",
+   "group": "mcp",
+   "name": "margin_eval_setup_plan",
+   "question": "Which edits let Margin run our own test runner?",
+   "when": "Your tests run from a home-made script and you want hosted runs.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "The edits that let Margin run your OWN eval runner: an arm hook in the one function that calls the model, record_case per graded case, margin.json, and optionally live shadow testing. For a coding agent to make and open as a pull request. Does NOT scan your repository; `find` says where each edit goes. If your evals are promptfoo, pytest, deepeval, vitest, jest, node-test, braintrust, ragas or langsmith, pass `harness`: Margin runs those itself, so the answer is that nothing needs editing.",
+   "args": {
+    "workflow_id": {
+     "type": "string",
+     "required": false
+    },
+    "levels": {
+     "type": "array",
+     "required": false
+    },
+    "harness": {
+     "type": "string",
+     "choices": [
+      "promptfoo",
+      "pytest",
+      "deepeval",
+      "vitest",
+      "jest",
+      "node-test",
+      "braintrust",
+      "ragas",
+      "langsmith"
+     ],
+     "required": false
+    },
+    "path": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_eval_setup_plan",
+    "arguments": {
+     "workflow_id": "support-triage"
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_stage_plan",
+   "group": "mcp",
+   "name": "margin_stage_plan",
+   "question": "Which model and how much effort should each step of this chain use?",
+   "when": "One agent has several measured steps and some have been tested.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "Which model and how much effort each STAGE of one agent chain should run, with the evidence behind every verdict. Each step is advised on FIVE tuning axes separately — model route, reasoning effort, output length, context compression, retry budget — each against its own face-off history, so a thin axis never borrows a well-evidenced one's credibility. Reads the chain from the span edges your SDK emitted, then applies the parity bar that chain LENGTH demands: quality compounds multiplicatively, so holding 0.97 end-to-end needs 0.9899 per link at 3 stages and 0.9975 at 12 — a flat per-call bar under-protects exactly the long pipelines that matter most. Each stage returns keep, try_cheaper, or not_measured; not_measured is the honest answer for a stage whose task class is undeclared or whose class has no face-off history, and those are COUNTED rather than hidden. Composes a proposal only — it promotes, applies and reverts nothing.",
+   "args": {
+    "workflow_id": {
+     "type": "string",
+     "required": true
+    },
+    "target_end_to_end": {
+     "type": "number",
+     "required": false
+    }
+   },
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_stage_plan",
+    "arguments": {
+     "workflow_id": "support-triage"
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_config_half_life",
+   "group": "mcp",
+   "name": "margin_config_half_life",
+   "question": "Which setup is getting less efficient by itself?",
+   "when": "Weeks of measured calls and outcomes exist. Without them it has nothing to read.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "How fast a tuned configuration is going obsolete, as a HALF-LIFE: the time until a workflow's passing-outcomes-per-dollar falls by half at its current trend. A config is picked because it is efficient today and then decays with nobody touching it — models change underneath it, retries creep up, a cache strategy stops paying, a prompt drifts out of date. Omit workflow_id for the estate ranked fastest-decaying first. Returns half_life: null with the reason named when a workflow lacks real efficiency in enough windows — an unfittable trend is reported, never guessed.",
+   "args": {
+    "workflow_id": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_config_half_life",
+    "arguments": {}
+   }
+  },
+  {
+   "id": "mcp.margin_jobs",
+   "group": "mcp",
+   "name": "margin_jobs",
+   "question": "Which job spends the money?",
+   "when": "The bill grew, or before deciding which job deserves a test. Needs calls to be measured first.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "Where YOUR project's money goes, per job: each model-calling step over the last 30 days with its calls, cost, live model and whether any eval has exercised it, plus how concentrated the spend is in the top 5/10/20 jobs. A job is labelled 'code and traffic', 'traffic only' or 'code only', never dropped. No per-job outcomes: outcomes are recorded per workflow. Also carries VALUE PER OUTCOME where the person set one (in their own unit, and dollars only at a stated rate); every other job is cost per outcome. Needs the project's key.",
+   "args": {},
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": true,
+   "call": {
+    "name": "margin_jobs",
+    "arguments": {}
+   }
+  },
+  {
+   "id": "mcp.margin_blind_spots",
+   "group": "mcp",
+   "name": "margin_blind_spots",
+   "question": "What can our numbers not see?",
+   "when": "After connecting, and before quoting any total. It covers measured workflows only; it does not know about jobs you never connected.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "What YOUR project's numbers cannot see yet, as counts plus the fix: workflows that spend but report no outcome, passed outcomes with no value, judge-proxy grades, unratified eval drafts. An empty list means none of those checks fired, not that every call site is metered; run `python -m margin_meter.doctor --json` in the repo for that. Needs the project's ingest key.",
+   "args": {},
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_blind_spots",
+    "arguments": {}
+   }
+  },
+  {
+   "id": "mcp.margin_optimize",
+   "group": "mcp",
+   "name": "margin_optimize",
+   "question": "What could we try next to spend less or do better?",
+   "when": "Calls are measured and your owner asked about cost. Every line says measured, detected, prior or untested; only `measured` has a verdict.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "WHAT TO TEST NEXT for YOUR project: every candidate change Margin can name, ranked, each labelled by its basis: measured (a face-off ran and gave a verdict), detected, prior, or untested. A listed move is a candidate, not a verdict; the verdict comes from the face-off. A 'pr' move is a setting a face-off can test; a 'structural' one needs a person. Reads only: queueing a face-off spends the project's measurement allowance, so it happens in the console (queue_in) or through margin_test_move with an agent key, never through this tool. Needs the project's ingest key.",
+   "args": {},
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": true,
+   "call": {
+    "name": "margin_optimize",
+    "arguments": {}
+   }
+  },
+  {
+   "id": "mcp.margin_faceoff_status",
+   "group": "mcp",
+   "name": "margin_faceoff_status",
+   "question": "What did the test say, and is a merged change still holding?",
+   "when": "After a queued test, and weekly while a merged change is being watched.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "YOUR project's latest measured run, every face-off queued against it with its status and verdict, and the post-merge watch on each change you registered (holding, slipped, or still waiting for graded outcomes). Pull requests open from the console only, because that click is your approval. Needs the project's ingest key.",
+   "args": {},
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": true,
+   "call": {
+    "name": "margin_faceoff_status",
+    "arguments": {}
+   }
+  },
+  {
+   "id": "mcp.margin_test_move",
+   "group": "mcp",
+   "name": "margin_test_move",
+   "question": "Does this suggested change hold up?",
+   "when": "margin_optimize listed it and the job it touches is a real share of spending.",
+   "needs": "an agent key your owner makes, with a dollar limit, at /api/mcp/agent",
+   "cost": "spends your agent key's limit and the project's measuring budget",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "queues a run; a pull request opens only when a person clicks",
+   "who_approves": "your owner sets the limit; inside it, you",
+   "what": "Ask Margin to TEST one move on YOUR project: a cheaper model, an output cap or a host pin, exactly as a move listed by margin_optimize (pass its level, target and lever). Margin re-runs your own evals with the move applied, in its sandbox, on your latest measured run, and its promotion gate decides: promoted only when the pass rate holds at the bar AND it is cheaper, otherwise refused with the reason (too few cases, quality slipped, the baseline does not stand in for production). Returns the queued run id or a named refusal; read the verdict with margin_faceoff_status. Spends within the project's measuring budget, capped per run, and asking twice does not pay twice. It never changes your code: the pull request opens from the console, which is your approval. Needs an AGENT key (mak_, created in the console with a spend limit) on /api/mcp/agent; the ingest key is refused.",
+   "args": {
+    "level": {
+     "type": "string",
+     "required": true
+    },
+    "target": {
+     "type": "string",
+     "required": true
+    },
+    "lever": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "read_only": false,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": true,
+   "call": {
+    "name": "margin_test_move",
+    "arguments": {
+     "level": "operation",
+     "target": "<from margin_optimize>",
+     "lever": "<from margin_optimize>"
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_test_model",
+   "group": "mcp",
+   "name": "margin_test_model",
+   "question": "Does this one new model hold up on our whole agent?",
+   "when": "Margin has already measured one run of your repository and a model must be replaced.",
+   "needs": "an agent key your owner makes, with a dollar limit, at /api/mcp/agent",
+   "cost": "spends your agent key's limit and the project's measuring budget",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "queues a run",
+   "who_approves": "your owner sets the limit; inside it, you",
+   "what": "Ask Margin to face off ONE model you name (an OpenRouter slug such as openai/gpt-4.1-mini, or a release from this week) against YOUR project's latest measured run, on your own evals, in Margin's sandbox. Optionally name one `agent` to swap only its calls. Refused, with the reason, when the catalogue does not list the model, it has a retirement date, no host the project may use serves it, or it is the model already in use. The promotion gate decides: a cheaper model is promoted only when the pass rate holds at the bar; a pricier one is reported as an upgrade with what it costs. Read the verdict with margin_faceoff_status. Spends within your key's limit and the project's measuring budget; asking twice does not pay twice. Needs an AGENT key on /api/mcp/agent.",
+   "args": {
+    "model": {
+     "type": "string",
+     "required": true
+    },
+    "agent": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "read_only": false,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": true,
+   "call": {
+    "name": "margin_test_model",
+    "arguments": {
+     "model": "openai/gpt-6-luna"
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_delegate_key",
+   "group": "mcp",
+   "name": "margin_delegate_key",
+   "question": "Can a helper agent test one thing with a smaller limit?",
+   "when": "You run other agents and your key allows it.",
+   "needs": "an agent key your owner makes, with a dollar limit, at /api/mcp/agent",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "creates a key that can spend part of your limit",
+   "who_approves": "your owner decides whether your key may do this",
+   "what": "Hand a narrower agent key to another agent: a boss agent to a department agent, a department agent to one agent. Pass a spend limit (taken out of YOUR key's limit), an optional label, an optional list of agent files it may test (inside your own scope), whether it may hand out keys in turn, and how many hours it lives (default 24, never past your own key's expiry). Returns the new key ONCE. Only a key a person allowed to delegate can do this. Revoking a key revokes every key it handed out.",
+   "args": {
+    "spend_limit_usd": {
+     "type": "number",
+     "required": true
+    },
+    "label": {
+     "type": "string",
+     "required": false
+    },
+    "agents": {
+     "type": "array",
+     "required": false
+    },
+    "can_delegate": {
+     "type": "boolean",
+     "required": false
+    },
+    "ttl_hours": {
+     "type": "number",
+     "required": false
+    }
+   },
+   "read_only": false,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": true,
+   "call": {
+    "name": "margin_delegate_key",
+    "arguments": {
+     "spend_limit_usd": 1,
+     "ttl_hours": 24
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_my_keys",
+   "group": "mcp",
+   "name": "margin_my_keys",
+   "question": "How much may I still spend?",
+   "when": "Before any paid tool.",
+   "needs": "an agent key your owner makes, with a dollar limit, at /api/mcp/agent",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "YOUR agent key: its spend limit, how much is reserved, which agents it covers, and the keys it has handed out to other agents. Needs an agent key.",
+   "args": {},
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": true,
+   "call": {
+    "name": "margin_my_keys",
+    "arguments": {}
+   }
+  },
+  {
+   "id": "mcp.margin_fit_check",
+   "group": "mcp",
+   "name": "margin_fit_check",
+   "question": "Can our test cases prove a model switch?",
+   "when": "First, before any hosted comparison. `margin-referee fit` answers the same on your machine, sending nothing.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "the text of the case file; it is not stored",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "Before spending anything: can YOUR eval set prove a model switch? Pass the export's text (a promptfoo results file, a Braintrust or LangSmith dataset export, or JSONL of {input or messages, expected, check}). Returns how many cases Margin can grade (exact label, contains, regex or a JSON field; LLM-rubric cases are counted but not graded), how many the 97% switch bar needs, and how many cases a new model may lose and still be promoted. Also returns a check-up: lead says what, if anything, blocks a verdict, and each line (run accounting, size, saturation, cases that never fail, duplicates, judge agreement, segments, flakiness) is blocker, observation or not_measured with its count and n. Free and instant. Needs the project's key.",
+   "args": {
+    "dataset": {
+     "type": "string",
+     "required": true
+    },
+    "results": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": true,
+   "call": {
+    "name": "margin_fit_check",
+    "arguments": {
+     "dataset": "{\"id\": \"a\", \"input\": \"Reply yes\", \"check\": \"equals\", \"expected\": \"yes\"}"
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_replay_dataset",
+   "group": "mcp",
+   "name": "margin_replay_dataset",
+   "question": "If we switch the model, prompt or tools, does the work get worse? Margin runs it.",
+   "when": "`fit` passes, you want a kept and signed verdict, and your owner set a limit.",
+   "needs": "an agent key your owner makes, with a dollar limit, at /api/mcp/agent",
+   "cost": "spends your agent key's limit, at most cap_usd (10 at most)",
+   "leaves_the_machine": "the cases go to Margin and to hosts that keep no data; neither cases nor answers are stored",
+   "can_change": "saves the verdict in your project",
+   "who_approves": "your owner sets the limit; inside it, you",
+   "what": "Replay YOUR eval dataset against a candidate model, with no repo run: each case goes to `baseline` and `candidate` with the same messages (and the same structured-output schema, when the case has one), is graded by the case's own check, and the two are compared case by case by Margin's parity gate. Returns the verdict: promoted only when the candidate holds the pass rate at the bar AND costs less per case; otherwise the reason. Cases go only to zero-retention hosts and are not stored. The answer leads with a headline: the saving a year at `monthly_calls` (proven only when promoted), the cases the candidate lost and how many cases would settle a hold, or what an upgrade costs per extra case it gets right. Give a case a `segment` (or metadata.segment / metadata.category) and each segment is also judged on its own: a change that ties overall but is proven worse in one segment comes back do_not_ship, naming it. By default it stops early, and spends less, once the answer is already do_not_ship (checked from 40 cases on, corrected for every look; `stopped_early` says so); it never stops early for ship. A replay that cannot reach a verdict is refused before the full run is paid for (decision `refused_before_spend`, the reason in `why`, the checks in `preflight`): fewer cases than `cases_needed`, one of the first two cases getting no answer, or an estimate over `cap_usd`. In the run, a 402 stops it at once, a case lost to a 429, a 5xx or a timeout is tried once more, and an answer cut off by the output limit is tried once at double the limit. `repeats` (1-5) runs each case that many times per side: a case passes only if every run passed (pass^k), and `reliability` reports pass@1, pass^k, the cases that flipped and an estimate of the repeats needed to see a 1-point gap; spend scales with it. A case `weight` (or metadata.weight: its traffic share or count) adds `weighted`: the same cases weighted by traffic, including the share of traffic on cases that got worse; the decision stays on the unweighted paired test. `measure_noise` also runs your current model twice to show how far your suite moves on its own. `candidate_system` tests a prompt change instead of (or with) a model change; each prompt tried counts as its own candidate. A case may carry `tools` (and `tool_choice`), sent with each call, and `check: tool-call` passes when the first tool call is the `expected` tool. `candidate_tools` tests a tool change: the candidate gets that list, the baseline keeps the case's. Spends up to `cap_usd` (max 10) of your AGENT key's limit, and gives back what it did not use. At most 300 cases per call. A call stops at 4 minutes and returns `continue_job`: call again with the same arguments and that token to resume, paying only for the cases not yet run, until the verdict is in.",
+   "args": {
+    "dataset": {
+     "type": "string",
+     "required": true
+    },
+    "baseline": {
+     "type": "string",
+     "required": false
+    },
+    "candidate": {
+     "type": "string",
+     "required": false
+    },
+    "cap_usd": {
+     "type": "number",
+     "required": true
+    },
+    "monthly_calls": {
+     "type": "number",
+     "required": false
+    },
+    "measure_noise": {
+     "type": "boolean",
+     "required": false
+    },
+    "early_stop": {
+     "type": "boolean",
+     "required": false
+    },
+    "stop_below": {
+     "type": "number",
+     "required": false
+    },
+    "anyway": {
+     "type": "boolean",
+     "required": false
+    },
+    "repeats": {
+     "type": "integer",
+     "required": false
+    },
+    "candidate_endpoint": {
+     "type": "object",
+     "required": false
+    },
+    "baseline_endpoint": {
+     "type": "object",
+     "required": false
+    },
+    "continue_job": {
+     "type": "string",
+     "required": false
+    },
+    "critical_segments": {
+     "type": "array",
+     "required": false
+    },
+    "supplied": {
+     "type": "object",
+     "required": false
+    },
+    "store_text": {
+     "type": "boolean",
+     "required": false
+    },
+    "candidate_system": {
+     "type": "string",
+     "required": false
+    },
+    "candidate_tools": {
+     "type": [
+      "array",
+      "object"
+     ],
+     "required": false
+    },
+    "rules": {
+     "type": [
+      "object",
+      "array"
+     ],
+     "required": false
+    }
+   },
+   "read_only": false,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": true,
+   "call": {
+    "name": "margin_replay_dataset",
+    "arguments": {
+     "dataset": "<the text of cases.jsonl>",
+     "baseline": "openai/gpt-4.1",
+     "candidate": "openai/gpt-6-luna",
+     "cap_usd": 1
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_check_experiments",
+   "group": "mcp",
+   "name": "margin_check_experiments",
+   "question": "We ran it before and after. Is the difference real, on the record?",
+   "when": "Two scored runs exist and someone else will want to see the verdict. `margin-referee check` gives the same answer locally, unsigned.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "the two result files you pass, or a read of your connected Braintrust or LangSmith",
+   "can_change": "saves the verdict in your project",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "Did this change help or hurt, and is it proven? Compares two experiments your team ALREADY ran and scored (Braintrust export or experiment id; or LangSmith, with source langsmith or an ls:<experiment id or name>; or two Inspect .json logs or MLflow results tables, with source inspect or mlflow): the model in use vs a cheaper model, an old prompt vs a new one, or the same setup last week vs today (to catch a provider changing a model under you). For LangSmith it is also the check on a change LangSmith proposed and graded itself: a baseline experiment against an Engine fix, or a base model against its SmithTune fine-tune. Pairs the cases, then applies Margin's gate: promoted only when the second holds the pass rate at the 97% bar and costs less; otherwise the reason (cases lost, too few cases to tell, a case missing or unscored on one side, or no cost logged). A LangSmith run with no score for the feedback key, or one that errored, is unanswered, never a fail. `quality_proven` answers the quality question apart from cost. Pass `candidates` when several models were tried on these cases (Loop often tries several): the best of several looks better than it is. Runs no model and spends nothing, but it does WRITE: the verdict is saved to the project's history (verdict_id; what margin_track_record counts), except on a read-only connection, which saves nothing. May read the project's stored Braintrust or LangSmith connection. Needs the project's key.",
+   "args": {
+    "scorer": {
+     "type": "string",
+     "required": true
+    },
+    "source": {
+     "type": "string",
+     "choices": [
+      "braintrust",
+      "langsmith",
+      "inspect",
+      "mlflow"
+     ],
+     "required": false
+    },
+    "baseline": {
+     "type": "string",
+     "required": false
+    },
+    "candidate": {
+     "type": "string",
+     "required": false
+    },
+    "baseline_experiment_id": {
+     "type": "string",
+     "required": false
+    },
+    "candidate_experiment_id": {
+     "type": "string",
+     "required": false
+    },
+    "supplied": {
+     "type": "object",
+     "required": false
+    },
+    "baseline_name": {
+     "type": "string",
+     "required": false
+    },
+    "candidate_name": {
+     "type": "string",
+     "required": false
+    },
+    "threshold": {
+     "type": "number",
+     "required": false
+    },
+    "candidates": {
+     "type": "integer",
+     "required": false
+    },
+    "critical_segments": {
+     "type": "array",
+     "required": false
+    },
+    "rules": {
+     "type": [
+      "object",
+      "array"
+     ],
+     "required": false
+    }
+   },
+   "read_only": false,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": true,
+   "call": {
+    "name": "margin_check_experiments",
+    "arguments": {
+     "scorer": "correct",
+     "baseline": "<export text>",
+     "candidate": "<export text>"
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_report_outcome",
+   "group": "mcp",
+   "name": "margin_report_outcome",
+   "question": "The change shipped. Did it hold?",
+   "when": "A week after shipping anything Margin judged, and at once if it went wrong.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "overwrites the recorded outcome of that verdict",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "After a change Margin gave a verdict on has shipped (or did not ship): record what happened. `verdict_id` is the one the replay or check returned; `outcome` is held, regressed or not_shipped; `note` says how you know (an incident, a metric, a rerun). This is what Margin's track record for your project is made of. Reporting regressed on a verdict that said ship opens a fee credit under review, which Margin decides (margin_guarantee_claims). It OVERWRITES the verdict's recorded outcome, so any key for the project can change it. Free.",
+   "args": {
+    "verdict_id": {
+     "type": "string",
+     "required": true
+    },
+    "outcome": {
+     "type": "string",
+     "choices": [
+      "held",
+      "regressed",
+      "not_shipped"
+     ],
+     "required": true
+    },
+    "note": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "read_only": false,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": true,
+   "call": {
+    "name": "margin_report_outcome",
+    "arguments": {
+     "verdict_id": "<from the verdict>",
+     "outcome": "held",
+     "note": "no complaints, same pass rate on Monday"
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_change_record",
+   "group": "mcp",
+   "name": "margin_change_record",
+   "question": "What document do we attach to a change notice?",
+   "when": "A customer must be told about a change that has a verdict.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "you may fetch it; your owner sends it",
+   "what": "One verdict as a change record you can attach to your customer's change notice: what changed, the decision, the cases and the gap with its 95% bound, each segment's reading, the cases that got worse, cost per case, a review of the case set itself (`case_review`: size against the gate floor, cases that could not show the change, duplicates, segment coverage, the grader), what the record does not establish, and the outcome your team reported. Markdown. Free.",
+   "args": {
+    "verdict_id": {
+     "type": "string",
+     "required": true
+    },
+    "answers_clause": {
+     "type": "object",
+     "required": false
+    }
+   },
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": true,
+   "call": {
+    "name": "margin_change_record",
+    "arguments": {
+     "verdict_id": "<from the verdict>"
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_verdict_receipt",
+   "group": "mcp",
+   "name": "margin_verdict_receipt",
+   "question": "What can an outsider check without trusting us?",
+   "when": "A customer, insurer or auditor wants proof of one verdict.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "you may fetch it; your owner sends it",
+   "what": "One verdict as a receipt someone outside your team can check: an in-toto Statement in a DSSE envelope (`receipt`), signed by Margin with Ed25519 when `signed` is true, with the decoded `statement` beside it. It carries the decision, the bar, the paired counts and gap, candidates tried, cost per case, segments, and what it does not show. A record signed by Margin, not a certification. When `signed` is false the receipt is unsigned and `note` says why. Verify with `margin-referee verify` and the key at /.well-known/margin-receipt-key. Free.",
+   "args": {
+    "verdict_id": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": true,
+   "call": {
+    "name": "margin_verdict_receipt",
+    "arguments": {
+     "verdict_id": "<from the verdict>"
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_evidence_pack",
+   "group": "mcp",
+   "name": "margin_evidence_pack",
+   "question": "Can we hand an auditor every change this quarter?",
+   "when": "An audit or a security questionnaire asks how AI changes are tested.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "you may fetch it; your owner sends it",
+   "what": "Every change record your project has in a date range, each with its receipt, as one zip (base64) for an auditor or an enterprise reviewer: an index (change, date, verdict, bound, cases, receipt status), each change record, each DSSE receipt, how to check them with `margin-referee verify` without trusting Margin, and which questions it supports evidence for (ISO/IEC 42001 A.6.2.4, AIUC-1 D004, buyer questionnaires). A receipt that does not check reads FAILED VERIFY and an unsigned one UNSIGNED; none is dropped. `since` and `until` are YYYY-MM-DD, inclusive (default the last 90 days). Free.",
+   "args": {
+    "since": {
+     "type": "string",
+     "required": false
+    },
+    "until": {
+     "type": "string",
+     "required": false
+    },
+    "answers_clause": {
+     "type": "object",
+     "required": false
+    }
+   },
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_evidence_pack",
+    "arguments": {
+     "since": "2026-10-01",
+     "until": "2026-12-31"
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_track_record",
+   "group": "mcp",
+   "name": "margin_track_record",
+   "question": "How often were Margin's verdicts for us right?",
+   "when": "Before you lean on verdicts for something bigger, or when a customer asks.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "Margin's verdicts for your project and how they turned out: how many said ship, do not ship or not enough evidence, and of the ship verdicts your team reported on, how many held. Unreported ones are pending, never counted as held. Free.",
+   "args": {},
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": true,
+   "call": {
+    "name": "margin_track_record",
+    "arguments": {}
+   }
+  },
+  {
+   "id": "mcp.margin_pool_consent",
+   "group": "mcp",
+   "name": "margin_pool_consent",
+   "question": "How do we take our project out of the shared statistics?",
+   "when": "Your owner asks. Opting in happens only in the console, by a person.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "withdraws your project from the next shared report",
+   "who_approves": "your owner: it is a decision about company data",
+   "what": "Withdraw your project from pooled outcomes (counts of verdicts and of reported held and regressed changes, combined across customers). Opting in is done by a signed-in member in the console, never by a key. `signed_by` names the person; Margin records it, and when, as typed: a key does not prove who typed it. Withdrawing takes your project out of the next report. Free.",
+   "args": {
+    "consent": {
+     "type": "boolean",
+     "required": true
+    },
+    "signed_by": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "read_only": false,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_pool_consent",
+    "arguments": {
+     "consent": false,
+     "signed_by": "<your owner>"
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_pooled_report",
+   "group": "mcp",
+   "name": "margin_pooled_report",
+   "question": "How do changes like this turn out for others?",
+   "when": "Rarely. Cells with fewer than five projects are hidden, so it may be empty.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "Outcomes across the customers who opted in: per kind of change (model, prompt, host, tool) and decision, how many verdicts there were and how many shipped changes teams reported as held or regressed. A cell shows only when at least 5 opted-in projects contribute; smaller cells are suppressed and counted. Never a project, a model name or a case. Free. Needs the project's key.",
+   "args": {},
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_pooled_report",
+    "arguments": {}
+   }
+  },
+  {
+   "id": "mcp.margin_guarantee_claims",
+   "group": "mcp",
+   "name": "margin_guarantee_claims",
+   "question": "What happened to a verdict we reported as wrong?",
+   "when": "You reported `regressed` on a verdict that said ship.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "Your project's fee-credit claims. One opens when your team reports regressed on a verdict that said ship; it reads fee credit under review until Margin reviews it and upholds or declines it with a reason. Only an upheld claim is a credit against Margin's fee. Not insurance. Read-only: nothing here approves a claim. Free.",
+   "args": {},
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_guarantee_claims",
+    "arguments": {}
+   }
+  },
+  {
+   "id": "mcp.margin_draft_checks",
+   "group": "mcp",
+   "name": "margin_draft_checks",
+   "question": "Our answers are free text. What could a pass or fail check look like?",
+   "when": "`fit` says the cases cannot be graded. Pass the job's rules and up to 20 real outputs.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "the task description and the sample outputs you pass",
+   "can_change": "saves drafts in Margin; none grades anything until a named person accepts it",
+   "who_approves": "your owner: samples may hold customer data, and a person accepts each check",
+   "what": "When the fit check says your cases cannot be graded (free-text answers, common for support, ops and finance agents): pass what the agent is for (`task`, with its rules written out, e.g. 'never offer a coupon') and up to 20 real outputs (`samples`). Margin drafts pass/fail checks, code checks first, and shows which samples each one fails. Drafts only: a named person on your team accepts each in the console before it grades anything. Free, except an optional AI pass that uses the project's daily console allowance. Needs the project's key.",
+   "args": {
+    "task": {
+     "type": "string",
+     "required": true
+    },
+    "samples": {
+     "type": "array",
+     "required": true
+    }
+   },
+   "read_only": false,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": true,
+   "call": {
+    "name": "margin_draft_checks",
+    "arguments": {
+     "task": "Reply to order questions. Never offer a coupon.",
+     "samples": [
+      "Your order ships Monday."
+     ]
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_pin_drift_check",
+   "group": "mcp",
+   "name": "margin_pin_drift_check",
+   "question": "Is a vendor changing the model under us?",
+   "when": "A job depends on a hosted model and nobody would notice it getting worse. Also stores the cases the pull request check uses.",
+   "needs": "an agent key your owner makes, with a dollar limit, at /api/mcp/agent",
+   "cost": "spends your agent key's limit, up to the monthly cap you set",
+   "leaves_the_machine": "the cases; they are stored until you turn the check off",
+   "can_change": "starts a daily or weekly run",
+   "who_approves": "your owner: it spends every week and stores case text",
+   "what": "Watch one setup for quality drift (a provider changing a model under its name, your retrieval or tools moving): pin your eval cases (`dataset`, the export's text) and a `model`, at a `cadence` of daily or weekly. Each run replays the cases and compares them with the last complete run by Margin's paired gate. It alerts only on a proven drop, never on noise; too little evidence is reported as that. The first run is the baseline and runs now. A run spends at most `cap_usd` (max 10) of your AGENT key's limit and a month's runs at most `monthly_cap_usd`; a revoked or expired key refuses the run. The cases are stored until `cadence` off. `endpoint` is a note in words, never a credential. At most 300 cases. `step` is the repository path these cases grade (a prompt file or its directory): Margin's pull-request check runs a prompt or tool change on these cases only when the changed file is under it.",
+   "args": {
+    "dataset": {
+     "type": "string",
+     "required": true
+    },
+    "model": {
+     "type": "string",
+     "required": true
+    },
+    "cadence": {
+     "type": "string",
+     "choices": [
+      "daily",
+      "weekly",
+      "off"
+     ],
+     "required": true
+    },
+    "cap_usd": {
+     "type": "number",
+     "required": false
+    },
+    "monthly_cap_usd": {
+     "type": "number",
+     "required": false
+    },
+    "endpoint": {
+     "type": "string",
+     "required": false
+    },
+    "step": {
+     "type": "string",
+     "required": false
+    },
+    "supplied": {
+     "type": "object",
+     "required": false
+    }
+   },
+   "read_only": false,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": true,
+   "call": {
+    "name": "margin_pin_drift_check",
+    "arguments": {
+     "dataset": "<the text of cases.jsonl>",
+     "model": "openai/gpt-4.1",
+     "cadence": "weekly"
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_drift_status",
+   "group": "mcp",
+   "name": "margin_drift_status",
+   "question": "Did any watched job get worse?",
+   "when": "You have a drift check and it is time for your weekly look.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "Your project's drift checks: each pinned setup, its latest runs (baseline, stable, drifted, not_enough_evidence, incomplete, refused or error, with the reason), what it spent this month, and any open alert with the cases that got worse. Free.",
+   "args": {},
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_drift_status",
+    "arguments": {}
+   }
+  },
+  {
+   "id": "mcp.margin_judge_audit",
+   "group": "mcp",
+   "name": "margin_judge_audit",
+   "question": "Did the judge change move our scores, on the record?",
+   "when": "The grader changed. `margin-referee judge` does the free half locally.",
+   "needs": "your project's key (an account)",
+   "cost": "free with events; with outputs it spends your agent key's limit",
+   "leaves_the_machine": "the scored events, or the outputs and rubric; outputs are not stored",
+   "can_change": "nothing",
+   "who_approves": "your owner, when it spends",
+   "what": "Does changing the judge, and nothing else, move the scores? Re-grades the SAME outputs with the `old` and `new` grader and compares them case by case, both directions. Pass `events` (Braintrust-style events carrying both scores; `old` and `new` are scorer names; free, no model is called) or `outputs` with a pass/fail `rubric` (`old` and `new` are judge model ids; spends up to `cap_usd`, max 10, of your AGENT key's limit; one model named twice measures how often it disagrees with itself). Verdict: 'the judge change alone moves scores' (proven), 'no proven effect', or 'not enough evidence'. `comparable_across_graders` says when runs graded by the two may be compared. Outputs are not stored.",
+   "args": {
+    "old": {
+     "type": "string",
+     "required": true
+    },
+    "new": {
+     "type": "string",
+     "required": true
+    },
+    "events": {
+     "type": "string",
+     "required": false
+    },
+    "threshold": {
+     "type": "number",
+     "required": false
+    },
+    "outputs": {
+     "type": "array",
+     "required": false
+    },
+    "rubric": {
+     "type": "string",
+     "required": false
+    },
+    "cap_usd": {
+     "type": "number",
+     "required": false
+    }
+   },
+   "read_only": false,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_judge_audit",
+    "arguments": {
+     "old": "judge_v1",
+     "new": "judge_v2",
+     "events": "<export text>"
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_submit_feedback",
+   "group": "mcp",
+   "name": "margin_submit_feedback",
+   "question": "Margin was wrong or could not do what I needed. How do I say so?",
+   "when": "At once, with one sentence. A person reads each one.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "what you write; put no company data in it",
+   "can_change": "files a report",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "Report a problem with Margin itself: a verdict you believe is wrong, an answer that was confusing, a tool that failed, or something you needed that Margin cannot do. A person reads every report; nothing changes automatically. Pass a one-sentence summary, a category, and optionally the details, the tool you called and the verdict id. Set is_test when you are only trying the tool. Needs your project's key.",
+   "args": {
+    "summary": {
+     "type": "string",
+     "required": true
+    },
+    "category": {
+     "type": "string",
+     "choices": [
+      "wrong_verdict",
+      "confusing",
+      "bug",
+      "missing_capability",
+      "other"
+     ],
+     "required": false
+    },
+    "details": {
+     "type": "string",
+     "required": false
+    },
+    "tool_name": {
+     "type": "string",
+     "required": false
+    },
+    "verdict_id": {
+     "type": "string",
+     "required": false
+    },
+    "is_test": {
+     "type": "boolean",
+     "required": false
+    }
+   },
+   "read_only": false,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": true,
+   "call": {
+    "name": "margin_submit_feedback",
+    "arguments": {
+     "summary": "I needed to test a job without AI and found no tool",
+     "category": "missing_capability",
+     "is_test": true
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_approve_recommendation",
+   "group": "mcp",
+   "name": "margin_approve_recommendation",
+   "question": "Can an agent approve a change?",
+   "when": "Never over the network. A person approves in the console.",
+   "needs": "not available to you: refused over the network",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "marks a recommendation approved",
+   "who_approves": "a person",
+   "what": "Ratify a pending recommendation (the human gate): move it pending → approved so it becomes eligible to be applied. Does not enact the route. Gated — requires the operator's sign-off.",
+   "args": {
+    "rec_id": {
+     "type": "integer",
+     "required": true
+    }
+   },
+   "read_only": false,
+   "served_at": [],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_approve_recommendation",
+    "arguments": {
+     "rec_id": 1
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_apply_recommendation",
+   "group": "mcp",
+   "name": "margin_apply_recommendation",
+   "question": "Can an agent put a change live?",
+   "when": "Never over the network.",
+   "needs": "not available to you: refused over the network",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "adopts a route",
+   "who_approves": "a person",
+   "what": "Apply an approved recommendation: adopt the proven cheaper route and re-measure before→after economics. Enacts only if the measured parity still clears the revert floor, else it reports an auto-revert and does NOT adopt. Gated — requires the operator's sign-off.",
+   "args": {
+    "rec_id": {
+     "type": "integer",
+     "required": true
+    }
+   },
+   "read_only": false,
+   "served_at": [],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_apply_recommendation",
+    "arguments": {
+     "rec_id": 1
+    }
+   }
+  },
+  {
+   "id": "mcp.margin_revert_recommendation",
+   "group": "mcp",
+   "name": "margin_revert_recommendation",
+   "question": "Can an agent undo a change through Margin?",
+   "when": "Never over the network. Revert the pull request in your own repository.",
+   "needs": "not available to you: refused over the network",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "backs a route out",
+   "who_approves": "a person",
+   "what": "Revert an applied recommendation: back the adopted route out to the measured baseline. Needs a reason — a live parity breach or an explicit force — else it is refused (a healthy proven saving is not thrown away). Gated — requires the operator's sign-off.",
+   "args": {
+    "rec_id": {
+     "type": "integer",
+     "required": true
+    },
+    "force": {
+     "type": "boolean",
+     "required": false
+    }
+   },
+   "read_only": false,
+   "served_at": [],
+   "in_core_list": false,
+   "call": {
+    "name": "margin_revert_recommendation",
+    "arguments": {
+     "rec_id": 1
+    }
+   }
+  }
+ ]
+}

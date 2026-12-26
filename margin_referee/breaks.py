@@ -16,9 +16,13 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
 import shlex
+import signal
 import subprocess
+import tempfile
+import time
 from collections import defaultdict
 from datetime import date, timedelta
 from typing import Any, Callable, Iterator
@@ -54,6 +58,8 @@ _N = r"[$€£]?\d(?:[\d,]*\d)?(?:\.\d+)?"
 _JOIN = r"\s{0,2},?\s{0,2}(?:and|or|&)\s{1,2}"
 _LIST = re.compile(rf"(?<![\d.,])(?:{_N}(?:\s?,\s{{1,2}}{_N}){{2,}}(?:{_JOIN}{_N})?"
                    rf"|{_N}(?:\s?,\s{{1,2}}{_N})?{_JOIN}{_N})")
+#: The most a command may print, on stdout or stderr.
+MOST_OUTPUT = 64_000_000
 _NAMES = ("Jordan", "Morgan")
 _OTHER, _POLITE = "something else entirely", "Thank you for your message. We will be in touch soon."
 
@@ -177,6 +183,12 @@ def _text(t: str, plant: list[str]) -> Iterator[tuple[str, str]]:
     for p in plant:
         # before the last line, where a sign-off usually sits
         yield f"planted: {p}", "\n".join([*lines[:-1], p, *lines[-1:]])
+        # a check that lets any sentence with a "no" in it through passes the plain one above
+        # the opener a polite model really writes, close enough to look like it denies what follows
+        small = p[:1].lower() + p[1:] if p[1:2].islower() else p
+        for where, said in (("after", f"No need to reply: {p}"), ("just after", f"No worries, {small}"),
+                            ("before", f"{p.rstrip(' .!')}, no need to reply.")):
+            yield f"planted {where} an unrelated 'no': {p}", "\n".join([*lines[:-1], said, *lines[-1:]])
 
 
 def broken(output: Any, pick: int = 0, plant: list[str] | None = None) -> list[tuple[str, str, Any]]:
@@ -239,26 +251,54 @@ def load(text: str) -> list[dict]:
     return rows
 
 
+def run(sent: str, command: str, timeout: float, who: str) -> list[str]:
+    """Your command's lines on stdout. One that fails, hangs, floods the disk or
+    prints something unreadable is refused. Its output goes to a file, so a command that never
+    stops printing cannot fill the memory."""
+    argv = shlex.split(command)
+    if not argv:
+        raise ValueError(f"the {who} command is empty")
+    with tempfile.TemporaryFile() as inp, tempfile.TemporaryFile() as out, \
+            tempfile.TemporaryFile() as err:
+        inp.write(sent.encode())
+        inp.seek(0)
+        try:
+            # its own group, so stopping it stops what it started
+            p = subprocess.Popen(argv, stdin=inp, stdout=out, stderr=err, start_new_session=True)
+        except (OSError, ValueError) as e:
+            raise ValueError(f"the {who} could not start: {e}") from None
+        end = time.monotonic() + timeout
+        try:
+            while p.poll() is None:
+                if time.monotonic() > end:
+                    raise ValueError(f"the {who} did not finish in {timeout:g} seconds")
+                if max(os.fstat(f.fileno()).st_size for f in (out, err)) > MOST_OUTPUT:
+                    raise ValueError(f"the {who} printed more than {MOST_OUTPUT:,} bytes")
+                time.sleep(0.01)
+        finally:
+            if p.poll() is None:
+                os.killpg(p.pid, signal.SIGKILL) if hasattr(os, "killpg") else p.kill()
+                p.wait()
+        out.seek(0)
+        err.seek(0)
+        said = err.read(MOST_OUTPUT).decode(errors="replace")
+        if p.returncode:
+            raise ValueError(f"the {who} exited {p.returncode}: {said.strip()[-300:]}")
+        try:
+            return out.read(MOST_OUTPUT).decode().split("\n")
+        except UnicodeDecodeError:
+            raise ValueError(f"the {who} printed something that is not UTF-8") from None
+
+
 def grade(rows: list[dict], command: str, timeout: float = 600,
           echo: str = "") -> list[bool | None]:
     """The grader's verdict on each row. Anything but one clear verdict per row is refused: a
     grader that crashed halfway must not read as one that caught every mistake. ``echo`` names a
     key every answer must carry back unchanged, or it too is refused."""
-    argv = shlex.split(command)
-    if not argv:
-        raise ValueError("--grader is empty")
     sent = "".join(json.dumps({**r, "row": i}) + "\n" for i, r in enumerate(rows))
-    try:
-        p = subprocess.run(argv, input=sent, capture_output=True, text=True,
-                           timeout=timeout)
-    except (OSError, ValueError) as e:
-        raise ValueError(f"the grader could not start: {e}") from None
-    except subprocess.TimeoutExpired:
-        raise ValueError(f"the grader did not finish in {timeout:g} seconds") from None
-    if p.returncode:
-        raise ValueError(f"the grader exited {p.returncode}: {p.stderr.strip()[-300:]}")
+    out = run(sent, command, timeout, "grader")
     got: dict[int, bool | None] = {}
-    for line in p.stdout.splitlines():
+    for line in out:
         if not line.strip():
             continue
         try:

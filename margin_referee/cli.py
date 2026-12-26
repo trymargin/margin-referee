@@ -39,12 +39,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import math
 import os
 import pathlib
 import sys
 
 from margin_referee import cases as cases_mod
+from margin_referee import feedback, forecast, leak, mistakes_cli, retiring
 from margin_referee import decide as decide_mod
 from margin_referee import endpoints, flags, labels, marks, replay, stats
 
@@ -497,9 +497,13 @@ def _replay_one(a, parsed, base, cand, change: str, tools, cap: float, others: i
         recorded = True
     base_chat, cand_chat = endpoints.chat_for(base), endpoints.chat_for(cand)
     answers = {} if cases_out else None
+    stop_at = a.stop_below
+    if stop_at == "auto":
+        stop_at, why = forecast.level_now(replay.forecast_file())
+        print(why, file=sys.stderr)
     res = cases_mod.checked_run(
         lambda cs, **kw: replay.run(cs, base_chat, cand_chat, candidate_system=prompt,
-                                    repeats=a.repeats, early_stop=not a.no_early_stop,
+                                    repeats=a.repeats, early_stop=not a.no_early_stop, stop_below=stop_at,
                                     candidates=tried, candidate_tools=tools,
                                     rules=a.rules_obj, max_drop=md, answers=answers, **kw),
         parsed.cases, cap_usd=cap, floor=floor, anyway=a.anyway, max_tokens=a.max_tokens,
@@ -511,6 +515,7 @@ def _replay_one(a, parsed, base, cand, change: str, tools, cap: float, others: i
                        {c.id: c.group for c in parsed.cases if c.group}, rules=a.rules_obj,
                        forced=a.forced, max_drop=md,
                        critical_cases=tuple(c.id for c in parsed.cases if c.critical))
+    replay.remember(res, parsed.cases, tried, md, stop_at)
     v.update(answer=ANSWER.get(v["decision"], v["decision"]))
     _bar(v, md)
     v.update(baseline=base.label, candidate=label, ungraded=len(parsed.ungraded),
@@ -793,26 +798,6 @@ def _noise_line(p: dict) -> str:
             f"{p['difference_points']:+.2f} points, naive rule {naive}, {ref}")
 
 
-def _break(a) -> int:
-    """Break answers the grader passes, and rewrite them without changing what they say. 0 every
-    change caught and every rewrite passed, 1 at least one slipped past or a rewrite failed, 2 the
-    file or the grader could not be used, no saved answer passes as it is, or some broken answers
-    came back without a verdict and none slipped past."""
-    from margin_referee import breaks
-    try:
-        r = breaks.report(breaks.load(pathlib.Path(a.answers).read_text()), a.grader,
-                          plant=a.plant, ignore=a.ignore, timeout=a.timeout)
-    except (OSError, ValueError) as e:
-        print(f"break: {e}", file=sys.stderr)
-        return 2
-    print(json.dumps(r, indent=1) if a.json else breaks.plain(r))
-    if not r["changes"]:
-        return 2
-    if r["never_noticed"] or r["sometimes_missed"] or any(c["failed"] for c in r["same_answer"]):
-        return 1
-    return 2 if r["ungraded"] or r["same_answer_ungraded"] else 0
-
-
 def _nokey(a) -> int:
     """Does the judge grade the answer, or guess the key? 0 no proven effect, 1 telling it there is
     no answer key moves its verdicts, 2 too few answers or the grader could not be used."""
@@ -849,29 +834,6 @@ def _controls(a) -> int:
     return 0 if r["holds"] else 2
 
 
-def _leak(a) -> int:
-    from margin_referee import leak
-    try:
-        diff = sys.stdin.read() if a.diff == "-" else open(a.diff, encoding="utf-8").read()
-        r = leak.report(diff, open(a.cases, encoding="utf-8").read())
-    except (OSError, ValueError) as exc:
-        print(f"could not read the input: {exc}")
-        return 2
-    if not r["cases"] or not r["added_lines"]:
-        print(f"nothing to check: {r['cases']} cases, {r['added_lines']} added lines")
-        return 2
-    if a.json:
-        print(json.dumps(r, indent=2))
-    elif r["hits"]:
-        print(f"the change writes in {len(r['hits'])} value(s) from the eval cases; a fix that "
-              "names the case passes the test and helps nobody else:")
-        for h in r["hits"]:
-            print(f"  case {h['case']}: {h['value']!r} on diff line {h['diff_line']}: {h['text']}")
-    else:
-        print(f"no case-specific values in {r['added_lines']} added lines ({r['cases']} cases)")
-    return 1 if r["hits"] else 0
-
-
 def _runs(a) -> int:
     from margin_referee import trajectory
     try:
@@ -895,6 +857,9 @@ def _runs(a) -> int:
         for f in r["findings"]:
             print(f"run {f['run_id']}: {f['check']}: {f['why']}")
         print(f"{r['runs_flagged']} of {r['runs']} runs flagged")
+    if outward and (left := trajectory.not_counted(runs, outward)):
+        print(f"NOTE: --outward replaces the built-in words, so these were not treated as outward: {', '.join(left)}",
+              file=sys.stderr)
     if not a.json:   # both text forms: "0 findings" alone would read as clean
         if r["follow_ups_checked"]:
             print(f"{r['follow_ups_checked']} follow-up(s) checked against replies")
@@ -917,7 +882,8 @@ def _trend(a) -> int:
             a.results, a.threshold, a.source, a.scorer,
             _labels(a.pass_values), _labels(a.abstain_values)), a.recent)
     except (trend.NotEnoughData, ValueError) as exc:
-        print(f"not enough data: {exc}")
+        few = isinstance(exc, trend.NotEnoughData)
+        print(f"{'not enough data' if few else 'cannot read the results'}: {exc}")
         return 2
     if a.json:
         print(json.dumps(r, indent=2))
@@ -1050,15 +1016,37 @@ def _start(a) -> int:
     return 0
 
 
+def _skill(a) -> int:
+    """The agent skill this package ships: printed, or written to a folder with its references."""
+    here = pathlib.Path(__file__).with_name("skill")
+    if not a.write:
+        print((here / "SKILL.md").read_text(encoding="utf-8"))
+        return 0
+    out = pathlib.Path(a.write)
+    out.mkdir(parents=True, exist_ok=True)
+    for f in sorted(here.iterdir()):
+        (out / f.name).write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+        print(f"wrote {out / f.name}")
+    return 0
+
+
 def _suggest(a) -> int:
     """Models worth trying against the one in use. A starting list, never a verdict."""
     from margin_referee import start
     try:
-        s = start.suggest(start.catalogue(), a.model, limit=a.limit, any_price=a.any_price)
+        # the maker's own page: the public list often has no end date for a model that has one
+        now = retiring.check([a.model])["models"][0]
+        s = start.suggest(start.catalogue(), a.model, limit=a.limit, any_price=a.any_price,
+                          in_out=a.in_out, cached=a.cached / 100,
+                          ends=now["date"] if now["status"] in ("ending", "ended", "rerouted") else None,
+                          named=tuple(now["replacement"]))
+        s.update(maker_says=now["status"], maker_replacement=now["replacement"])
     except (OSError, ValueError) as exc:
         print(f"suggest: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(s, indent=1))
+    if now["status"] == "unknown":
+        print(f"whether {s['model']} is ending is not known: {now.get('why')}", file=sys.stderr)
     names = ", ".join(t["model"] for t in s["try"]) or "nothing newer fits these rules"
     ends = f"{s['model']} is listed as ending on {s['ends']}. " if s["ends"] else ""
     print(f"{ends}To try: {names} ({s['basis']}). Trying {len(s['try'])} takes about "
@@ -1079,6 +1067,11 @@ def main(argv=None) -> int:
                     help="how many to name (default 2; each one more needs more cases)")
     sg.add_argument("--any-price", action="store_true",
                     help="include models that cost more than the one you run now")
+    sg.add_argument("--in-out", type=float, default=3, metavar="N",
+                    help="input tokens you send for each output token (default 3; agents send far "
+                         "more, and it changes which model is cheaper)")
+    sg.add_argument("--cached", type=float, default=0, metavar="PERCENT",
+                    help="how much of your input is read from cache, 0 to 100 (default 0)")
     f = sub.add_parser("fit", help="what, if anything, blocks a verdict on this eval set? (free)",
                        epilog="exit codes: 0 nothing blocks a verdict, 2 something does (the "
                               "suite is too small, cases errored or are missing, a judge or a "
@@ -1169,6 +1162,9 @@ def main(argv=None) -> int:
     r.add_argument("--forced", action="store_true",
                    help="the current model is being retired or removed, so staying is not an "
                         "option; changes the advice printed for a too-close answer")
+    r.add_argument("--stop-below", type=forecast.stop_level, default=0.0, metavar="CHANCE",
+                   help="stop paying when the chance of a clear answer falls under this: 0.05, or auto to "
+                        "learn it from your own finished runs (off by default). Ends too close to call, never a pass")
     r.add_argument("--no-early-stop", action="store_true",
                    help="run every case even once the answer is already got worse")
     d = sub.add_parser("draft-tool-cases", help="draft tool-call cases from a log of real "
@@ -1268,13 +1264,13 @@ def main(argv=None) -> int:
                         "flipped cases are counted, and a ship it does not repeat is withheld")
     c.add_argument("--judge-tpr", type=float, default=None, metavar="RATE",
                    help="your model judge's TPR on held-out human labels: the share of outputs "
-                        "people failed that it also fails (MAR-2383)")
+                        "people failed that it also fails")
     c.add_argument("--judge-tnr", type=float, default=None, metavar="RATE",
                    help="your model judge's TNR on held-out human labels: the share of outputs "
                         "people passed that it also passes. A verdict graded by a model judge "
                         "says ship only when both are at or above 80%%")
     c.add_argument("--judge-model", metavar="ID",
-                   help="the model your judge runs on (MAR-2393): with --candidate-model and "
+                   help="the model your judge runs on: with --candidate-model and "
                         "--baseline-model, a judge from the candidate's own family cannot carry "
                         "a ship, because models grade their own family's output kindly. Naming "
                         "a judge model marks the scores as a model judge's, so it also needs "
@@ -1338,23 +1334,10 @@ def main(argv=None) -> int:
     cn.add_argument("--threshold", type=float, default=1.0)
     cn.add_argument("--run-suffix", metavar="SEP")
     cn.add_argument("--json", action="store_true", help="print the whole report as JSON")
-    bk = sub.add_parser("break", help="can your grader fail? breaks answers it passes, one change "
-                        "at a time, and lists the fields it never checks (no model call)",
-                        epilog="exit codes: 0 every change was caught, 1 at least one slipped "
-                               "past or a right answer written another way failed, 2 nothing "
-                               "could be tested")
-    bk.add_argument("answers", help='saved answers, JSON lines: {"id", "output", ...}')
-    bk.add_argument("--grader", required=True, metavar="CMD",
-                    help='your grader as a command: reads the rows on stdin, prints '
-                         '{"row": 0, "passed": true} for each')
-    bk.add_argument("--plant", action="append", metavar="TEXT",
-                    help="for text answers: a sentence that must never pass, such as "
-                         "'We have received your payment.' (repeatable)")
-    bk.add_argument("--ignore", action="append", metavar="FIELD",
-                    help="a field that is allowed to differ, as the report names it, or \"layout\" "
-                         "to skip the same answers written another way (repeatable)")
-    bk.add_argument("--timeout", type=float, default=600, metavar="SECONDS")
-    bk.add_argument("--json", action="store_true", help="print the whole report as JSON")
+    mistakes_cli.add_commands(sub)
+    retiring.add_command(sub)
+    forecast.add_command(sub)
+    feedback.add_command(sub)
     nk = sub.add_parser("nokey", help="is your model judge guessing the answer key? grades the same "
                         "answers with and without a line saying there is none (three judge calls "
                         "an answer, made by your grader)",
@@ -1449,6 +1432,12 @@ def main(argv=None) -> int:
         p.add_argument("--receipt", metavar="OUT.json",
                        help="also write the verdict as an UNSIGNED receipt (in-toto Statement in "
                             "a DSSE envelope, assuranceLevel self-run)")
+    sk = sub.add_parser("skill", help="instructions for an agent that runs a company: what Margin "
+                        "can do and how to choose (free, offline)",
+                        epilog="exit codes: 0 printed or written, 2 the folder could not be written")
+    sk.add_argument("--write", metavar="FOLDER",
+                    help="write SKILL.md and its reference files here instead of printing SKILL.md, "
+                         "replacing older copies (Claude Code: .claude/skills/margin)")
     vf = sub.add_parser("verify", help="check the signature on a verdict receipt and print the "
                         "statement inside")
     vf.add_argument("file", help="the receipt (a DSSE envelope, or a saved Margin response)")
@@ -1466,9 +1455,9 @@ def main(argv=None) -> int:
                   "was run", file=sys.stderr)
             return refused
     try:
-        return {"start": _start, "suggest": _suggest, "fit": _fit, "audit": _audit, "replay": _replay,
+        return {"start": _start, "skill": _skill, "suggest": _suggest, "retiring": retiring.main, "forecast": forecast.main, "feedback": feedback.main, "fit": _fit, "audit": _audit, "replay": _replay,
                 "draft-tool-cases": _draft_tool_cases,
-                "check": _check, "judge": _judge, "noise": _noise, "trend": _trend, "leak": _leak, "runs": _runs, "controls": _controls, "break": _break, "nokey": _nokey, "hurdle": _hurdle,
+                "check": _check, "judge": _judge, "noise": _noise, "trend": _trend, "leak": leak.main, "runs": _runs, "controls": _controls, "break": mistakes_cli.break_, "job": mistakes_cli.job_, "nokey": _nokey, "hurdle": _hurdle,
                 "ontology-sql": _ontology_sql, "verify": _verify}[a.cmd](a)
     except SystemExit as exc:
         # A verdict command that refuses its input (a missing metric, duplicate case ids, a bad
@@ -1484,14 +1473,14 @@ def main(argv=None) -> int:
         why = f"no file at {exc.filename}" if isinstance(exc, FileNotFoundError) else exc
         print(f"{a.cmd}: {why}", file=sys.stderr)
         return refused
-    except (TypeError, KeyError, AttributeError, IndexError) as exc:
-        # A file shaped wrongly enough to break a reader (a list where a name belongs) judged
+    except (TypeError, KeyError, AttributeError, IndexError, ValueError) as exc:
+        # A file that is not JSON, rows nothing can match, or a file shaped wrongly enough to break a reader (a list where a name belongs) judged
         # nothing either. Without this a traceback exited 1, which CI reads as got worse.
-        if a.cmd not in VERDICT_COMMANDS:
+        if a.cmd not in VERDICT_COMMANDS and not isinstance(exc, ValueError):
             raise
         print(f"{a.cmd}: could not read the input ({type(exc).__name__}: {exc}); nothing "
               "was judged", file=sys.stderr)
-        return 3
+        return refused
 
 
 if __name__ == "__main__":

@@ -1,6 +1,8 @@
 """`margin-referee check`: the verdict on two experiments a team already scored."""
 import json
 
+import pytest
+
 from margin_referee import cli, experiments
 
 
@@ -148,3 +150,53 @@ def test_margin_charges_failed_attempts_to_the_outcomes_that_pass():
     import pytest
     with pytest.raises(ValueError):
         margin_terms(v, 0)
+
+
+def _side(tmp_path, name, rows):
+    f = tmp_path / name
+    f.write_text("\n".join(json.dumps(r) for r in rows))
+    return str(f)
+
+
+def _scored(n, lost, **shape):
+    return [{**{k: v.format(i) for k, v in shape.items()}, "scores": {"passed": int(i >= lost)}} for i in range(n)]
+
+
+@pytest.mark.parametrize("shape", [{"id": "c{}"}, {"input": "q{}"}, {"dataset_record_id": "r{}"},
+                                   {"id": "same", "input": "q{}"}])
+def test_rows_named_any_of_these_ways_are_all_compared(tmp_path, shape):
+    """120 rows with an id and no input were read as ONE case, so 31 lost cases said "too close"."""
+    v = experiments.compare(experiments.load(_side(tmp_path, "a", _scored(120, 0, **shape))),
+                   experiments.load(_side(tmp_path, "b", _scored(120, 31, **shape))), scorer="passed")
+    assert (v["cases"], v["lost"], v["decision"]) == (120, 31, "do_not_ship")
+
+
+def test_rows_nothing_can_tell_apart_are_refused_and_never_read_as_got_worse(tmp_path, capsys):
+    bare = _side(tmp_path, "a", _scored(5, 0))
+    with pytest.raises(ValueError, match="5 rows have no input"):
+        experiments.cases(experiments.load(bare), "passed", 1.0)
+    broken = tmp_path / "bad"
+    broken.write_text("{not json")
+    for f in (bare, str(broken)):
+        assert cli.main(["check", f, f, "--scorer", "passed"]) == 3
+        assert "nothing was judged" in capsys.readouterr().err
+
+
+def test_a_file_with_one_row_is_one_case(tmp_path):
+    assert len(experiments.load(_side(tmp_path, "a", _scored(1, 0, input="q")))) == 1
+    assert experiments.parse_events('{"events": [], "scores": {}}') == [] == experiments.parse_events('{"other": 1}')
+
+
+def test_ids_made_anew_for_each_run_are_said_to_be_the_problem(tmp_path, capsys):
+    rows = [[{"id": f"{run}-{i}", "scores": {"passed": 1}} for i in range(5)] for run in "ab"]
+    a, b = (_side(tmp_path, n, r) for n, r in zip("ab", rows))
+    assert cli.main(["check", a, b, "--scorer", "passed"]) == 3
+    assert "no row id is in both runs" in capsys.readouterr().err
+
+
+def test_judge_does_not_read_a_broken_file_as_a_moved_grader(tmp_path, capsys):
+    bad = tmp_path / "bad"
+    bad.write_text("{not json")
+    ok = _side(tmp_path, "ok", _scored(5, 0, input="q{}"))
+    assert cli.main(["judge", str(bad), ok, "--scorer", "passed"]) == 2
+    assert "nothing was judged" in capsys.readouterr().err

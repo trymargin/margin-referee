@@ -12,12 +12,15 @@ What counts as a case-specific value:
 * the case's expected answer: a short label, every leaf value of an expected object, and the
   id-like tokens in a long free-text answer.
 A value found in at least half the cases is shared boilerplate (a product name, a format) and is
-skipped, so the list stays about values that identify one case.
+skipped, so the list stays about values that identify one case. So is a category name: an expected
+answer with no digit in it that three or more cases share ("other", "refund"). A prompt has to list
+those. Any that the diff writes in are named under ``categories``, so nothing is left out unsaid.
 """
 from __future__ import annotations
 
 import json
 import re
+import sys
 from collections import defaultdict
 
 from margin_referee import cases as _cases
@@ -25,6 +28,8 @@ from margin_referee import cases as _cases
 _ID_TOKEN = re.compile(r"[A-Za-z0-9][\w.\-/]*\d[\w.\-/]*|\d[\w.\-/]*")
 _QUOTED = re.compile(r"[\"“']([^\"”']{4,60})[\"”']")
 _MIN_LEN = 3
+#: Cases that must share an expected answer before it is read as a category name.
+CATEGORY = 3
 
 
 def _text(messages) -> str:
@@ -44,6 +49,12 @@ def literals(case) -> set:
     text = _text(case.messages)
     found = {t.strip(".,;:/") for t in _ID_TOKEN.findall(text)}
     found |= {q.strip() for q in _QUOTED.findall(text)}
+    return {f for f in found if len(f) >= _MIN_LEN} | answers(case)
+
+
+def answers(case) -> set:
+    """What ``case`` expects back: its short label, or an expected object's values."""
+    found: set = set()
     for check, want in [(case.check, case.value), *case.also]:
         if not want or check in ("regex", "is-json", "tool-call") or check.startswith("not-"):
             continue
@@ -85,21 +96,52 @@ def added_lines(diff: str) -> list:
 def report(diff: str, case_text: str) -> dict:
     parsed = _cases.parse(case_text)
     per_case = {c.id: literals(c) for c in parsed.cases}
+    expected = defaultdict(int)
+    for c in parsed.cases:
+        for v in {v.lower() for v in answers(c)}:
+            expected[v] += 1
+    names = {v for v, n in expected.items() if n >= CATEGORY and not re.search(r"\d", v)}
     seen = defaultdict(int)
     for vals in per_case.values():
         for v in {v.lower() for v in vals}:
             seen[v] += 1
     common = {v for v, n in seen.items() if per_case and n >= max(2, len(per_case) / 2)}
     added = added_lines(diff)
-    hits = []
+    hits, categories = [], set()
     for cid, vals in per_case.items():
         for v in sorted(vals):
             if v.lower() in common:
                 continue
             pat = re.compile(r"(?<![\w])" + re.escape(v) + r"(?![\w])", re.I)
             for ln, text in added:
-                if pat.search(text):
+                if pat.search(text) and v.lower() in names:
+                    categories.add(v.lower())
+                elif pat.search(text):
                     hits.append({"case": cid, "value": v, "diff_line": ln,
                                  "text": text.strip()[:160]})
     return {"cases": len(per_case), "added_lines": len(added), "hits": hits,
-            "skipped_as_common": sorted(common)}
+            "skipped_as_common": sorted(common), "categories": sorted(categories)}
+
+
+def main(a) -> int:
+    try:
+        diff = sys.stdin.read() if a.diff == "-" else open(a.diff, encoding="utf-8").read()
+        r = report(diff, open(a.cases, encoding="utf-8").read())
+    except (OSError, ValueError) as exc:
+        print(f"could not read the input: {exc}")
+        return 2
+    if not r["cases"] or not r["added_lines"]:
+        print(f"nothing to check: {r['cases']} cases, {r['added_lines']} added lines")
+        return 2
+    if a.json:
+        print(json.dumps(r, indent=2))
+    elif r["hits"]:
+        print(f"the change writes in {len(r['hits'])} value(s) from the eval cases; a fix that "
+              "names the case passes the test and helps nobody else:")
+        for h in r["hits"]:
+            print(f"  case {h['case']}: {h['value']!r} on diff line {h['diff_line']}: {h['text']}")
+    else:
+        print(f"no case-specific values in {r['added_lines']} added lines ({r['cases']} cases)")
+    if r["categories"] and not a.json:
+        print(f"not counted, category names several cases share: {', '.join(r['categories'])}")
+    return 1 if r["hits"] else 0

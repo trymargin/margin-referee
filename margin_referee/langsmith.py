@@ -15,7 +15,9 @@ at https://docs.langchain.com/langsmith/ :
   ``page_size``, ``cursor`` -> ``{"items": [run], "next_cursor"}``. (``/api/v1/runs/query``, marked
   deprecated in that document, answers ``{"runs": [run], "cursors": {"next"}}``; a file exported
   from either parses here.) Run fields read: ``id``, ``reference_example_id``, ``error``,
-  ``status``, ``total_cost``, ``metadata`` (v1: ``extra.metadata``). ⛔ ``inputs`` and ``outputs``
+  ``status``, ``total_cost``, ``start_time``, ``metadata`` (v1: ``extra.metadata``). The v2
+  ``selects`` names are the document's ``query.RunSelectField`` enum (read 2026-12-25), and a v2
+  run carries ``start_time`` and ``metadata`` only when they are selected. ⛔ ``inputs`` and ``outputs``
   are never selected, so no prompt or answer text is requested.
 * A score is a feedback row. ``GET /api/v1/feedback?session=<id>&key=<key>`` (``limit`` at most
   100, ``offset``) -> ``[{"id", "run_id", "key", "score", "value"}]``.
@@ -65,8 +67,10 @@ from margin_referee import experiments, scoring
 API = "https://api.smith.langchain.com"
 PAGE = 100  # the most GET /api/v1/feedback and /api/v1/examples return per page
 _UUID = re.compile(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+# START_TIME dates the runs on a change record (R6 round 1 item 7); without it a connected read
+# returned runs with no timestamp, so the record could only say no run date was taken
 _RUN_SELECTS = ["ID", "REFERENCE_EXAMPLE_ID", "ERROR", "STATUS", "TOTAL_COST", "METADATA",
-                "IS_ROOT", "APP_PATH"]
+                "START_TIME", "IS_ROOT", "APP_PATH"]
 
 
 def ui_host(api_base: str) -> str:

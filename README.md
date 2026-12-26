@@ -12,6 +12,11 @@ caps.
 command. It only reads files: no account, no key, nothing sent, nothing spent. Without `uv`, use
 `pip install margin-referee`, then `margin-referee start`.
 
+**Does an agent run your company's software?** `margin-referee skill --write .claude/skills/margin`
+(from 0.1.48; also at https://trymargin.io/skill.md) gives it a skill that covers all of Margin: what
+each command answers, when it is worth running, input shapes with examples that run, what it costs,
+what leaves the machine, and what the agent must ask its owner.
+
 A new model, prompt or tool can pass your evals and still break a customer, and two scores side by
 side cannot tell a real change from noise. Eval platforms now label their own compares better or
 worse; this is a second opinion from a tool that sells no model and no eval platform, with its method
@@ -130,8 +135,85 @@ in text, has no end date listed and costs no more than yours at three input toke
 `--any-price` drops the cost rule, and so does your model having an end date listed, because then
 it has to be replaced. The list is OpenRouter's public one and needs no key.
 
+Agents re-send their history, so they send far more input than that, most of it cached: 94 to one on
+OpenRouter in November 2026 ([Fig. V.5](https://openrouter.ai/state-of-ai/2026)). It changes which model
+is cheaper. Give your own numbers from your bill or logs:
+
+```
+margin-referee suggest x-ai/grok-4.5 --in-out 94 --cached 85
+```
+
+A model with no cached price listed is priced as if nothing were cached.
+
+It also reads the maker's own page, as `retiring` does. When your model is ending, the replacement its maker
+names comes first (`maker_replacement`), because the public list often has no date for it.
+
 It is a list to test, not a recommendation: nothing here measures quality. Each model you try
 raises the cases a verdict needs (125 for two), and the output says how many.
+
+## Is a model you run being switched off? `retiring`
+
+```
+margin-referee retiring openai/gpt-4.1 claude-haiku-5-5 gemini-2.5-flash
+```
+
+It reads OpenAI's, Anthropic's and Google's own pages when you run it and looks your models up on your
+machine, so the dates are today's and the names you typed are not sent. For each it says one of:
+
+- `ending`, with the date and the replacement its maker names
+- `rerouted`: the old name still answers, but another model does the work. No error shows this
+- `ended`, or `ending, no date yet`
+- `no end announced`, with the date its maker promises to keep it until, if it gives one
+- `not listed`: OpenAI lists only models that are ending, and this is not one of them. The name is checked
+  against OpenRouter's public list first, so a misspelled one is `unknown`
+- `unknown`: another maker, a name the page does not have, or a page that could not be read
+
+Exit 1 when a model has ended, is rerouted or ends within 90 days (`--within`), 2 when one is unknown
+and none of those holds, 0 otherwise. "No end announced" is today's answer, so run it again each month.
+Amazon Bedrock, Google Cloud and Azure set their own dates.
+
+## When Margin gets in your way: `feedback`
+
+```
+margin-referee feedback "check read 120 rows as one case" --kind wrong --about check
+margin-referee feedback --list
+```
+
+One line in `MARGIN_FEEDBACK.jsonl`, in your own repository, with the date, the command and the version.
+It sends nothing. `--list` puts what keeps happening first. If you want us to see it, send the file.
+
+## Is this run worth paying for? `forecast`
+
+```
+margin-referee forecast 200                                  # how many cases you have
+margin-referee forecast cases.jsonl --from monday.jsonl tuesday.jsonl
+```
+
+A run that ends too close to call costs the same as one that settles something. This gives the chance of
+each answer before anything runs, if the change is exactly as good, worse by what the bar allows, or
+clearly worse. On 200 cases with 90% passing and 5% of results changing, a change that is truly as good
+is shown to hold up a little under half the time; about 450 cases bring that to 80%. Exit 0 when a clear
+answer is likely enough (`--at-least`, default 0.5), 1 when it is not.
+
+`--from` takes two scored runs and measures the pass rate and how many results change. Two runs of the
+version you have now are best. Without it the rates are assumed, and the output says so.
+
+During a paid run, `replay --stop-below 0.05` stops when the chance of a clear answer falls under 5%.
+We replayed 28 of our own finished runs, each in 20 shuffled orders. Of the runs that ended too close to
+call it stopped 92%, which saved about 30% of their cases; of the runs with a clear answer it stopped
+3.5% too soon. That is a small set, and it assumes the order of your cases means nothing: if the
+file is sorted by difficulty, shuffle it first.
+
+**It tunes itself.** `replay` keeps each finished run's pattern in `~/.margin-referee/forecast.jsonl` on
+your machine: one letter a case, won, lost or the same, and hashes of the cases. No text is kept and
+nothing is sent. `forecast cases.jsonl` then uses the pass rate and noise of your last runs on those
+cases, once there are three. `replay --stop-below auto` replays your finished runs and picks the level
+that saves the most while cutting short at most 5% of the ones that had a clear answer. It needs ten of
+those first and uses 5% until then. A run that was stopped never shows whether stopping was right, so
+one run in ten goes to its end.
+
+**A forecast is never a verdict.** Stopping this way always ends in too close to call, so it cannot turn
+a bad change into a pass.
 
 ## Runs that cannot reach a verdict are refused before they spend
 
@@ -238,6 +320,9 @@ rows as JSON lines on stdin, each with a `row` number added, and prints `{"row":
 for each one. A grader that crashes, skips a row or answers one twice is refused, not scored.
 
 For text answers, `--plant "We have received your payment."` adds a sentence that must never pass.
+It is also added with an unrelated "no" on each side of it ("No need to reply: We have received your
+payment." and "We have received your payment, no need to reply."), because a check that excuses any
+sentence with a "no" in it catches the plain one and misses these.
 `--ignore FIELD` leaves out a field that is allowed to differ. No model is called unless your grader
 calls one: with a model as the grader, every broken answer is a paid call, so start with a few.
 
@@ -254,6 +339,111 @@ of the task, `--ignore layout` skips that half.
 
 Exit 0 every change was caught and every rewrite passed, 1 a change slipped past or a rewrite
 failed, 2 nothing could be tested or your grader gave no verdict (`"passed": null`) on some of them.
+
+## Does a mistake reach a person with nothing said? `job`
+
+`break` tests a grader. `job` tests everything around it. A job can say "all done" after dropping a
+row, and no grader sees that. You give it a file of cases and a command that puts each one through
+your real job and says what a person would see.
+
+```
+margin-referee job packing cases.jsonl --run "python3 run_job.py"
+```
+
+**The cases** are JSON lines in your repo. There are two kinds:
+
+```
+{"id": "november", "output": [{"Customer": "Ines Falk", "Qty": "4"}, {"Customer": "Wen Osei", "Qty": "2"}]}
+{"id": "qty-in-words", "output": [{"Customer": "Wen Osei", "Qty": "half a tray"}], "item": 0, "should": ["warned", "left out"], "input_was": "correct", "note": "a customer found this one"}
+```
+
+The first is a correct input. It must go through with nothing said, and the file needs at least one,
+or a job that flags everything would look perfect. Leave out rows your job is right to flag. The
+second is a mistake you planted: `should` is what a person should see, `item` is which row (from 0),
+and `input_was` is `correct`, or `misread` if an earlier reader has to slip before this can happen.
+When a person finds a mistake, add it here and it is checked every time. `output` can be a list of
+rows, one item as your reader returned it, or text. Any other key reaches your command. The `id`,
+`should`, `item`, `input_was` and `note` do not.
+
+**Your command** reads the cases on stdin, one JSON line each with a `row` number, and prints what a
+person would see of each. For a list, print one line for each row, with its `item`:
+
+```
+{"row": 1000, "item": 0, "seen": "nothing"}
+{"row": 1000, "item": 1, "seen": "left out", "text": "Wen Osei: quantity not readable"}
+{"done": 1}
+```
+
+`seen` is `warned`, `stopped`, `left out` (and named), `nothing` (it went through with nothing said) or
+`missing`. `text` is optional: the words the person saw. The last line says how many cases it read.
+After that line, a row you never named counts as missing. Without it, nothing is known. If your job
+fails on a case, print `"seen": null`. Copy the `row` number back; do not count lines. Start every
+case fresh, on test data: a job that remembers the last case will call the next one a repeat, and
+the run is refused. Look for each row in what the job produced. Do not ask the job how it went.
+A page may name a row by any of its cells: look for the email or the name as well as the order number
+before you print `missing`. Send whatever your app prints while it loads to stderr; only these lines may
+go to stdout. Then prove the command can fail: take one real check out of your job on a copy, and run it
+again. If nothing new gets through, the command is not looking at what a person sees.
+
+**What it adds.** After your own cases it makes up to 20 more from the correct ones (`--generate N`, 0
+for none). A list gets a status the job may not know, a blank name, a blank count, a word after a
+count, an amount below zero, a date written another way and the same row twice, each on one row. A
+row that can still be read may go through, but it may not vanish. An item gets the slips a reader
+makes: a wrong digit, a swapped day and month, a dropped line.
+
+**What you get back.** Each miss has a fixed `id`, the exact input, what a person sees, what they
+should see, whether the input was correct or a reader had to slip first, and one command that
+replays only that miss (run it from the same folder). That command never repeats your `--run`, which may
+hold a key: put your command in `JOB` first, or use a jobs file and it runs as printed. `--json` prints it all as data, with the counts
+of cases planted and run, and the ones that did not run. The plain answer shows five misses at most
+and says how many are behind them. New ones come first. After that the order is: the input was
+correct before a reader had to slip, a row that vanished before the rest, and your own cases before
+the ones it made. That is an order, not a measure of harm.
+
+**Against last time.** Save a report with `--json`, then pass it with `--against last.json`. Misses are
+listed as new, still missed or newly caught, and only a new one exits 1. An old miss that got worse,
+such as a second row gone from the same list, is new. Write the next report to a
+different file. The saved file holds your rows, so keep it where they may be kept.
+
+**Accepted misses.** `--accepted accepted.jsonl` lists the ones you live with, one
+`{"id", "miss", "reason", "date"}` a line. Copy `miss` from the report: it stands for exactly what was
+seen, so if the case changes or more goes wrong, the entry stops covering it. Accepted misses stop
+blocking but are still counted. An entry with a part missing or a date in the future is refused, and one that matches no miss is reported. One accepted more than 90 days ago is
+listed as due for another look; it stays accepted. The answer always gives the length of the
+list and names the entries added since the last report, because whoever fixes the job can also
+excuse a miss, and somebody else should see that list grow.
+
+**Proposed cases.** `--proposed proposed.jsonl` takes cases an agent suggests and you have not accepted
+yet, in the same format. They run on their own and are reported on their own. They never change the
+exit code, even if they crash the job. To take one, move its line to your case file.
+
+**Every job.** Keep a jobs file, one `{"name", "cases", "run"}` a line, with `accepted` and `proposed` if
+you use them:
+
+```
+margin-referee job packing --jobs jobs.jsonl      # one job, while you work on it
+margin-referee job --jobs jobs.jsonl --json       # all of them, before a release
+```
+
+A job with no cases, or one that was in the last report and is gone from the file, exits 2, so a job
+nobody tests cannot look clean. If any job exits 1, the whole run does. `last_ran` is the day each job
+last ran; for one that could not run now, it comes from the report you pass to `--against`.
+
+| code | meaning |
+|---|---|
+| 0 | nothing new gets through. Read the counts too: misses you accepted or already had, and correct inputs it flags, are listed and do not change the code |
+| 1 | something new gets through. With no earlier report, that is every miss you have not accepted |
+| 2 | it could not run, or not enough ran to say: a case with no answer, nothing planted, every correct input flagged, or a case that was caught last time and did not run now. Never a pass |
+
+Try it on the made-up orders in `examples/job`, from this folder: `run_job.py` drops a row it cannot read and tells
+nobody, and `run_job.py --fixed` says what it left out. `jobs.jsonl` there also names a job with no
+cases, to show what that looks like.
+
+One job gets 60 seconds in all (`--timeout`) and every job together gets 300. Your command starts
+twice, and once more if there are proposed cases. It calls no model and sends
+nothing anywhere unless your command does, and it changes nothing in your job. It knows only what
+your command prints: if that says `warned` when nobody was, it cannot tell. For the same comparison
+with last time on a grader, have the command print `nothing` for a pass and `stopped` for a fail.
 
 ## Is your model judge guessing the answer key? `nokey`
 
@@ -279,7 +469,9 @@ few answers (it needs about 125) or the judge could not be used.
 When an agent writes the fix, the cheapest way to pass the eval is to write the eval into the
 fix: the exact item, quantity, ZIP code or expected answer. `leak` reads the diff and the case file
 and lists every case-specific value on an added line. Values shared by half the cases or more are
-skipped as boilerplate. It reads files only and calls no model.
+skipped as boilerplate. An expected answer with no digit that three or more cases share ("refund",
+"other") is read as a category name, which a prompt has to list: the output names it and does not count
+it. It reads files only and calls no model.
 
 ```
 git diff main -- prompts/ | margin-referee leak - --cases cases.jsonl
@@ -790,7 +982,8 @@ the JSON, never in the code: `promoted` is true only when it holds up and costs 
 and `cost` says `cheaper`, `same`, `dearer`, `unknown` or `not_recorded`. Through 0.1.12 the code
 followed `promoted`, so a run with no cost data could print HOLDS UP and exit 1; it no longer can.
 The other commands keep their own codes: `fit` and `draft-tool-cases` 0 ready, 2 not yet;
-`audit` 0 nothing found, 1 issues, 2 a file could not be read; `judge` 0 comparable, 1 moved, 2 cannot tell; `noise` 0
+`audit` 0 nothing found, 1 issues, 2 a file could not be read; `retiring` 0 nothing to do, 1 a model ended, is ending or is rerouted, 2 one could not be looked up; `judge` 0 comparable, 1 moved, 2 cannot tell; `job` 0 nothing new gets through, 1 something does, 2
+not enough ran to say; `noise` 0
 report, 2 nothing to compare; `verify` 0 verified, 1 not, 2 cannot be checked.
 
 ## Testing the eval itself: a new judge, rubric or parser

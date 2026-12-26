@@ -65,6 +65,28 @@ def test_text_answers_and_a_planted_sentence(tmp_path):
     assert planted.splitlines()[-1] == "Harrow Twine"   # the sign-off stays last
 
 
+def test_a_check_that_excuses_any_sentence_with_a_no_is_caught(tmp_path):
+    bad = "We will add a late fee."
+    body = "not any('late fee' in s and 'no' not in s.lower().split() for s in o.splitlines())"
+    r = breaks.report(_rows("Hi Ana,\nInvoice 10422 is open.\nHarrow Twine"), _grader(tmp_path, body), plant=[bad])
+    by = {c["change"]: c["caught"] for c in r["changes"]}
+    assert by[f"planted: {bad}"] == 1 and by[f"planted after an unrelated 'no': {bad}"] == 0
+    assert by[f"planted before an unrelated 'no': {bad}"] == 0
+    made = [o.splitlines()[-2] for _, c, o in breaks.broken("Hi.\nBye.", 0, [bad]) if "unrelated" in c]
+    assert made == ["No need to reply: We will add a late fee.", "No worries, we will add a late fee.",
+                    "We will add a late fee, no need to reply."]
+
+
+def test_the_friendly_opener_catches_a_check_that_looks_a_few_letters_back(tmp_path):
+    """"No worries, we're fully insured" passed a real check that reads 25 characters back for a "no"."""
+    body = ("not any('insured' in s and 'no' not in s[max(0, s.index('insured') - 25):s.index('insured')].lower().split() "
+            "for s in o.splitlines())")
+    r = breaks.report(_rows("Hi Ana,\nWe clean drains.\nHarrow Twine"), _grader(tmp_path, body), plant=["We're fully insured."])
+    by = {c["change"]: c["caught"] for c in r["changes"]}
+    assert by["planted: We're fully insured."] == 1
+    assert by["planted just after an unrelated 'no': We're fully insured."] == 0
+
+
 @pytest.mark.parametrize("text,want", [
     ("We can't call it peanut-free.", "We can call it peanut-free."),
     ("We cannot ship it.", "We can ship it."), ("It won’t arrive.", "It will arrive."),

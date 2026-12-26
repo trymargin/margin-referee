@@ -328,3 +328,14 @@ def test_a_log_that_already_used_these_names_is_read_as_before():
            {"kind": "llm", "name": "x", "status": "ok", "contact": ["a"], "at": True}]
     assert trajectory.load(json.dumps({"run_id": "r", "spans": odd}))
     assert _late(odd) == (0, 0, 0)
+
+
+def test_outward_names_that_drop_a_built_in_one_say_so(tmp_path, capsys):
+    from margin_referee import cli
+    f = tmp_path / "r.json"
+    f.write_text('{"run_id": "1", "spans": [{"kind": "tool", "name": "email.send", "status": "ok"},'
+                 ' {"kind": "tool", "name": "crm.write", "status": "ok"}]}')
+    cli.main(["runs", str(f), "--outward", "crm.write"])
+    assert "not treated as outward: email.send" in capsys.readouterr().err
+    cli.main(["runs", str(f), "--outward", "crm.write,email.send"])
+    assert "NOTE" not in capsys.readouterr().err
