@@ -354,8 +354,47 @@ def test_your_id_that_equals_a_made_one_is_refused(command):
 
 # --- the cases it makes ----------------------------------------------------------------------------
 
+def test_two_rows_go_wrong_at_once_so_a_job_that_names_only_the_first_is_caught(tmp_path):
+    two = {c["note"]: c for c in job.generated(LIST) if c["note"].endswith(", in two rows")}
+    blank = two["Customer: the name left blank, in two rows"]
+    assert [r["Customer"] for r in blank["output"]] == ["", ""] and blank["item"] == 1
+    assert blank["should"] == job.TOLD and LIST["output"] == ROWS
+    assert not [c for c in job.generated({"id": "one", "output": ROWS[:1]}) if "two rows" in c["note"]]
+    f = tmp_path / "one_only.py"   # tells about one bad row of a list, the first or the last, and lets the rest by
+    f.write_text("import json, sys\nn = 0\nfor line in sys.stdin:\n    c = json.loads(line); n += 1\n"
+                 "    bad = [i for i, r in enumerate(c['output']) if not r['Customer']]\n"
+                 "    for i, r in enumerate(c['output']):\n"
+                 "        seen = 'left out' if bad and i == bad[int(sys.argv[1])] else sys.argv[2] if i in bad else 'nothing'\n"
+                 "        print(json.dumps({'row': c['row'], 'item': i, 'seen': seen}))\nprint(json.dumps({'done': n}))\n")
+    for which in ("0", "-1"):
+        for rest in ("missing", "nothing"):
+            r = job.report("x", [LIST], [], f"{sys.executable} {f} {which} {rest}")
+            got = {m["change"] for m in r["misses"]}
+            assert "Customer: the name left blank, in two rows" in got and "Customer: the name left blank" not in got
+
+
+def test_a_new_kind_of_mistake_is_tried_even_when_last_time_s_cases_fill_the_list(monkeypatch):
+    many = [{"id": f"in{i}", "output": [{**r, "Order": f"{i}-{n}"} for n, r in enumerate(ROWS)]} for i in range(5)]
+    everything = job.generated
+    run = f"{sys.executable} -c \"import json,sys; n=0\nfor l in sys.stdin:\n c=json.loads(l); n+=1\n" \
+          " for i,_ in enumerate(c['output']): print(json.dumps({'row':c['row'],'item':i,'seen':'nothing'}))\n" \
+          "print(json.dumps({'done':n}))\""
+    monkeypatch.setattr(job, "generated", lambda c: [g for g in everything(c) if "two rows" not in g["note"]])
+    old = job.report("x", many, [], run)
+    monkeypatch.setattr(job, "generated", everything)
+    new = job.report("x", many, [], run, before=job.saved(json.dumps(old), "x"))
+    kinds = {g["_kind"] for c in many for g in everything(c)}
+    assert set(_by(old)) <= set(_by(new)) and not new["against"]["not_compared"]
+    assert {g["_kind"] for c in many for g in everything(c) if g["id"] in _by(new)} == kinds
+    again = job.report("x", many, [], run, before=job.saved(json.dumps(new), "x"))
+    assert set(_by(again)) == set(_by(new))        # it settles: no growing, no swapping
+    more = [*many, {"id": "newcomer", "output": [{**r, "Order": f"n-{n}"} for n, r in enumerate(ROWS)]}]
+    grown = job.report("x", more, [], run, before=job.saved(json.dumps(again), "x"))
+    assert any(w.startswith("newcomer/") for w in _by(grown)) and set(_by(again)) <= set(_by(grown))
+
+
 def test_a_list_gets_one_of_each_real_problem():
-    made = {c["note"]: c for c in job.generated(LIST)}
+    made = {c["note"]: c for c in job.generated(LIST) if not c["note"].endswith(", in two rows")}
     assert set(made) == {
         "Status: a status it may not know", "Customer: the name left blank", "Total: an amount below zero",
         "Ship by: the date written another way", "row: the same row twice", "Qty: the count left blank",
@@ -760,3 +799,16 @@ def test_a_job_that_runs_out_of_time_leaves_nothing_running(tmp_path):
 @pytest.mark.parametrize("t", ["nan", "inf", "-1"])
 def test_a_time_limit_that_never_ends_is_refused(run, t):
     assert run(f"--timeout={t}")[0] == 2
+
+
+def test_a_list_job_that_fails_whole_says_so_once_and_a_missing_item_is_explained(tmp_path):
+    f = tmp_path / "j.py"
+    f.write_text("import json, sys\nn = 0\nfor line in sys.stdin:\n    c = json.loads(line); n += 1\n"
+                 "    if sys.argv[1] == 'null' and any(not r['Customer'] for r in c['output']):\n"
+                 "        print(json.dumps({'row': c['row'], 'seen': None})); continue\n"
+                 "    for i, r in enumerate(c['output']):\n        print(json.dumps({'row': c['row'], 'seen': 'nothing', "
+                 "**({'item': i} if sys.argv[1] == 'null' else {})}))\nprint(json.dumps({'done': n}))\n")
+    r = job.report("x", [LIST], [], f"{sys.executable} {f} null")
+    assert any("left-blank" in x["id"] for x in r["not_run"]) and not any("Customer" in m["id"] for m in r["misses"])
+    with pytest.raises(ValueError, match='this case is a list, so say which row'):
+        job.report("x", [LIST], [], f"{sys.executable} {f} none")

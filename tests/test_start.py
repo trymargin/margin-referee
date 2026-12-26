@@ -63,6 +63,39 @@ def test_saved_runs_and_configs_are_named(tmp_path, capsys):
     assert "has not been run here" in _start(tmp_path, capsys)[1]
 
 
+def test_cases_in_a_team_s_own_format_are_found_and_not_called_missing(tmp_path, capsys):
+    (tmp_path / "evals/runs").mkdir(parents=True)
+    row = {"id": "t1", "kind": "timing", "must_say": "20 minutes", "x`; run evil": 1}
+    (tmp_path / "evals/cases.jsonl").write_text("\n".join(json.dumps(row) for _ in range(120)))
+    (tmp_path / "evals/runs/live.csv").write_text("case,answer\n" + "t1,20 minutes\n" * 6)
+    (tmp_path / "evals/few.jsonl").write_text(json.dumps(row))                 # too few to be a test set
+    (tmp_path / "orders.csv").write_text("case,answer\n" + "t1,x\n" * 50)      # nothing says it is a test
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data/results.csv").write_text("region,sales\n" + "west,4\n" * 50)   # a name is not enough
+    out, said = _start(tmp_path, capsys)
+    assert out["own_format"] == [{"file": "evals/cases.jsonl", "rows": 120, "fields": ["id", "kind", "must_say"]},
+                                 {"file": "evals/runs/live.csv", "rows": 6, "fields": ["case", "answer"]}]
+    assert "no test cases" not in said and "120 rows" in said and "evil" not in said and "check --scorer correct" in said
+
+
+def test_the_result_line_it_suggests_can_be_compared(tmp_path, capsys):
+    for side in ("before", "after"):
+        rows = [json.loads(start.RESULT_LINE) | {"id": f"c{i}", "input": f"q{i}"} for i in range(120)]
+        for r in rows[:60]:
+            r["metadata"] = {"segment": "another kind"}
+        (tmp_path / f"{side}.jsonl").write_text("\n".join(map(json.dumps, rows)))
+    args = ["check", "--scorer", "correct", str(tmp_path / "before.jsonl"), str(tmp_path / "after.jsonl")]
+    cli.main(args)
+    out, err = capsys.readouterr()
+    assert json.loads(out)["baseline_cost_per_case"] == pytest.approx(0.0031)     # the line shows where a cost goes
+    assert json.loads(out)["cases"] == 120 and json.loads(out)["segments"] and "Kinds:" not in err
+    for side in ("before", "after"):
+        f = tmp_path / f"{side}.jsonl"
+        f.write_text(f.read_text().replace('"metadata"', '"notes"'))
+    cli.main(args)
+    assert "Kinds: the cases are not split" in capsys.readouterr().err
+
+
 def test_vendored_hidden_and_unreadable_files_are_left_alone(tmp_path, capsys):
     for d in ("node_modules", ".venv"):
         (tmp_path / d).mkdir()

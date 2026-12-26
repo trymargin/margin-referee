@@ -85,7 +85,7 @@
    "leaves_the_machine": "nothing",
    "can_change": "nothing",
    "who_approves": "you",
-   "reading_it": "`needed` is the number of cases a holds-up answer takes. A smaller set can still show that a change got worse.",
+   "reading_it": "`ready` is true only when nothing blocks a verdict. `needed` is the number of cases a holds-up answer takes. A smaller set can still show that a change got worse.",
    "run": "margin-referee fit cases.jsonl",
    "example_files": {
     "cases.jsonl": "{\"id\": \"refund-1\", \"input\": \"Can I return shoes after 40 days? Answer yes or no.\", \"check\": \"equals\", \"expected\": \"no\", \"segment\": \"returns\"}\n{\"id\": \"order-1\", \"input\": \"Which order number is in: 'where is A1042'?\", \"check\": \"contains\", \"expected\": \"A1042\", \"segment\": \"orders\"}\n"
@@ -425,7 +425,7 @@
    "leaves_the_machine": "nothing",
    "can_change": "nothing",
    "who_approves": "you",
-   "reading_it": "Exit 2 on a small set means nothing was proven either way; look at `rules.vetoed_by` and the lost cases. Exit 2 is also what you get when a case is missing from one side (`unanswered` above 0, `rules.missing_must_pass`): a release script must stop on that. Never report exit 2 as a pass. Say how many versions you tried with --candidates. --receipt out.json writes the answer as a record: unsigned, your own claim, and it says so.",
+   "reading_it": "Exit 2 on a small set means nothing was proven either way; `next` says how many cases to add, while `cases_needed` is only the smallest set that could ever settle it; look at `rules.vetoed_by` and the lost cases. Exit 2 is also what you get when a case is missing from one side (`unanswered` above 0, `rules.missing_must_pass`): a release script must stop on that. Never report exit 2 as a pass. Say how many versions you tried with --candidates. --receipt out.json writes the answer as a record: unsigned, your own claim, and it says so.",
    "run": "margin-referee check before.jsonl after.jsonl --scorer passed --rules rules.json",
    "example_files": {
     "before.jsonl": "{\"input\": \"row with no name\", \"dataset_record_id\": \"blank-name\", \"output\": \"held for a person\", \"scores\": {\"passed\": 1}}\n{\"input\": \"row already paid\", \"dataset_record_id\": \"already-paid\", \"output\": \"reminder sent\", \"scores\": {\"passed\": 0}}\n",
@@ -436,6 +436,11 @@
    "exit_codes": "0 holds up · 1 got worse · 2 too close to call · 3 input refused",
    "what": "a second opinion on two experiments you already scored (Braintrust export or bt:<experiment id>; LangSmith export or ls:<experiment id or name>; Langfuse export or lf:<experiment name>; Inspect logs; MLflow results tables; promptfoo results; DeepEval test runs); runs nothing, spends nothing",
    "options": [
+    {
+     "name": "--json",
+     "required": false,
+     "help": "the report on stdout is JSON already, with or without this"
+    },
     {
      "name": "baseline",
      "required": true,
@@ -817,6 +822,11 @@
      "help": "a field that is allowed to differ, as the report names it, or \"layout\" to skip the same answers written another way (repeatable)"
     },
     {
+     "name": "--accepted",
+     "required": false,
+     "help": "misses you live with, one a line, copied from the report (start with an empty file). A line that starts with # is a note: say why. Each line is for one saved answer as it is written now, so the same miss in another answer still exits 1"
+    },
+    {
      "name": "--timeout",
      "required": false,
      "help": ""
@@ -857,7 +867,7 @@
     {
      "name": "cases",
      "required": false,
-     "help": "correct inputs and your own planted cases, JSON lines (see the README)"
+     "help": "correct inputs and your own planted cases, JSON lines (described above)"
     },
     {
      "name": "--run",
@@ -887,7 +897,7 @@
     {
      "name": "--generate",
      "required": false,
-     "help": "the most cases to make from your correct inputs (default 20, 0 for none)"
+     "help": "how many cases to make from your correct inputs (default 20, 0 for none). With --against, all of last time's run again, and one of any kind it never saw"
     },
     {
      "name": "--only",
@@ -950,12 +960,12 @@
    "name": "forecast",
    "question": "Is this comparison worth paying for, or will it end too close to call?",
    "when": "Before any paid run (`replay`, or your own eval runs for `check`). It decides whether to spend. It never decides whether to ship.",
-   "needs": "how many cases you have. Better: two scored runs of the version you use now, so the pass rate and the noise are measured and not assumed",
+   "needs": "how many cases you have, or your case file (its pass rate is read when its rows are scored; name the score with --scorer). Better: two scored runs of the version you use now, so the pass rate and the noise are measured and not assumed",
    "cost": "free, no key",
    "leaves_the_machine": "nothing",
    "can_change": "nothing",
    "who_approves": "you",
-   "reading_it": "`clear_if_as_good` is the chance of a clear answer when the change is truly as good. Low: add cases (`cases_for_80_percent`), or skip the run and keep what you have. You may skip a run on this. You may never report it as holds up, whatever the number. During a paid run, `replay --stop-below auto` stops when a clear answer has become unlikely, at a level it learns from your own finished runs; that ends as too close to call.",
+   "reading_it": "`clear_if_as_good` is the chance of a clear answer when the change is truly as good. Low: add cases (`cases_for_80_percent`), or skip the run and keep what you have. With --test-cost and --saves-monthly it also declines a test that takes over 3 months to pay back; a model that is being shut down is tested anyway. You may skip a run on this. You may never report it as holds up, whatever the number. During a paid run, `replay --stop-below auto` stops when a clear answer has become unlikely, at a level it learns from your own finished runs; that ends as too close to call.",
    "run": "margin-referee forecast 500 --base 0.9 --changed 0.05 --json",
    "example_exits": 0,
    "exit_codes": "0 a clear answer is likely enough · 1 it is not: add cases or skip the run · 2 it could not be worked out",
@@ -972,9 +982,19 @@
      "help": "two scored runs on cases like these, best of all two runs of the version you have now: measures the pass rate and how many results change, instead of assuming them"
     },
     {
+     "name": "--test-cost",
+     "required": false,
+     "help": "what running the test would cost"
+    },
+    {
+     "name": "--saves-monthly",
+     "required": false,
+     "help": "what the change would save a month if it holds up. With --test-cost: not worth it when the test takes more than 3 months to pay back"
+    },
+    {
      "name": "--scorer",
      "required": false,
-     "help": "the score to read in --from (default passed)"
+     "help": "the score to read in --from, and in the case file when its rows are scored (default passed)"
     },
     {
      "name": "--threshold",
@@ -1412,8 +1432,19 @@
    "run": "margin-referee skill --write .claude/skills/margin",
    "example_exits": 0,
    "exit_codes": "0 printed or written · 2 the folder could not be written",
-   "what": "instructions for an agent that runs a company: what Margin can do and how to choose (free, offline)",
+   "what": "instructions for an agent that runs a company (free, offline)",
    "options": [
+    {
+     "name": "page",
+     "required": false,
+     "help": "",
+     "choices": [
+      "on-this-machine",
+      "our-margin-page",
+      "tester",
+      "with-an-account"
+     ]
+    },
     {
      "name": "--write",
      "required": false,

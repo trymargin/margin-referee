@@ -51,7 +51,7 @@ LOOK_AGAIN = 90
 #: The most of any one list the plain answer prints. --json has all of them.
 SHOWN = 5
 #: What a case line may say about itself. None of it is sent to the job.
-_ABOUT = ("id", "should", "input_was", "item", "note", "_kind", "_turn")
+_ABOUT = ("id", "should", "input_was", "item", "note", "_kind", "_turn", "_rows")
 
 _ID = re.compile(r"(?i:(?<![a-z])(?:id|no|number|num|code|sku|ref)(?![a-z]))|#|(?:Id|No|Number)$")
 _NAMED = re.compile(r"name|customer|client|supplier|vendor|item|product|description", re.I)
@@ -106,7 +106,8 @@ def _odd(k: str, v: Any) -> Iterator[tuple[str, Any, tuple]]:
 
 
 def _list_problems(rows: list[dict], pick: int) -> Iterator[tuple[str, str, list, int, tuple]]:
-    """One of each problem, each on one row: (field, change, the new list, which row, may see)."""
+    """Each problem once on one row, then once on two rows: (field, change, the new list, which row,
+    may see). A job that names the first row it left out and stops there passes every case with one."""
     found: dict = defaultdict(list)
     for i, row in enumerate(rows):
         for k, v in row.items():
@@ -115,6 +116,11 @@ def _list_problems(rows: list[dict], pick: int) -> Iterator[tuple[str, str, list
     for n, (change, spots) in enumerate(found.items()):
         i, k, new, may = spots[(pick + n) % len(spots)]
         yield k, change, [*rows[:i], {**rows[i], k: new}, *rows[i + 1:]], i, may
+        if other := next((s for s in [*spots[(pick + n) % len(spots):], *spots] if s[0] != i), None):
+            j, k2, new2, _ = other
+            both = {i: {**rows[i], k: new}, j: {**rows[j], k2: new2}}
+            yield k, f"{change}, in two rows", [both.get(x, r) for x, r in enumerate(rows)], (
+                min(i, j), max(i, j)), may
     yield "row", "the same row twice", [*rows, dict(rows[pick % len(rows)])], len(rows), ANY
 
 
@@ -127,7 +133,8 @@ def generated(case: dict) -> list[dict]:
     cases = []
     for field, change, new, item, may in made:
         name = re.sub(r"[^\w.\[\]]+", "-", f"{field}-{change}")
-        cases.append({**case, "output": new, "item": item, "should": may,
+        both = item if isinstance(item, tuple) else (item,)
+        cases.append({**case, "output": new, "item": both[-1], "_rows": both, "should": may,
                       "input_was": "correct" if isinstance(out, list) else "misread",
                       "note": f"{field}: {change}", "_kind": change,
                       "id": f"{case['id']}/{name}/{_sha(new)[:6]}"})
@@ -242,13 +249,21 @@ def watch(todo: list[dict], command: str, timeout: float) -> list[list[dict]]:
             raise ValueError(f"the job printed a line after \"done\": {line[:120]}")
         if isinstance(v, dict) and "done" in v:
             if type(v["done"]) is not int or v["done"] != len(todo):
-                raise ValueError(f"the job says it read {str(v['done'])[:40]} cases of {len(todo)}")
+                raise ValueError(f"the job says it read {str(v['done'])[:40]} cases of {len(todo)}. \"done\" is how "
+                                 "many cases it read from stdin, one a line, not how many it finished")
             done = True
             continue
         if not isinstance(v, dict) or "row" not in v or "seen" not in v:
             raise ValueError("the job printed a line that is not "
                              f"{{\"row\": 1000, \"seen\": \"warned\"}}: {line[:120]}")
         k, i, seen, text = v["row"], v.get("item"), v["seen"], v.get("text", "")
+        if type(k) is int and k in number and "item" not in v and (k, None) not in slots:
+            if seen is not None:
+                raise ValueError("the job answered a row or item it was not given: this case is a list, so "
+                                 f'say which row of it, from 0, as "item": {line[:120]}')
+            for spot in [s for s in slots if s[0] == k and not slots[s]]:   # the job failed on the whole list
+                slots[spot] = {"item": spot[1], "seen": None, "text": ""}
+            continue
         if type(k) is not int or type(i) not in (int, type(None)) or (k, i) not in slots:
             raise ValueError(f"the job answered a row or item it was not given: {line[:120]}")
         if slots[k, i]:
@@ -280,7 +295,7 @@ def _verdict(case: dict, slots: list[dict]) -> tuple[str, list[dict]]:
         return "missed" if gone else "not run" if not ran else "flagged" if said else "clean", gone
     bad = []
     for s, never in zip(slots, unsaid):
-        mine = s["item"] == case["item"]
+        mine = s["item"] in case.get("_rows", (case["item"],))   # each row that went wrong must be told
         if never and mine and MISSING in may:
             bad.append({**s, "text": UNSAID})
         elif s["seen"] is not None and s["seen"] not in (may if mine else ANY):
@@ -349,8 +364,24 @@ def report(name: str, right: list[dict], mine: list[dict], command: str, *, gene
             raise ValueError(f"nothing was replayed: {only!r} is no longer made from its correct "
                              "input, or that input does not go through clean")
     else:
-        keep = {*past, *accept}   # what was tried last time is tried again first
-        made = sorted(pool, key=lambda g: (g["id"] not in keep, g["_turn"], _sha(g["id"])))[:max(generate, 0)]
+        # Everything tried last time goes again, or the two runs could not be compared. Then new ones up to the
+        # limit, one of each kind first: a kind left out now would look like news in the next, unchanged run.
+        # A newer version makes kinds the last report never saw, and you add inputs: one of each such kind, and
+        # one from each new input, goes on top of a full list.
+        turn, kinds = sorted(pool, key=lambda g: (g["_turn"], _sha(g["id"]))), {}
+        if generate >= len({g["_kind"] for g in turn}):   # a smaller limit was asked for: it holds
+            for g in turn:
+                kinds.setdefault(g["_kind"], g["id"])
+            turn.sort(key=lambda g: g["id"] not in kinds.values())
+        made = [g for g in turn if g["id"] in past or g["id"] in accept] if generate > 0 else []
+        room = max(generate - len(made), 0)
+        had = {g["_kind"] for g in made}
+        new = [g for g in turn if g not in made]
+        made += new[:room] + ([g for g in new[room:] if g["id"] == kinds.get(g["_kind"]) and g["_kind"] not in had]
+                              if past else [])
+        for c in clean if past and kinds else []:   # kinds is empty when a small limit was asked for
+            if c["id"] not in past and not any(g["id"].startswith(c["id"] + "/") for g in made):
+                made += [g for g in turn if g["id"].startswith(c["id"] + "/")][:1]
     if clash := {c["id"] for c in made} & {c["id"] for c in [*right, *mine]}:
         raise ValueError(f"two cases have the id {min(clash)!r}")
     planted = [*mine, *made]

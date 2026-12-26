@@ -492,6 +492,9 @@ margin-referee job packing --jobs jobs.jsonl      # one job, while you work on i
 margin-referee job --jobs jobs.jsonl --json       # all of them, before a release
 ```
 
+`margin-referee skill --write FOLDER` also writes `release-check.sh`, which runs all of them from your release
+script: it stops on 1 and 2, and only a clean run becomes the report the next one is compared with.
+
 A job with no cases, or one that was in the last report and is gone from the file, exits 2, so a job
 nobody tests cannot look clean. If any job exits 1, the whole run does. `last_ran` is the day each job
 last ran; for one that could not run now, it comes from the report you pass to `--against`.

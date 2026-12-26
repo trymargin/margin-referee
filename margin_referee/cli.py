@@ -43,7 +43,7 @@ import os
 import pathlib
 import sys
 
-from margin_referee import cases as cases_mod
+from margin_referee import __version__, cases as cases_mod
 from margin_referee import feedback, forecast, leak, mistakes_cli, retiring
 from margin_referee import decide as decide_mod
 from margin_referee import endpoints, flags, labels, marks, replay, stats
@@ -125,12 +125,13 @@ def _fit_plain(out: dict) -> str:
     the first blocker in plain words."""
     first = next((x["says"] for x in out["lines"] if x["kind"] == "blocker"), "")
     return f"{out['lead']}" + (f": {first}" if first else "") + (
-        "" if out["blockers"] else f" ({out['graded']} cases, ready to replay)")
+        "" if out["blockers"] else f" ({out['graded']} cases, ready to replay)" if out["ready"] else
+        " for these scores; there are no inputs here to replay")
 
 
 def _fit(a) -> int:
-    """The old size fields, unchanged, plus the check-up: what, if anything, blocks a verdict on
-    this suite. 0 when nothing blocks, 2 when something does (a suite too small included)."""
+    """The size fields and the check-up: what, if anything, blocks a verdict on this suite. ``ready``
+    is true only when nothing does, and ``needed`` is the size at the pass rate the results show. 0 when nothing blocks, 2 when something does (a suite too small included)."""
     from margin_referee import checkup
     path = pathlib.Path(a.file)
     if not path.is_file():
@@ -139,9 +140,8 @@ def _fit(a) -> int:
     text = path.read_text()
     parsed = cases_mod.parse(text)
     n = len(parsed.cases)
-    need = stats.smallest_suite(a.baseline_rate, candidates=a.candidates)
-    out = {"graded": n, "ungraded": len(parsed.ungraded), "needed": need,
-           "ready": n >= need,
+    out = {"graded": n, "ungraded": len(parsed.ungraded),
+           "needed": stats.smallest_suite(a.baseline_rate, candidates=a.candidates),
            "losses_absorbed": stats.losses_absorbed(n, a.baseline_rate, a.candidates),
            "ungraded_examples": parsed.ungraded[:5]}
     read = dict(scorer=a.scorer, threshold=a.threshold, run_suffix=a.run_suffix)
@@ -155,6 +155,9 @@ def _fit(a) -> int:
     out.update(checkup.checkup(parsed.cases, results, expected=expected,
                                baseline_rate=a.baseline_rate, candidates=a.candidates,
                                baseline_model=a.baseline_model, critical=tuple(a.critical or ())))
+    if parsed.cases:
+        out.update(checkup.size_fields(out["lines"]))
+    out["ready"] = bool(parsed.cases) and not out["blockers"]
     if not parsed.cases and out["results"]:
         out["note"] = ("no row in this file has an input, so graded, needed and ready describe a "
                        "replay of it, which cannot run; for these scores read lead and lines")
@@ -352,7 +355,7 @@ def _report(v: dict) -> None:
     if bar:
         here = allows is not None and bar["max_drop_points"] is None
         bar_line = (f"Bar: {bar['says']}"
-                    + (f"; here a drop of at most {abs(allows):g} points" if here else "") + "\n")
+                    + (f"; here a drop of at most {abs(allows):g} points" if here else "") + "\n" + decide_mod.groups_line(v))
     # the answer stays the last line, and Next stays the first
     m = v.get("margin")
     margin_line = f"Margin: {m['why']} ({m['note']})\n" if m else ""
@@ -1019,7 +1022,7 @@ def _start(a) -> int:
         print(f"start needs a folder, and {a.folder!r} is not one", file=sys.stderr)
         return 2
     found = start.look(root)
-    found["next"] = start.next_step(found)
+    found["next"], found["tool"] = start.next_step(found), f"margin-referee {__version__}"
     print(json.dumps(found, indent=1))
     print(f"NEXT: {found['next']}", file=sys.stderr)
     return 0
@@ -1029,7 +1032,7 @@ def _skill(a) -> int:
     """The agent skill this package ships: printed, or written to a folder with its references."""
     here = pathlib.Path(__file__).with_name("skill")
     if not a.write:
-        print((here / "SKILL.md").read_text(encoding="utf-8"))
+        print((here / f"{a.page or 'SKILL'}.md").read_text(encoding="utf-8"))
         return 0
     out = pathlib.Path(a.write)
     out.mkdir(parents=True, exist_ok=True)
@@ -1065,6 +1068,7 @@ def _suggest(a) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="margin-referee", description=__doc__.splitlines()[0])
+    ap.add_argument("--version", action="version", version=f"margin-referee {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     st = sub.add_parser("start", help="what this repository has to check a change with, and the "
                         "next command (free, reads files only)")
@@ -1194,12 +1198,12 @@ def main(argv=None) -> int:
                    help="how many caller models or tool lists you plan to try on these cases")
     c = sub.add_parser("check", help="a second opinion on two experiments you already scored "
                        "(Braintrust export or bt:<experiment id>; LangSmith export or "
-                       "ls:<experiment id or name>; Langfuse export or lf:<experiment name>; "
-                       "Inspect logs; MLflow results tables; "
+                       "ls:<experiment id or name>; Langfuse export or lf:<experiment name>; Inspect logs; MLflow results tables; "
                        "promptfoo results; DeepEval test runs); runs nothing, spends nothing",
                        epilog="exit codes: 0 holds up (with or without a cost saving), 1 got "
                               "worse, 2 too close to call or not enough evidence, 3 the input "
                               "was refused (nothing judged)")
+    c.add_argument("--json", action="store_true", help="the report on stdout is JSON already, with or without this")
     c.add_argument("baseline", help="the current model's experiment")
     c.add_argument("candidate", nargs="?",
                    help="the candidate's experiment (with --source promptfoo it may be left out "
@@ -1441,9 +1445,9 @@ def main(argv=None) -> int:
         p.add_argument("--receipt", metavar="OUT.json",
                        help="also write the verdict as an UNSIGNED receipt (in-toto Statement in "
                             "a DSSE envelope, assuranceLevel self-run)")
-    sk = sub.add_parser("skill", help="instructions for an agent that runs a company: what Margin "
-                        "can do and how to choose (free, offline)",
+    sk = sub.add_parser("skill", help="instructions for an agent that runs a company (free, offline)",
                         epilog="exit codes: 0 printed or written, 2 the folder could not be written")
+    sk.add_argument("page", nargs="?", choices=["on-this-machine", "our-margin-page", "tester", "with-an-account"])
     sk.add_argument("--write", metavar="FOLDER",
                     help="write SKILL.md and its reference files here instead of printing SKILL.md, "
                          "replacing older copies (Claude Code: .claude/skills/margin)")

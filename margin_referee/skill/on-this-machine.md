@@ -67,7 +67,7 @@ Also: `--limit`, `--any-price`, `--in-out`, `--cached`
 
 Exit: 0 ready · 2 not ready
 
-`needed` is the number of cases a holds-up answer takes. A smaller set can still show that a change got worse.
+`ready` is true only when nothing blocks a verdict. `needed` is the number of cases a holds-up answer takes. A smaller set can still show that a change got worse.
 
 ```sh
 margin-referee fit cases.jsonl   # exits 2 on the files below
@@ -152,7 +152,7 @@ Needs: two result files. `input` must be present and different on every row: it 
 
 Exit: 0 holds up · 1 got worse · 2 too close to call · 3 input refused
 
-Exit 2 on a small set means nothing was proven either way; look at `rules.vetoed_by` and the lost cases. Exit 2 is also what you get when a case is missing from one side (`unanswered` above 0, `rules.missing_must_pass`): a release script must stop on that. Never report exit 2 as a pass. Say how many versions you tried with --candidates. --receipt out.json writes the answer as a record: unsigned, your own claim, and it says so.
+Exit 2 on a small set means nothing was proven either way; `next` says how many cases to add, while `cases_needed` is only the smallest set that could ever settle it; look at `rules.vetoed_by` and the lost cases. Exit 2 is also what you get when a case is missing from one side (`unanswered` above 0, `rules.missing_must_pass`): a release script must stop on that. Never report exit 2 as a pass. Say how many versions you tried with --candidates. --receipt out.json writes the answer as a record: unsigned, your own claim, and it says so.
 
 ```sh
 margin-referee check before.jsonl after.jsonl --scorer passed --rules rules.json   # exits 1 on the files below
@@ -175,7 +175,7 @@ margin-referee check before.jsonl after.jsonl --scorer passed --rules rules.json
 {"rules": [{"type": "must_pass", "cases": ["blank-name", "already-paid"]}]}
 ```
 
-Also: `--threshold`, `--source`, `--baseline-provider`, `--candidate-provider`, `--langfuse-project`, `--forced`, `--candidates`, `--also-at`, `--traffic`, `--labels`, `--flagged`, `--critical`, `--judge-false-pass-rate`, `--no-default-rules`, `--second-scorer`, `--judge-tpr`, `--judge-tnr`, `--judge-model`, `--baseline-model`, `--candidate-model`, `--price`, `--max-drop`, `--receipt`
+Also: `--json`, `--threshold`, `--source`, `--baseline-provider`, `--candidate-provider`, `--langfuse-project`, `--forced`, `--candidates`, `--also-at`, `--traffic`, `--labels`, `--flagged`, `--critical`, `--judge-false-pass-rate`, `--no-default-rules`, `--second-scorer`, `--judge-tpr`, `--judge-tnr`, `--judge-model`, `--baseline-model`, `--candidate-model`, `--price`, `--max-drop`, `--receipt`
 
 ## margin-referee judge
 
@@ -270,7 +270,7 @@ for line in sys.stdin:  # replace the test below with a call to your own check
     print(json.dumps({"row": r["row"], "passed": r["input"]["total"] in r["output"]}))
 ```
 
-Also: `--ignore`, `--timeout`, `--json`
+Also: `--ignore`, `--accepted`, `--timeout`, `--json`
 
 ## margin-referee job
 
@@ -324,17 +324,17 @@ Also: `--within`
 
 **Is this comparison worth paying for, or will it end too close to call?** Before any paid run (`replay`, or your own eval runs for `check`). It decides whether to spend. It never decides whether to ship.
 
-Needs: how many cases you have. Better: two scored runs of the version you use now, so the pass rate and the noise are measured and not assumed · Costs: free, no key
+Needs: how many cases you have, or your case file (its pass rate is read when its rows are scored; name the score with --scorer). Better: two scored runs of the version you use now, so the pass rate and the noise are measured and not assumed · Costs: free, no key
 
 Exit: 0 a clear answer is likely enough · 1 it is not: add cases or skip the run · 2 it could not be worked out
 
-`clear_if_as_good` is the chance of a clear answer when the change is truly as good. Low: add cases (`cases_for_80_percent`), or skip the run and keep what you have. You may skip a run on this. You may never report it as holds up, whatever the number. During a paid run, `replay --stop-below auto` stops when a clear answer has become unlikely, at a level it learns from your own finished runs; that ends as too close to call.
+`clear_if_as_good` is the chance of a clear answer when the change is truly as good. Low: add cases (`cases_for_80_percent`), or skip the run and keep what you have. With --test-cost and --saves-monthly it also declines a test that takes over 3 months to pay back; a model that is being shut down is tested anyway. You may skip a run on this. You may never report it as holds up, whatever the number. During a paid run, `replay --stop-below auto` stops when a clear answer has become unlikely, at a level it learns from your own finished runs; that ends as too close to call.
 
 ```sh
 margin-referee forecast 500 --base 0.9 --changed 0.05 --json
 ```
 
-Also: `--from`, `--scorer`, `--threshold`, `--candidates`, `--max-drop`, `--at-least`
+Also: `--from`, `--test-cost`, `--saves-monthly`, `--scorer`, `--threshold`, `--candidates`, `--max-drop`, `--at-least`
 
 ## margin-referee feedback
 

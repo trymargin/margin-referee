@@ -53,7 +53,7 @@ Done when each job, claim and request has a line.
 
 Run every free row that matches and touches a person or money, worst consequence first. For each capability you skip, write one line saying why. Skip anything that needs data you would have to make up.
 
-Exact commands, input shapes with small examples, and exit codes: `on-this-machine.md`, beside this file. Read the entries you chose before running them. What an account adds: `with-an-account.md`. All of it as data: `catalogue.json`. Missing one? https://trymargin.io/skill/on-this-machine.md, and so on.
+Exact commands, input shapes with small examples, and exit codes: `on-this-machine.md`, beside this file, or `margin-referee skill on-this-machine` if you see no file. Read the entries you chose before running them. What an account adds: `with-an-account.md`. All of it as data: `catalogue.json`. Missing one? https://trymargin.io/skill/on-this-machine.md, and so on.
 
 ```sh
 uv venv .margin/venv && uv pip install --python .margin/venv/bin/python margin-referee margin-meter   # or pip install
@@ -76,7 +76,7 @@ For cases with a right answer to compare, such as a sum, use `check` on two scor
 
 ## 5. Act on what you find
 
-Fix the cause. A rule that says what may go out (the approved wording, filled in from the record) holds better than a list of forbidden words. Run the same command again, and look for harm the fix did: correct input that is now refused, or a check so strict that everything waits for a person. If you can start a fresh agent, have it attack the change without telling it why you made it. An author's own tests miss what the author missed.
+Fix the cause. A rule that says what may go out (the approved wording, filled in from the record) holds better than a list of forbidden words. Run the same command again, and look for harm the fix did: correct input that is now refused, or a check so strict that everything waits for a person. An author's own tests miss what the author missed: before a big change goes out, start a fresh agent on a clean copy with `tester.md` (beside this file) and the diff, and nothing about why you made it. What it finds and you confirm becomes a planted case, for good.
 
 Findings about the past (a message sent twice, a promise with nothing behind it) go to your owner with the run ids.
 
@@ -84,7 +84,7 @@ When Margin itself is wrong, confusing, slow or raises a false alarm, write one 
 
 ## 6. Leave it running
 
-Copy `our-margin-page.md` to `MARGIN.md` and answer its questions. Put each command in a step that already runs (the test script, the release script, the checklist for adding a job) so the exit code does the remembering. Come back when one of those events happens. No schedule without a reason.
+Copy `our-margin-page.md` to `MARGIN.md` and answer its questions. Put each command in a step that already runs (the test script, the release script, the checklist for adding a job) so the exit code does the remembering. For your jobs, `release-check.sh` beside this file does it: call it from your release script. It stops on 1 and on 2, and keeps the last clean report to compare with. Come back when one of those events happens. No schedule without a reason.
 
 You may change how this company uses Margin: other cases, other triggers, fewer commands. You may never loosen a check, drop a case or add to the accepted list in order to get a pass.
 

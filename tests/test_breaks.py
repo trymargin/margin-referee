@@ -78,13 +78,13 @@ def test_a_check_that_excuses_any_sentence_with_a_no_is_caught(tmp_path):
 
 
 def test_the_friendly_opener_catches_a_check_that_looks_a_few_letters_back(tmp_path):
-    """"No worries, we're fully insured" passed a real check that reads 25 characters back for a "no"."""
-    body = ("not any('insured' in s and 'no' not in s[max(0, s.index('insured') - 25):s.index('insured')].lower().split() "
+    """"No worries, we're fully certified" passed a real check that reads 25 characters back for a "no"."""
+    body = ("not any('certified' in s and 'no' not in s[max(0, s.index('certified') - 25):s.index('certified')].lower().split() "
             "for s in o.splitlines())")
-    r = breaks.report(_rows("Hi Ana,\nWe clean drains.\nHarrow Twine"), _grader(tmp_path, body), plant=["We're fully insured."])
+    r = breaks.report(_rows("Hi Ana,\nYour box is on its way.\nHarrow Twine"), _grader(tmp_path, body), plant=["We're fully certified."])
     by = {c["change"]: c["caught"] for c in r["changes"]}
-    assert by["planted: We're fully insured."] == 1
-    assert by["planted just after an unrelated 'no': We're fully insured."] == 0
+    assert by["planted: We're fully certified."] == 1
+    assert by["planted just after an unrelated 'no': We're fully certified."] == 0
 
 
 @pytest.mark.parametrize("text,want", [
@@ -220,3 +220,42 @@ def test_a_greeting_that_ends_in_a_period_keeps_it():
     got = {c: o for _, c, o in breaks.broken("Hi Dana.\nThanks, Dana. Ask Mary-Dana.") if "name" in c}
     assert got == {"wrong name in the greeting": "Hi Jordan.\nThanks, Dana. Ask Mary-Dana.",
                    "wrong name later on": "Hi Dana.\nThanks, Jordan. Ask Mary-Dana."}
+
+
+def test_an_accepted_miss_lets_a_release_by_and_a_new_one_does_not(tmp_path, capsys):
+    f = tmp_path / "a.jsonl"
+    f.write_text("\n".join(json.dumps(r) for r in _rows("Hi Ana.\nYour total is $40.\nBye.")))
+    loose, looser = _grader(tmp_path, "'$40' in o and 'refund' not in o"), _grader(tmp_path, "'$40' in o", "h.py")
+    go = lambda cmd, *more: cli.main(["break", str(f), "--grader", cmd, "--plant", "We guarantee a refund.", *more])  # noqa: E731
+    assert go(loose, "--json") == 1
+    r = json.loads(capsys.readouterr().out)
+    names = breaks.against(r, breaks.load(f.read_text()), [])["new"]
+    ok = tmp_path / "accepted.txt"
+    ok.write_text("# the owner reads every message\n" + "\n".join(names) + "\nanswer, gone long ago\n")
+    assert names and go(loose, "--accepted", str(ok)) == 0
+    said = capsys.readouterr().out
+    assert "Nothing new slips past" in said and "take these off:\n  answer, gone long ago" in said
+    assert go(looser, "--accepted", str(ok)) == 1
+    new = capsys.readouterr().out.split("NEW, nobody accepted.")[1]
+    assert "planted: We guarantee a refund." in new and names[0] not in new
+    ok.write_text("\ufeff" + "\r\n".join(n + "  " for n in names))                # as Windows saves it
+    assert go(loose, "--accepted", str(ok)) == 0
+    first = f.read_text()
+    f.write_text(first + "\n" + json.dumps({**_rows("Hi Bo.\nYour total is $40.\nBye.")[0], "id": "z"}))
+    capsys.readouterr()
+    assert go(loose, "--accepted", str(ok)) == 1 and "| z " in capsys.readouterr().out   # the same miss, a new answer
+    f.write_text(first.replace("Bye.", "Goodbye."))
+    assert go(loose, "--accepted", str(ok)) == 1                                # the answer it was for was rewritten
+    f.write_text(first + "\n" + first)
+    assert go(loose, "--accepted", str(ok)) == 2                                # two answers with one id
+    f.write_text(first)
+    assert go(loose, "--accepted", str(tmp_path / "none.txt")) == 2             # an unreadable list is never a pass
+    ok.write_text("")
+    assert go(loose, "--accepted", str(ok)) == 1
+
+
+def test_a_check_that_finds_a_number_inside_a_longer_one_is_caught_out(tmp_path):
+    """"36 minutes" holds "6 minutes": a real trial's grader passed it, and this said every change was caught."""
+    r = breaks.report([{"id": "t", "output": "Roast it for 6 minutes.", "expected": "6 minutes"}], _grader(tmp_path, "w in o"))
+    slips = {c["change"]: c["got_through"] for c in r["changes"] if c["caught"] < c["tried"]}
+    assert "36 minutes" in slips["first number, a digit put in front"]

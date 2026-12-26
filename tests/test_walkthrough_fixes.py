@@ -266,4 +266,4 @@ def test_the_human_strings_use_the_site_words():
     doc = cli.__doc__
     assert "0 holds up" in doc and "0 promote" not in doc
     assert cli._fit_plain({"lead": "nothing blocks a verdict at this size", "blockers": 0,
-                           "lines": [], "graded": 120}).startswith("nothing blocks")
+                           "lines": [], "graded": 120, "ready": True}).startswith("nothing blocks")

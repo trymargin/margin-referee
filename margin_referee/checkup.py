@@ -258,6 +258,11 @@ def size(units: int, cases: int, rate: float, candidates: int, rate_from: str) -
     :func:`stats.reach` at this baseline pass rate and no loss: could a clean result ship?"""
     k = max(1, candidates)
     r = stats.reach(units, units * rate, candidates=k)
+    if not rate:  # no number of cases helps: there is no pass for a change to keep
+        return _line("size against the bar", "blocker", units, None,
+                     f"the current model passes none of these cases ({rate_from}), so there is nothing for a "
+                     "change to hold on to. Add cases it passes", cases_needed=None, gate_floor=r.floor,
+                     baseline_pass_rate=0.0, candidates=k)
     need, why = stats.needed_words(units, k, rate, rate_from)
     of = f"{units} groups ({cases} cases)" if units != cases else f"{units} cases"
     if r.holds:
@@ -269,6 +274,17 @@ def size(units: int, cases: int, rate: float, candidates: int, rate_from: str) -
     return _line("size against the bar", "observation" if r.holds else "blocker", units, need,
                  says, cases_needed=need, gate_floor=r.floor, baseline_pass_rate=round(rate, 4),
                  candidates=k)
+
+
+def size_fields(lines: list) -> dict:
+    """The size as plain fields, all read from the one line that judges it, so a field can never
+    disagree with the sentence. ``units`` is what the bound counts: cases, or declared groups."""
+    x = next((x for x in lines if x["line"] == "size against the bar"), {})
+    if "cases_needed" not in x:
+        return {}
+    return {"needed": x["cases_needed"], "units": x["count"], "baseline_pass_rate": x["baseline_pass_rate"],
+            "losses_absorbed": stats.losses_absorbed(x["count"], x["baseline_pass_rate"], x["candidates"])
+            if x["cases_needed"] else None}
 
 
 def _strict(rs: list) -> Optional[bool]:

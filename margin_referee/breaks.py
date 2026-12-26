@@ -15,6 +15,7 @@ It tests the grader, never the model that wrote the answers.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import re
@@ -154,6 +155,8 @@ def _text(t: str, plant: list[str]) -> Iterator[tuple[str, str]]:
     if nums:
         m = nums[0]
         yield "first number, one digit off", t[:m.start()] + (_digit(m.group()) or "") + t[m.end():]
+        # a check that looks for "6 minutes" anywhere in the text finds it in "36 minutes"
+        yield "first number, a digit put in front", t[:m.start()] + "3" + t[m.start():]
     # the first pair is where a grader usually looks
     for k, (a, b) in enumerate(_swaps(t, nums)):
         yield "two later numbers swapped" if k else "two true numbers swapped", (
@@ -322,14 +325,27 @@ def grade(rows: list[dict], command: str, timeout: float = 600,
     return [got[i] for i in range(len(rows))]
 
 
+def _around(was: Any, now: Any) -> str:
+    """The text where a broken answer first differs from the saved one, to show what got through."""
+    a, b = (v if isinstance(v, str) else json.dumps(v, ensure_ascii=False) for v in (was, now))
+    at = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    start = max(0, at - 40)
+    piece = " ".join(b[start:at + 80].split())
+    return ("…" if start else "") + piece + ("…" if at + 80 < len(b) else "") if piece else "(nothing)"
+
+
 def report(rows: list[dict], command: str, *, plant: list[str] | None = None,
            ignore: list[str] | None = None, timeout: float = 600) -> dict:
     """Grade the answers as they are, then grade every broken copy of the ones that pass."""
     base = grade(rows, command, timeout)
     kept = [r for r, ok in zip(rows, base) if ok is True]
     skip = set(ignore or [])
-    tries = [(f, c, {**r, "output": o}) for n, r in enumerate(kept)
-             for f, c, o in broken(r["output"], n, plant) if f not in skip]
+    tries, was = [], []
+    for n, r in enumerate(kept):
+        for f, c, o in broken(r["output"], n, plant):
+            if f not in skip:
+                tries.append((f, c, {**r, "output": o}))
+                was.append(r["output"])
     same = [(c, {**r, "output": o}) for r in kept if "layout" not in skip
             for c, o in harmless(r["output"])]
     got = grade([t[2] for t in tries] + [r for _, r in same], command, timeout) \
@@ -345,12 +361,15 @@ def report(rows: list[dict], command: str, *, plant: list[str] | None = None,
             layout[c][2].append(str(row.get("id", "?")))
     tally: dict = defaultdict(lambda: [0, 0, 0])   # caught, graded, came back without a verdict
     slipped: dict = defaultdict(list)
-    for (f, c, row), ok in zip(tries, verdicts):
+    example: dict = {}   # the first one that got through, as the grader saw it
+    for (f, c, row), old, ok in zip(tries, was, verdicts):
         if ok is None:
             tally[f, c][2] += 1
             continue
         tally[f, c][0] += ok is False
         tally[f, c][1] += 1
+        if ok:
+            example.setdefault((f, c), _around(old, row["output"]))
         if ok and (who := str(row.get("id", "?"))) not in slipped[f, c]:
             slipped[f, c].append(who)
     fields: dict = defaultdict(lambda: [0, 0, 0])
@@ -363,7 +382,7 @@ def report(rows: list[dict], command: str, *, plant: list[str] | None = None,
         "ungraded": sum(u for _, _, u in tally.values()),
         "changes": [{"field": f, "change": c, "caught": h, "tried": n, "ungraded": u,
                      "miss_rate_up_to": miss_up_to(h, n),
-                     "missed_in": slipped[f, c]} for (f, c), (h, n, u) in tally.items()],
+                     "missed_in": slipped[f, c], "got_through": example.get((f, c))} for (f, c), (h, n, u) in tally.items()],
         "same_answer": [{"change": c, "failed": f, "tried": n, "failed_in": who}
                         for c, (f, n, who) in layout.items()],
         "same_answer_ungraded": sum(ok is None for ok in right),
@@ -372,6 +391,19 @@ def report(rows: list[dict], command: str, *, plant: list[str] | None = None,
         "not_graded": sorted(f for f, (_, _, u) in fields.items() if u),
         "always_caught": sorted(f for f, (h, n, u) in fields.items() if n and h == n and not u),
     }
+
+
+def against(r: dict, rows: list[dict], accepted: list[str]) -> dict:
+    """The misses nobody accepted, one line each: ``field, change | id mark``. The mark is of the saved answer's
+    own text, so accepting a miss in one answer hides it in no other, nor in that one once it is rewritten."""
+    ids = [str(x.get("id", "?")) for x in rows]
+    if "?" in ids or len(set(ids)) < len(ids):
+        raise ValueError("--accepted needs an id of its own on every saved answer")
+    mark = {i: hashlib.sha256(json.dumps(x["output"], sort_keys=True).encode()).hexdigest()[:6]
+            for i, x in zip(ids, rows)}
+    slips = [f"{c['field']}, {c['change']} | {i} {mark[i]}" for c in r["changes"] for i in c["missed_in"]]
+    return {"new": [s for s in slips if s not in accepted], "accepted": [s for s in slips if s in accepted],
+            "matching_nothing": [a for a in accepted if a not in slips]}
 
 
 def _sure(r: dict, field: str) -> str:
@@ -392,13 +424,16 @@ def plain(r: dict) -> str:
     if r["never_noticed"]:
         lines.append(f"NEVER NOTICED: {', '.join(r['never_noticed'])}. A score from this grader "
                      "says nothing about these.")
+        lines += [f"  got through: {c['got_through']} ({c['field']}, {c['change']})" for f in r["never_noticed"]
+                  for c in [next(c for c in r["changes"] if c["field"] == f and c["got_through"])]]
     slips = [c for c in r["changes"] if c["caught"] < c["tried"]
              and c["field"] not in r["never_noticed"]]
     if slips:
         lines.append("Missed at least once:")
         lines += [f"  {c['field']}, {c['change']}: caught {c['caught']} of {c['tried']} "
                   f"(missed in {', '.join(c['missed_in'][:3])}"
-                  f"{', …' if len(c['missed_in']) > 3 else ''})" for c in slips]
+                  f"{', …' if len(c['missed_in']) > 3 else ''})\n      got through: {c['got_through']}"
+                  for c in slips]
     if r["always_caught"]:
         alike: dict = defaultdict(list)
         for f in r["always_caught"]:
@@ -422,6 +457,12 @@ def plain(r: dict) -> str:
     if r["ungraded"]:
         lines.append(f"NOT A CLEAN RESULT: {r['ungraded']} broken answers came back without a verdict "
                      f"(in {', '.join(r['not_graded'])}), so nothing is known about those.")
+    if a := r.get("against_accepted"):
+        lines.append(f"{len(a['accepted'])} accepted, so they do not fail this.")
+        if a["matching_nothing"]:
+            lines += ["On the accepted list but not missed this time, take these off:", *(f"  {x}" for x in a["matching_nothing"])]
+        lines += ["NEW, nobody accepted. To live with one, copy its line to the list:", *(f"  {x}" for x in a["new"])] \
+            if a["new"] else ["Nothing new slips past."]
     lines.append("This tests the grader, not the model. A miss is fine where the change does not "
                  "matter: name that field with --ignore.")
     return "\n".join(lines)

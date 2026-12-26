@@ -185,7 +185,8 @@ def apply_segments(v: dict, segs: list) -> dict:
     not proven to hold in a release-critical segment is not enough evidence."""
     v["segments"] = segs
     shippable = v["decision"] in ("ship", "ship_if_worth_the_cost")
-    worse = [s["segment"] for s in segs if s["worse"]]
+    # the counts, because the total next to this can have gone up
+    worse = [f"{s['segment']} ({s['lost']} lost, {s['won']} fixed of {s['cases']})" for s in segs if s["worse"]]
     unproven = [s for s in segs if s.get("critical") and not s.get("holds") and not s["worse"]]
     if worse and v["decision"] != "do_not_ship":
         v["decision"], v["quality"], v["promoted"] = "do_not_ship", "worse_in_segment", False
@@ -534,6 +535,14 @@ def explain_terms(ev: Evidence, v: dict) -> dict:
             "old_fail_new_pass": [str(c) for c, b, k in ev.pairs if k >= 1 > b]}
         out["next"] = next_step(ev, {**v, **out})
     return out
+
+
+def groups_line(v: dict) -> str:
+    """Said when no case names its group: the total can rise while one kind of case falls."""
+    if v.get("segments") or v.get("decision") == "do_not_ship" or not v.get("cases"):
+        return ""
+    return ("Kinds: the cases are not split into kinds, so one kind of case could have got worse without showing here. Name each "
+            "case's kind as its \"segment\" and run it again: free, on the same results\n")
 
 
 FORCED_NEXT = ("You have to move anyway. This result does not show the candidate is worse. "

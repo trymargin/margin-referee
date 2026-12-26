@@ -9,6 +9,7 @@ Every simulated run is judged by the same bound the verdict uses (``stats.bound_
 from __future__ import annotations
 
 import json
+import math
 import pathlib
 import random
 import sys
@@ -276,7 +277,12 @@ def add_command(sub) -> None:
     p.add_argument("--from", nargs=2, dest="past", metavar=("BEFORE", "AFTER"),
                    help="two scored runs on cases like these, best of all two runs of the version you have now: measures the pass rate and how many results "
                         "change, instead of assuming them")
-    p.add_argument("--scorer", default="passed", help="the score to read in --from (default passed)")
+    p.add_argument("--test-cost", type=float, metavar="USD", help="what running the test would cost")
+    p.add_argument("--saves-monthly", type=float, metavar="USD",
+                   help="what the change would save a month if it holds up. With --test-cost: not worth it when the "
+                        f"test takes more than {PAY_BACK_MONTHS} months to pay back")
+    p.add_argument("--scorer", default="passed", help="the score to read in --from, and in the case file when its rows are scored "
+                   "(default passed)")
     p.add_argument("--threshold", type=float, default=1.0)
     p.add_argument("--base", type=float, help="share of cases that pass today (assumed 0.9)")
     p.add_argument("--changed", type=float, help="share of cases whose result differs between the two "
@@ -288,22 +294,65 @@ def add_command(sub) -> None:
     p.add_argument("--json", action="store_true", help="print it all as JSON")
 
 
+def pass_rate(text: str, cases: set, scorer: str, threshold: float) -> tuple[Optional[float], str]:
+    """``(the share of these cases that pass, "")`` from a case file whose rows are scored, or ``(None,
+    why not)``. Only when every case has a usable score: a rate from some of them would be read as the
+    rate of all. With several models in the file, the first is the one in use, as ``fit`` reads it; a
+    case with several runs passes only when every run did."""
+    from margin_referee import checkup
+    rows = checkup.read_results(text, scorer=scorer, threshold=threshold)
+    seen: dict = {}
+    for r in rows:
+        if r.model == rows[0].model:
+            seen[r.case] = None if r.passed is None or seen.get(r.case, True) is None else \
+                seen.get(r.case, True) and r.passed
+    got = {c: v for c, v in seen.items() if v is not None and c in cases}
+    if len(got) < len(cases):
+        return None, (f"{len(got)} of {len(cases)} cases have a usable score, so the pass rate is still "
+                      "assumed" if got else "")
+    return sum(got.values()) / len(got), ""
+
+
+#: A test must earn back its price within this many months of what the change could save.
+PAY_BACK_MONTHS = 3
+
+
 def main(a) -> int:
+    from margin_referee import checkup
     try:
         if a.cases.isdigit():
             n = int(a.cases)
         else:
             with open(a.cases, encoding="utf-8") as f:
-                graded = cases_mod.parse(f.read()).cases
-            n = len(graded)
+                text = f.read()
+            graded = cases_mod.parse(text).cases
+            # the reader names a repeated id "c1#2": here that is a second run of c1, not another case
+            named = {r.case for r in checkup.read_results(text, scorer=a.scorer, threshold=a.threshold)}
+            ids = {c.id for c in graded}
+            asks = {c.id: (c.messages, c.check, c.value) for c in graded}   # one id on two questions is two cases
+            ids = {i for i in ids if i in named or (first := i.rpartition("#")[0]) not in ids
+                   or not named and asks[i] != asks[first]}
+            n = len(ids)
         if not 1 <= n <= 100_000:
             raise ValueError("no case here can be graded" if not n else "that is more cases than this can forecast")
         got = measured(*a.past, a.scorer, a.threshold) if a.past else None
         if got is None and not a.cases.isdigit():
             from margin_referee import replay   # it imports this module
             got = of_suite(history(replay.forecast_file()), replay.case_fps(graded))
+        scored, note = (None, "") if a.past or a.cases.isdigit() or not n else \
+            pass_rate(text, ids, a.scorer, a.threshold)
+        if scored == 0 and a.base is None:
+            raise ValueError("no case in this file passes today, so a change has nothing to hold on to")
+        if scored is not None:  # what the file says beats what is remembered, and the two do not mix
+            got = None
+        money = (a.test_cost, a.saves_monthly)
+        if (money[0] is None) != (money[1] is None) or any(
+                x is not None and not (math.isfinite(x) and x >= 0) for x in money):
+            raise ValueError("--test-cost and --saves-monthly go together, in dollars, zero or more")
         known = got is not None
         got = got or {"base": 0.9, "changed": 0.05}
+        if scored is not None:
+            got["base"] = scored
         given = {k: v for k, v in (("base", a.base), ("changed", a.changed)) if v is not None}
         if any(not 0 <= v <= 1 for v in given.values()) or not {**got, **given}["base"] or not 0 < a.at_least <= 1:
             raise ValueError("--base, --changed and --at-least are shares from 0 to 1, and something has to pass today")
@@ -315,21 +364,41 @@ def main(a) -> int:
         return 2
     r["measured_from_cases"] = got.get("from_cases")
     r["measured_from_runs"] = got.get("from_runs")
-    r["assumed"] = [] if known else [k for k in ("base", "changed") if k not in given]
+    r["assumed"] = [] if known else [k for k in ("base", "changed") if k not in given
+                                         and not (k == "base" and scored is not None)]
+    r["base_read_from_file"] = scored is not None and "base" not in given
+    r["note"] = note
     r["worth_running"] = r["clear_if_as_good"] >= a.at_least
+    r["pays_back_months"] = r["test_cost_usd"] = r["saves_monthly_usd"] = None
+    if a.test_cost is not None:
+        saves = a.saves_monthly
+        months = a.test_cost / saves if saves else None if a.test_cost else 0.0
+        r.update(test_cost_usd=a.test_cost, saves_monthly_usd=saves, pays_back_months=None if months is None else round(months, 2))
+        r["worth_running"] = r["worth_running"] and (months is not None and months <= PAY_BACK_MONTHS)
     if a.json:
         print(json.dumps(r, indent=1))
     else:
         print(f"On {n} cases, {r['base']:.0%} passing today and {r['changed']:.0%} of results changing"
               + (f" (assumed: {', '.join(r['assumed'])})" if r["assumed"] else "")
-              + (f" (measured on your last {r['measured_from_runs']} runs)" if r["measured_from_runs"] else "") + ":")
+              + (f" (measured on your last {r['measured_from_runs']} runs)" if r["measured_from_runs"] else "")
+              + (" (pass rate read from your file)" if r["base_read_from_file"] else "") + ":")
+        if note:
+            print(f"  {note}.")
         for s in r["scenarios"]:
             print(f"  if the change is {s['if_the_change_is']}: holds up {s['holds']:.0%}, got worse "
                   f"{s['worse']:.0%}, too close to call {s['too_close']:.0%}")
         need = r["cases_for_80_percent"]
         print("For an 80% chance that a change just as good is shown to hold up: "
               + (f"about {need} cases." if need else "more than 3,000 cases at these rates."))
-        print("Worth running." if r["worth_running"] else "Probably not worth paying for yet: add cases first, "
-              "or run it only to look for a clear loss.")
+        if a.test_cost is not None:
+            m = r["pays_back_months"]
+            print(f"The test costs ${a.test_cost:g} and the change would save ${a.saves_monthly:g} a month: "
+                  + ("it never pays back." if m is None else f"it pays back in {m:,g} months")
+                  + ("" if m is None else "." if m <= PAY_BACK_MONTHS else
+                     f", past the {PAY_BACK_MONTHS} this allows.")
+                  + " If the model is being shut down, test anyway: staying is not a choice.")
+        print("Worth running." if r["worth_running"] else "Not worth paying for: it saves too little."
+              if a.test_cost is not None and r["clear_if_as_good"] >= a.at_least else
+              "Probably not worth paying for yet: add cases first, or run it only to look for a clear loss.")
         print("This is a forecast, never a verdict.")
     return 0 if r["worth_running"] else 1

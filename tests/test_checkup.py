@@ -165,8 +165,47 @@ def test_fit_keeps_its_old_fields_and_adds_the_checkup(tmp_path, capsys):
     assert out["lead"] == "nothing blocks a verdict at this size"
     assert cli.main(["fit", str(f), "--results", str(r)]) == 2
     out = json.loads(capsys.readouterr().out)
-    assert out["ready"] and out["lead"] == "1 thing blocks a verdict"
+    assert not out["ready"] and out["lead"] == "1 thing blocks a verdict"
     assert _line(out, "run accounting")["missing_cases"] == ["c149"]
+
+
+def test_fit_says_not_ready_and_the_real_size_when_the_current_model_misses_most_cases(tmp_path, capsys):
+    """It printed "ready": true and "needed": 111 beside "150 cases: too few, 293 needed"."""
+    f, r = tmp_path / "cases.jsonl", tmp_path / "runs.jsonl"
+    f.write_text("\n".join(json.dumps({"id": f"c{i}", "input": f"q{i}", "expected": "yes"})
+                           for i in range(150)))
+    r.write_text("\n".join(json.dumps({"id": f"c{i}", "pass": i % 3 == 0}) for i in range(150)))
+    assert cli.main(["fit", str(f), "--results", str(r)]) == 2
+    out = json.loads(capsys.readouterr().out)
+    assert not out["ready"]
+    assert out["needed"] == _line(out, "size against the bar")["cases_needed"] > 150
+
+
+def _fit(tmp_path, capsys, n, ok, *more, group=None):
+    f, r = tmp_path / "cases.jsonl", tmp_path / "runs.jsonl"
+    f.write_text("\n".join(json.dumps({"id": f"c{i}", "input": f"q{i}", "expected": "yes",
+                                       **({"group": f"g{i % group}"} if group else {})}) for i in range(n)))
+    r.write_text("\n".join(json.dumps({"id": f"c{i}", "pass": ok(i)}) for i in range(n)))
+    code = cli.main(["fit", str(f), "--results", str(r), *more])
+    got = capsys.readouterr()
+    return code, json.loads(got.out), got.err
+
+
+@pytest.mark.parametrize("n,ok,more,group", [
+    (150, lambda i: i % 3 == 0, (), None), (111, lambda i: i % 3 == 0, (), None),
+    (100, lambda i: True, (), None), (150, lambda i: True, ("--baseline-rate", "0.5"), None),
+    (150, lambda i: False, (), None), (150, lambda i: True, (), 10), (150, lambda i: True, ("--candidates", "3"), None)])
+def test_every_size_field_agrees_with_the_line_that_judges_the_size(tmp_path, capsys, n, ok, more, group):
+    code, out, err = _fit(tmp_path, capsys, n, ok, *more, group=group)
+    fits = _line(out, "size against the bar")["kind"] == "observation"
+    assert (out["losses_absorbed"] is not None) == fits
+    assert (out["needed"] is not None and out["units"] >= out["needed"]) == fits
+    assert out["ready"] == (code == 0) == ("ready to replay" in err)
+
+
+def test_a_suite_the_current_model_never_passes_names_no_number(tmp_path, capsys):
+    code, out, err = _fit(tmp_path, capsys, 150, lambda i: False)
+    assert code == 2 and out["needed"] is None and "passes none" in err and "2000" not in err
 
 
 def test_fit_on_a_folder_or_missing_file_says_so_and_exits_2(tmp_path, capsys):
@@ -195,7 +234,7 @@ def test_fit_on_scores_only_says_the_old_fields_describe_a_replay(tmp_path, caps
                            for i in range(150)))
     cli.main(["fit", str(f), "--scorer", "pass"])
     out = json.loads(capsys.readouterr().out)
-    assert out["graded"] == 0 and "read lead and lines" in out["note"]
+    assert out["graded"] == 0 and not out["ready"] and "read lead and lines" in out["note"]
     assert _line(out, "size against the bar")["count"] == 150
 
 
@@ -218,3 +257,10 @@ def test_the_never_changes_line_states_what_its_chance_assumes():
     from margin_referee.checkup import Result, never_changes
     line = never_changes([Result(case="c1", passed=True, model="m")] * 3)
     assert "assume independent runs" in line["says"] and "across every model" in line["says"]
+
+
+def test_the_installed_version_can_be_asked_for(capsys):
+    from margin_referee import __version__
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--version"])
+    assert e.value.code == 0 and capsys.readouterr().out.strip() == f"margin-referee {__version__}"

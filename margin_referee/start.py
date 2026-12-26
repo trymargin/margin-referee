@@ -7,6 +7,7 @@ judges a model: that is what ``replay`` and ``check`` are for.
 """
 from __future__ import annotations
 
+import csv
 import http.client
 import json
 import os
@@ -34,6 +35,13 @@ _MODEL = re.compile(r"""["'`:=\s/](gpt-\d[\w.\-]*|o[134](?:-mini|-pro)?|claude-[
 LABS = ("openai", "anthropic", "google", "mistralai", "meta-llama", "deepseek", "qwen", "x-ai",
         "z-ai", "moonshotai")
 _NOT_CHAT = re.compile(r"preview|guard|audio|image|embed|transcribe|tts|search|realtime|codex|cyber|latest")
+#: Where a team keeps its own test cases and saved results, by the words in the path.
+_TESTS = re.compile(r"(?<![a-z])(?:evals?|evaluations?|golden|benchmarks?|test.?(?:cases|set|data)|cases|results|runs)(?![a-z])", re.I)
+#: ...and a field that only a test case or a scored answer has. A sales table in results.csv has none.
+_TEST_FIELD = re.compile(r"input|question|prompt|query|messages|expect|answer|output|response|must|should|score|correct|"
+                         r"pass|grade|label|ideal|reference|target|completion", re.I)
+RESULT_LINE = '{"id": "refund-1", "input": "what the model was sent", "scores": {"correct": 1}, ' \
+              '"metrics": {"estimated_cost": 0.0031}, "metadata": {"segment": "the kind of case"}}'
 CASE_LINE = '{"id": "refund-1", "input": "what the model is sent", "check": "contains", ' \
             '"expected": "the right answer"}'
 
@@ -51,7 +59,7 @@ def _files(root: pathlib.Path, found: dict):
                 return
             path = pathlib.Path(folder, name)
             if not str(path.relative_to(root)).isprintable():   # a line break in a name could pose as our text
-                if path.suffix.lower() in {".jsonl", ".json", ".eval"} or name.startswith("promptfooconfig"):
+                if path.suffix.lower() in {".jsonl", ".json", ".eval", ".csv"} or name.startswith("promptfooconfig"):
                     found["unread"] += 1
                 continue
             try:
@@ -90,10 +98,28 @@ def _runs(text: str) -> int:
         return 0
 
 
+def _own(name: str, text: str) -> Optional[dict]:
+    """A data file that looks like a team's own test cases or results: how many rows, and its fields.
+    Only plain field names are repeated, since an agent reads what we print."""
+    if not _TESTS.search(name):
+        return None
+    try:
+        rows = list(csv.DictReader(text.splitlines())) if name.lower().endswith(".csv") else \
+            [json.loads(line) for line in text.splitlines() if line.strip()]
+    except (ValueError, RecursionError, csv.Error):
+        return None
+    if len(rows) < 5 or not all(isinstance(r, dict) for r in rows):
+        return None
+    if not any(isinstance(k, str) and _TEST_FIELD.search(k) for k in rows[0]):
+        return None
+    return {"file": name, "rows": len(rows),
+            "fields": [k for k in rows[0] if isinstance(k, str) and re.fullmatch(r"[\w-]{1,30}", k, re.A)][:8]}
+
+
 def look(root: pathlib.Path) -> dict:
     """What is here: case files with how many rows can be graded, saved eval runs, eval configs
     that have not been run, agent run logs, and the model names in the code."""
-    found: dict = {"cases": [], "saved_runs": [], "configs": [], "run_logs": [], "models": [], "unread": 0}
+    found: dict = {"cases": [], "saved_runs": [], "configs": [], "run_logs": [], "own_format": [], "models": [], "unread": 0}
     models: Counter = Counter()
     for path in _files(root, found):
         name = str(path.relative_to(root))
@@ -102,21 +128,23 @@ def look(root: pathlib.Path) -> dict:
             found["configs"].append({"file": name, "tool": "promptfoo"})
         if suffix == ".eval":
             found["saved_runs"].append({"file": name, "tool": "inspect"})
-        if suffix != ".jsonl" and suffix not in CODE:
+        if suffix not in (".jsonl", ".csv") and suffix not in CODE:
             continue
         try:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        if suffix == ".jsonl":
+        if suffix in (".jsonl", ".csv"):
             try:
-                graded = len(cases.parse(text).cases)
+                graded = len(cases.parse(text).cases) if suffix == ".jsonl" else 0
             except Exception:  # noqa: BLE001 - any .jsonl may be here; one we cannot read is not ours
-                continue
+                graded = 0
             if graded:
                 found["cases"].append({"file": name, "cases": graded})
             elif _runs(text):
                 found["run_logs"].append({"file": name, "runs": _runs(text)})
+            elif own := _own(name, text):
+                found["own_format"].append(own)
             continue
         tool = _saved_run(text) if suffix == ".json" else None
         if tool:
@@ -171,6 +199,14 @@ def next_step(found: dict) -> str:
         return (f"no test cases found, but {found['unread']} data file(s) were skipped because their name "
                 "or folder holds a character that cannot be shown safely. If one holds your cases or "
                 f"saved results, rename it or its folder and run `{me} start` again")
+    if own := found.get("own_format"):
+        seen = "; ".join(f"{shlex.quote(o['file'])}, {o['rows']} rows ({', '.join(o['fields'])})" for o in own[:4])
+        return (f"these look like your own test cases or results: {seen}. Read them first. Results of two versions on "
+                f"the same cases can be compared for free, with no model called: score each answer with your own check, "
+                f"write one line per case for each version, like {RESULT_LINE}, and run "
+                f"`{me} check --scorer correct before.jsonl after.jsonl`. Keep what kind of case each one is as its "
+                f"segment: a total can look fine while one kind gets worse. First find out what your own check lets "
+                f"through: `{me} break --help`. To run the cases on another model, write them as {CASE_LINE}")
     logs = ""
     if found["run_logs"]:
         logs = (f"`{me} runs {shlex.quote(found['run_logs'][0]['file'])}` reads your agent log for "
