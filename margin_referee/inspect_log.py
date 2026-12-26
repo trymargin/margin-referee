@@ -38,7 +38,7 @@ import math
 import zipfile
 from typing import Optional
 
-from margin_referee import endpoints, experiments, scoring
+from margin_referee import decide, endpoints, experiments, scoring
 
 _WORDS = {"c": 1.0, "p": 0.5, "i": 0.0, "n": 0.0, "yes": 1.0, "true": 1.0, "no": 0.0,
           "false": 0.0}
@@ -240,5 +240,6 @@ def compare(baseline: dict, candidate: dict, *, scorer: str, threshold: float = 
     others = {side: got for side, log in (("baseline", baseline), ("candidate", candidate))
               if (got := answered_by_others(log))}
     if others:
-        v["answered_by_another_model"] = others
+        v = decide.answered(v, others, str(model(baseline)), str(model(candidate)), tuple(
+            side for side, log in (("baseline", baseline), ("candidate", candidate)) if "azure" in str(model(log)).lower()))
     return v

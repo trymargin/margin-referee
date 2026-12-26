@@ -42,6 +42,7 @@ _TEST_FIELD = re.compile(r"input|question|prompt|query|messages|expect|answer|ou
                          r"pass|grade|label|ideal|reference|target|completion", re.I)
 RESULT_LINE = '{"id": "refund-1", "input": "what the model was sent", "scores": {"correct": 1}, ' \
               '"metrics": {"estimated_cost": 0.0031}, "metadata": {"segment": "the kind of case"}}'
+SELF = "Its maker already answers this name with the replacement, so testing one against the other compares a model with itself. "
 CASE_LINE = '{"id": "refund-1", "input": "what the model is sent", "check": "contains", ' \
             '"expected": "the right answer"}'
 

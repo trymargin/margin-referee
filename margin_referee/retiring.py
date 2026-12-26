@@ -494,7 +494,9 @@ def folder_plain(r: dict) -> str:
     if r["skipped"]:
         out.append("Not read: " + ", ".join(f"{n} {why}" for why, n in r["skipped"].items()) + ".")
     if not (r["models"] or r["hosted"] or r["lists"]):
-        out.append(f"No OpenAI, Anthropic or Google model name found in {r['files']} files. That is not a pass.")
+        out.append(f"No OpenAI, Anthropic or Google model name found in {r['files']} files. That is not a pass: only code "
+                   "and settings files are read. If a document or a host's setting names them, give the names: "
+                   "margin-referee retiring openai/gpt-4.1")
     out.append("Not seen: names in .env files, in your host's settings, or put together while the program runs.")
     return "\n".join(out + [plain({**r, "models": []})])
 

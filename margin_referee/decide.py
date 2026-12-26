@@ -537,6 +537,32 @@ def explain_terms(ev: Evidence, v: dict) -> dict:
     return out
 
 
+def answered(v: dict, others: dict, baseline: str, candidate: str, own_names: tuple = ()) -> dict:
+    """Record which side another model answered. When it was the OTHER side's model, that part compared a model
+    with itself: makers point an old name at the new model without an error. It can hold nothing up.
+    ``own_names``: the sides whose name the customer chose (an Azure deployment), which say nothing about the
+    model behind them."""
+    from margin_referee.endpoints import same_model
+    v["answered_by_another_model"] = others
+    names = {"baseline": baseline, "candidate": candidate}
+    if same_model(baseline, candidate):   # one model on both sides is the plan: a prompt or a host changed
+        return v
+    for side, other in (("baseline", "candidate"), ("candidate", "baseline")):
+        same = sum(n for m, n in (others.get(side) or {}).items() if same_model(names[other], m))
+        if not same or side in own_names or v["decision"] not in ("ship", "ship_if_worth_the_cost"):
+            continue
+        for k in ("plan", "quality_gap", "settle", "changed_cases"):   # worked out from pairs that say nothing
+            if k in v:
+                v[k] = {} if k in ("settle", "changed_cases") else None
+        v.update(decision="not_enough_evidence", quality="one_model", cost="unknown", promoted=False,
+                 answer="too close to call",
+                 why=f"the {other}'s model answered {same} of the {side}'s calls, so this compared it with itself. The "
+                     f"{side}'s name may now lead to that model",
+                 next=f"Compare with answers saved while the {side}'s name still gave its own model, if you have any. "
+                      "Running this again will not help while the name leads elsewhere.")
+    return v
+
+
 def groups_line(v: dict) -> str:
     """Said when no case names its group: the total can rise while one kind of case falls."""
     if v.get("segments") or v.get("decision") == "do_not_ship" or not v.get("cases"):

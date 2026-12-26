@@ -44,7 +44,7 @@ import pathlib
 import sys
 
 from margin_referee import __version__, cases as cases_mod
-from margin_referee import feedback, forecast, leak, mistakes_cli, retiring
+from margin_referee import feedback, forecast, leak, mistakes_cli, propose, retiring
 from margin_referee import decide as decide_mod
 from margin_referee import endpoints, flags, labels, marks, replay, stats
 from margin_referee import rules as rules_mod
@@ -537,7 +537,7 @@ def _replay_one(a, parsed, base, cand, change: str, tools, cap: float, others: i
                                                ("candidate", cand, cand_chat))
               if (got := endpoints.answered_by_others(ep, chat))}
     if others:
-        v["answered_by_another_model"] = others
+        v = decide_mod.answered(v, others, base.model, cand.model)
         _say_others(v, "calls")
     if recorded and (res.refused or not res.pairs):  # nothing was judged, so it was not a try
         replay.forget_last(parsed.cases, base.label, label)
@@ -1060,7 +1060,7 @@ def _suggest(a) -> int:
     if now["status"] == "unknown":
         print(f"whether {s['model']} is ending is not known: {now.get('why')}", file=sys.stderr)
     names = ", ".join(t["model"] for t in s["try"]) or "nothing newer fits these rules"
-    ends = f"{s['model']} is listed as ending on {s['ends']}. " if s["ends"] else ""
+    ends = (f"{s['model']} is listed as ending on {s['ends']}. " if s["ends"] else "") + start.SELF * (now["status"] == "rerouted")
     print(f"{ends}To try: {names} ({s['basis']}). Trying {len(s['try'])} takes about "
           f"{s['cases_needed']} cases for a verdict", file=sys.stderr)
     return 0
@@ -1349,8 +1349,8 @@ def main(argv=None) -> int:
     cn.add_argument("--json", action="store_true", help="print the whole report as JSON")
     mistakes_cli.add_commands(sub)
     retiring.add_command(sub)
-    forecast.add_command(sub)
-    feedback.add_command(sub)
+    for more in (forecast, propose, feedback):
+        more.add_command(sub)
     nk = sub.add_parser("nokey", help="is your model judge guessing the answer key? grades the same "
                         "answers with and without a line saying there is none (three judge calls "
                         "an answer, made by your grader)",
@@ -1468,7 +1468,7 @@ def main(argv=None) -> int:
                   "was run", file=sys.stderr)
             return refused
     try:
-        return {"start": _start, "skill": _skill, "suggest": _suggest, "retiring": retiring.main, "forecast": forecast.main, "feedback": feedback.main, "fit": _fit, "audit": _audit, "replay": _replay,
+        return {"start": _start, "skill": _skill, "suggest": _suggest, "retiring": retiring.main, "forecast": forecast.main, "propose": propose.main, "feedback": feedback.main, "fit": _fit, "audit": _audit, "replay": _replay,
                 "draft-tool-cases": _draft_tool_cases,
                 "check": _check, "judge": _judge, "noise": _noise, "trend": _trend, "leak": leak.main, "runs": _runs, "controls": _controls, "break": mistakes_cli.break_, "job": mistakes_cli.job_, "nokey": _nokey, "hurdle": _hurdle,
                 "ontology-sql": _ontology_sql, "verify": _verify}[a.cmd](a)

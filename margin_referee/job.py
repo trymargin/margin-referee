@@ -15,7 +15,10 @@ The case file is JSON lines, kept in your repo:
 
 The command reads the cases as JSON lines on stdin, each with a ``row`` number, and prints one line
 for each one, ``{"row": 1000, "seen": "warned"}``, with ``"item": 0`` for each row of a list. Its
-last line is ``{"done": <cases read>}``. After that line, a row it never named is missing without a
+last line is ``{"done": <cases read>}``. ``seen`` is what a person would see of that row: ``nothing`` (it went
+through and nothing was said, which is right for a correct row), ``warned``, ``stopped``, ``left out`` (and somebody
+was told), or ``missing`` (it is nowhere and nobody was told). A row sent twice, or a date written another way, only
+has to be somewhere: ``nothing`` is a pass for those. After that line, a row it never named is missing without a
 word. Without that line nothing is known. ``"seen": null`` says the job failed on that one.
 
 No model is called and nothing leaves the machine, unless your command does that itself. It changes

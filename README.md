@@ -279,6 +279,26 @@ one run in ten goes to its end.
 **A forecast is never a verdict.** Stopping this way always ends in too close to call, so it cannot turn
 a bad change into a pass.
 
+## Which change is worth testing next? `propose`
+
+Once a month, over every job that calls a model. One line a job:
+
+```json
+{"job": "quotes", "model": "openai/gpt-4.1", "cases": "quotes.jsonl", "monthly_usd": 40, "calls_a_month": 9000}
+```
+
+```bash
+margin-referee propose jobs.jsonl --remember proposed.json
+```
+
+It puts `retiring`, `suggest` and `forecast` together. For each job: is the model going away, what could replace it,
+what would that save at your volume, what would a test cost, and would your cases settle it. It names at most one
+change a job, the most pressing first, and proposes the same saving once. A model that is already gone is never
+"tested" against its own replacement: the old name gets the new model's answers, so both sides would be the same.
+
+Free, no key, nothing about your jobs is sent. Savings are list prices at your volume, so treat them as estimates.
+It never judges quality: a proposal is a reason to test.
+
 ## Runs that cannot reach a verdict are refused before they spend
 
 A paid replay that ends too close to call for a reason you could have known first is wasted
@@ -816,6 +836,17 @@ model in your own account, run `replay` once with `--baseline-endpoint` and
 `--candidate-endpoint`.
 
 ## A second opinion on a comparison you already ran
+
+Try it first on a made-up company in `examples/switch`: 120 questions customers asked a recipe-box assistant, answered
+by today's model and by one that costs less than half as much. The cheaper one gets 107 right, today's gets 106.
+
+```bash
+margin-referee check --scorer correct examples/switch/today.jsonl examples/switch/cheaper.jsonl > verdict.json
+# GOT WORSE: it is proven worse than the bar allows in allergy (10 lost, 1 fixed of 30) ...
+```
+
+On nut-allergy questions it fell from 29 right to 20. Each row says what kind of question it is in
+`metadata.segment`. Take that away and the answer is "too close to call", with a line saying the kinds are missing.
 
 Ran the baseline and a cheaper model as two Braintrust experiments (by hand, or with Loop)?
 `check` reads both, pairs the cases, and gives the same verdict, without calling a model:

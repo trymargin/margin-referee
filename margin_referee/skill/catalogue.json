@@ -1034,6 +1034,39 @@
    ]
   },
   {
+   "id": "referee.propose",
+   "group": "referee",
+   "name": "propose",
+   "question": "Across every job that calls a model, which change is worth testing next?",
+   "when": "Once a month, and after a price or model announcement. It runs `retiring`, `suggest` and `forecast` over a list of your jobs, so you need not run each by hand.",
+   "needs": "one line a job: its name, model, case file, and if you know them what it costs a month and how many calls. Keep the file in your repository, with --remember beside it",
+   "cost": "free, no key",
+   "leaves_the_machine": "plain requests for the makers' public pages, and OpenRouter's public model list. Your jobs, costs and model names are matched here and are not sent",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "TEST is a reason to test, never a reason to switch. ALREADY CHANGED means the old model is gone and another one answers: score today's answers. Savings are list prices at your volume. Ask your owner before the paid test it names, then let `replay` or `check` decide.",
+   "run": "margin-referee propose jobs.jsonl --remember proposed.json",
+   "exit_codes": "0 nothing to do now · 1 a test is worth running or a model is going away · 2 a job could not be looked up",
+   "what": "which model change is worth testing next, over every job that calls a model: shutdowns, savings and the chance of a clear answer (free, no key)",
+   "options": [
+    {
+     "name": "jobs",
+     "required": true,
+     "help": "one line a job, like {\"job\": \"quotes\", \"model\": \"openai/gpt-4.1\", \"cases\": \"quotes.jsonl\", \"monthly_usd\": 40, \"calls_a_month\": 9000}. Also, if you know them: in_out (input tokens to one output, default 3), cached (percent read from cache), passes (share of these cases that pass today, from your last scored run, default 0.9). Case files are found from this file's own folder"
+    },
+    {
+     "name": "--remember",
+     "required": false,
+     "help": "keep what was proposed here, so a monthly run does not repeat a saving you have seen. A model that is going away or already changed is said every time, until its line changes"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print it all as JSON"
+    }
+   ]
+  },
+  {
    "id": "referee.feedback",
    "group": "referee",
    "name": "feedback",

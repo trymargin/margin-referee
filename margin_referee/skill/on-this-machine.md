@@ -22,6 +22,7 @@ Unless an entry says otherwise, a command is free, sends nothing, changes nothin
 | `job` | Which mistakes would go through our whole job with nobody told? |
 | `retiring` | Is a model we run being switched off, or already answered by a different one? |
 | `forecast` | Is this comparison worth paying for, or will it end too close to call? |
+| `propose` | Across every job that calls a model, which change is worth testing next? |
 | `feedback` | Margin was wrong, confusing, slow or missing something. Where do I put that? |
 | `nokey` | Is our AI judge grading, or guessing what the answer key says? |
 | `leak` | Did the fix just write the test answers into the prompt or code? |
@@ -335,6 +336,22 @@ margin-referee forecast 500 --base 0.9 --changed 0.05 --json
 ```
 
 Also: `--from`, `--test-cost`, `--saves-monthly`, `--scorer`, `--threshold`, `--candidates`, `--max-drop`, `--at-least`
+
+## margin-referee propose
+
+**Across every job that calls a model, which change is worth testing next?** Once a month, and after a price or model announcement. It runs `retiring`, `suggest` and `forecast` over a list of your jobs, so you need not run each by hand.
+
+Needs: one line a job: its name, model, case file, and if you know them what it costs a month and how many calls. Keep the file in your repository, with --remember beside it · Costs: free, no key · Leaves the machine: plain requests for the makers' public pages, and OpenRouter's public model list. Your jobs, costs and model names are matched here and are not sent
+
+Exit: 0 nothing to do now · 1 a test is worth running or a model is going away · 2 a job could not be looked up
+
+TEST is a reason to test, never a reason to switch. ALREADY CHANGED means the old model is gone and another one answers: score today's answers. Savings are list prices at your volume. Ask your owner before the paid test it names, then let `replay` or `check` decide.
+
+```sh
+margin-referee propose jobs.jsonl --remember proposed.json
+```
+
+Also: `--json`
 
 ## margin-referee feedback
 

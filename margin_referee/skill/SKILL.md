@@ -53,7 +53,7 @@ Done when each job, claim and request has a line.
 
 Run every free row that matches and touches a person or money, worst consequence first. For each capability you skip, write one line saying why. Skip anything that needs data you would have to make up.
 
-Exact commands, input shapes with small examples, and exit codes: `on-this-machine.md`, beside this file, or `margin-referee skill on-this-machine` if you see no file. Read the entries you chose before running them. What an account adds: `with-an-account.md`. All of it as data: `catalogue.json`. Missing one? https://trymargin.io/skill/on-this-machine.md, and so on.
+Exact commands, input shapes with small examples, and exit codes: `on-this-machine.md`, beside this file, or `margin-referee skill on-this-machine` if you see no file. `margin-referee skill --write FOLDER` puts every file named here in one folder. Read the entries you chose before running them. What an account adds: `with-an-account.md`. All of it as data: `catalogue.json`. Missing one? https://trymargin.io/skill/on-this-machine.md, and so on.
 
 ```sh
 uv venv .margin/venv && uv pip install --python .margin/venv/bin/python margin-referee margin-meter   # or pip install
