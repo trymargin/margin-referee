@@ -146,7 +146,7 @@ Also: `--candidates`
 
 ## margin-referee check
 
-**We ran it before and after. Is the difference real?** Two scored runs of the same cases exist: old and new prompt, model, rule, or code. Also the way to hold planted cases for ANY job, with or without AI: name them in a must_pass rule, and a case that used to pass and now fails exits 1.
+**We ran it before and after. Is the difference real?** Two scored runs of the same cases exist: old and new prompt, model, rule, or code. Also the way to hold planted cases for ANY job, with or without AI: name them in a must_pass rule, and a case that used to pass and now fails exits 1. For an agent, add a `max_increase` rule on `tokens`, `tool_calls` or `cost` (in each row's `metrics`): the answers can stay right while the work doubles, which is often the first sign of a confused agent.
 
 Needs: two result files. `input` must be present and different on every row: it is how cases are matched. bt:, ls: and lf: read Braintrust, LangSmith or Langfuse with your own key for that tool
 
@@ -306,7 +306,7 @@ Also: `--against`, `--accepted`, `--proposed`, `--jobs`, `--generate`, `--only`,
 
 ## margin-referee retiring
 
-**Is a model we run being switched off, or already answered by a different one?** During the survey, on the whole project: `--in .` finds the names and gives the lines to change. Then once a month, and before a release.
+**Is a model we run being switched off, or already answered by a different one?** During the survey, on the whole project: `--in .` finds the names and gives the lines to change. Then once a month, and before a release. On GitHub, one workflow file does the monthly run: https://trymargin.io/docs.md has it as `model-shutdowns.yml`. Run the command first: if it exits 2 on a name that is no model of yours, the monthly run would fail every time. Ask your owner before you add the file.
 
 Needs: the project folder, or the model names you call · Costs: free, no key · Leaves the machine: plain requests for the makers' public pages, and OpenRouter's public model list. Your model names are matched here and are not sent
 

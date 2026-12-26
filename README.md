@@ -208,6 +208,31 @@ machine, so the dates are today's and the names you typed are not sent. For each
 
 Exit 1 when a model has ended, is rerouted or ends within 90 days (`--within`), 2 when one is unknown
 and none of those holds, 0 otherwise. "No end announced" is today's answer, so run it again each month.
+
+On GitHub, this file does that for you. It needs no key or secret:
+
+```yaml
+# .github/workflows/model-shutdowns.yml
+name: Model shutdowns
+on:
+  schedule:
+    - cron: "17 14 1 * *"   # the 1st of each month, 14:17 UTC
+  workflow_dispatch:        # and a button to run it now
+permissions:
+  contents: read
+jobs:
+  retiring:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: pipx run margin-referee retiring --in .
+```
+
+The run fails on exit 1 or 2, and GitHub notifies the person who set the schedule, if they have Actions
+notifications on. The run's log has the files and lines. Start it once by hand from the Actions tab: a
+project with a name the check cannot place exits 2 every time. GitHub runs schedules only from the default
+branch, and in a public repository it turns them off after 60 days without activity.
+
 The clouds have their own dates. Ask with `vertex_ai/` in front for Google Cloud, `azure/` for Azure, and by its
 ID for Amazon Bedrock.
 
@@ -1516,6 +1541,17 @@ margin-referee check base.json cand.json --scorer correct --rules rules.json
   It reads only the pass or fail, so it works on a scores-only export. A name matches the
   case id, or a `metadata.group` when each repeat of a case is its own row; the case then
   fails on a side if any repeat failed there.
+- **Extra work.** `{"type": "max_increase", "metric": "tokens", "percent": 5}` blocks a change that
+  keeps its pass rate by doing more: an agent that starts re-reading the wrong folder shows up here
+  first. The metric is `cost` on any source that prices a case, or, in a Braintrust-shaped export, a
+  name in each row's `metrics`, such as `tokens` or `tool_calls`. Other sources read `cost` only. The
+  totals over the paired cases are compared, with a case's repeats averaged. A side that recorded
+  zero counts as zero work, so check that the run finished. A rise shown to
+  be above the limit (one-sided 95%) is `do_not_ship`; one shown to be within it (99%) passes; anything
+  between, fewer than 20 cases, or a case with no figure, is `not_enough_evidence`. In our simulations of a
+  rise exactly at the limit it was called within in 1 to 4% of comparisons, and in up to 9% with
+  20 cases whose work varies threefold between runs. `check` only: for a
+  replay, save the run with `--cases-out` and check the two sides (they carry `cost`).
 - **Refused, never ignored.** An unknown rule type, an unknown field and an unsupported schema
   keyword are all errors, raised before any case runs or any experiment is read.
 - **Fixed in advance.** The verdict carries `rules.sha256`, the SHA-256 of the rules as

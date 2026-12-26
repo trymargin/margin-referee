@@ -90,6 +90,8 @@ class Evidence:
     #: when the source checked no output. No rules: the verdict is exactly as without them.
     rules: Optional[rules_mod.Rules] = None
     rule_fails: Optional[dict] = None
+    #: ``{case id: {side: {metric: number}}}``, what a ``max_increase`` rule reads.
+    measures: Optional[dict] = None
     #: The share of truly failing outputs the grader passes, measured against human labels
     #: (``fit``'s judge agreement line). The bar is then held on true pass rates, not on the
     #: grader's (:func:`margin_referee.stats.bound_from_counts`). 0: a check that cannot pass a
@@ -550,6 +552,10 @@ def next_step(ev: Evidence, v: dict) -> str:
         return ("Measure the judge before reading this result: label outputs it was not tuned on, "
                 "work out its TPR and TNR, and pass --judge-tpr and --judge-tnr. Adding cases will "
                 "not settle it.")
+    if held := (v.get("rules") or {}).get("held_by"):  # the pass rate is not what is open
+        return ("The pass rate holds. What is open is " + ", ".join(held) + ": record the figure on "
+                "every case of both runs, add cases, or raise the limit if this much more work is "
+                "fine with you.")
     if v["unanswered"]:
         fix = ("raise --max-tokens" if v.get("capped_failures")
                else "rerun the cases that errored or were skipped in your eval run")
@@ -758,7 +764,7 @@ def decide(ev: Evidence) -> dict:
                      weighted_terms(ev.pairs, ev.weight_of or {}, ev.weight_covers))
     if ev.rules is not None:
         v = rules_mod.apply(v, rules_mod.terms(ev.rules, ev.pairs, ev.rule_fails,
-                                               ev.group_of))
+                                               ev.group_of, ev.measures, k))
     v = apply_critical(v, critical_terms(ev.pairs, ev.critical_cases))
     v = apply_preflight(v, ev.preflight, ev.refused)
     from margin_referee import scoring

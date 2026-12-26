@@ -100,6 +100,32 @@ def group_of(e: dict) -> str:
         and str(v).strip() else ""
 
 
+def _number(v) -> Optional[float]:
+    """``v`` as a finite figure of zero or more, else None. An integer can be too big for one."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    try:
+        v = float(v)
+    except OverflowError:
+        return None
+    return v if math.isfinite(v) and v >= 0 else None
+
+
+def metrics_of(events: Iterable[dict], scorer: str) -> dict:
+    """``{case key: {metric: mean over its repeats}}`` from each scored root span's ``metrics``,
+    with ``estimated_cost`` as ``cost``. A mean, so one side run three times is not three times the
+    work. A metric that any repeat lacks is left out: a partial figure is not a figure."""
+    seen: dict = {}
+    for e in _roots(events):
+        if _score(e, scorer) is None:
+            continue  # ``cases`` leaves it out too
+        m = e.get("metrics") if isinstance(e.get("metrics"), dict) else {}
+        got = {"cost" if k == "estimated_cost" else k: _number(v) for k, v in m.items()}
+        seen.setdefault(_key(e), []).append({k: v for k, v in got.items() if v is not None})
+    return {k: {m: sum(r[m] for r in rows) / len(rows)
+                for m in rows[0] if all(m in r for r in rows)} for k, rows in seen.items()}
+
+
 def groups(events: Iterable[dict]) -> dict:
     """``{case key: group}`` for the root spans that declare one."""
     return {_key(e): group_of(e) for e in _roots(events) if group_of(e)}
@@ -116,6 +142,12 @@ def segments(events: Iterable[dict]) -> dict:
     return {_key(e): segment_of(e) for e in _roots(events) if segment_of(e)}
 
 
+def _score(e: dict, scorer: str) -> Optional[float]:
+    """A row's score between 0 and 1, or None. The one test of whether a row is scored."""
+    s = e["scores"].get(scorer) if isinstance(e.get("scores"), dict) else None
+    return float(s) if isinstance(s, (int, float)) and 0.0 <= s <= 1.0 else None
+
+
 def cases(events: Iterable[dict], scorer: str, threshold: float) -> tuple[dict, int]:
     """``{case key: (passed 0/1, cost or None)}`` and how many cases had no usable score."""
     out, unscored = {}, 0
@@ -124,11 +156,8 @@ def cases(events: Iterable[dict], scorer: str, threshold: float) -> tuple[dict, 
         raise UnmatchedRows(f"{nameless} rows have no input, no id and no dataset_record_id, so the cases "
                          "cannot be told apart or matched. Give each row an id")
     for e in roots:
-        scores = e.get("scores") if isinstance(e.get("scores"), dict) else {}
-        s = scores.get(scorer)
-        if isinstance(s, bool):
-            s = float(s)
-        if not isinstance(s, (int, float)) or not 0.0 <= s <= 1.0:
+        s = _score(e, scorer)
+        if s is None:
             unscored += 1
             continue
         metrics = e.get("metrics") if isinstance(e.get("metrics"), dict) else {}
@@ -226,7 +255,7 @@ def asked(rows: Iterable[tuple]) -> dict:
 
 def judge(b: dict, c: dict, *, reasons: Optional[dict] = None, cost_missing: str = "unknown",
           questions: Optional[tuple] = None, flagged: Optional[list] = None,
-          labels: Optional[dict] = None,
+          labels: Optional[dict] = None, metrics: Optional[tuple] = None,
           cost_missing_why: str = "the cost per case is not known", **evidence) -> dict:
     """The one pairing every scored-experiment source goes through, then :func:`decide`.
 
@@ -236,7 +265,8 @@ def judge(b: dict, c: dict, *, reasons: Optional[dict] = None, cost_missing: str
     :class:`Evidence` unchanged. ``questions`` is :func:`asked` per side, from a source whose
     case key is an id or a name: a case whose question or expected answer differs between the
     sides is unanswered, since two answers to different questions are not a pair. An expected
-    answer on one side only is a difference. A question on one side only cannot be compared; it is
+    answer on one side only is a difference. ``metrics`` is :func:`metrics_of` per side, which with
+    the cost is what a ``max_increase`` rule reads. A question on one side only cannot be compared; it is
     counted, not refused."""
     reasons = reasons or {}
     changed: set = set()
@@ -266,7 +296,11 @@ def judge(b: dict, c: dict, *, reasons: Optional[dict] = None, cost_missing: str
         else:
             cost["baseline"] += bc
             cost["candidate"] += cc
+    mb, mc = metrics or ({}, {})
     ev = Evidence(
+        measures={k: {s: {**({} if side[k][1] is None else {"cost": side[k][1]}), **m.get(k, {})}
+                      for s, m, side in (("baseline", mb, b), ("candidate", mc, c))}
+                  for k, _, _ in pairs},
         pairs=pairs, unanswered=unanswered,
         cost={s: x / len(pairs) for s, x in cost.items()} if costed and pairs else None,
         cost_missing=cost_missing, cost_missing_why=cost_missing_why, **evidence)
@@ -313,6 +347,7 @@ def compare(baseline: list[dict], candidate: list[dict], *, scorer: str, thresho
     v = judge(b, c, candidates_tried=candidates, critical=critical, stopped=stopped,
               rules=rules, rule_fails=fails, judge_false_pass_rate=judge_false_pass_rate,
               max_drop=max_drop, flagged=flagged, labels=labels,
+              metrics=(metrics_of(baseline, scorer), metrics_of(candidate, scorer)),
               # an export's scorer may be a code evaluator or a model grader; it does not say
               scored_by=scoring.UNKNOWN,
               cost_missing_why="the exports carry no estimated_cost",

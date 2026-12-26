@@ -47,6 +47,7 @@ from margin_referee import cases as cases_mod
 from margin_referee import feedback, forecast, leak, mistakes_cli, retiring
 from margin_referee import decide as decide_mod
 from margin_referee import endpoints, flags, labels, marks, replay, stats
+from margin_referee import rules as rules_mod
 
 
 def _save(path, text: str) -> bool:
@@ -246,9 +247,14 @@ def _exit(v: dict) -> int:
 VERDICT_COMMANDS = ("replay", "check", "hurdle", "ontology-sql")
 
 
+def _answer(v: dict) -> str:
+    return "blocked by your rule" if rules_mod.only_more_work(v) else ANSWER.get(
+        v.get("decision"), str(v.get("decision")))
+
+
 def _plain(v: dict) -> str:
     """One line a person reads first: the answer, why, the counts, the spend, the losses."""
-    line = f"{ANSWER.get(v.get('decision'), v.get('decision')).upper()}: {v.get('why', '')}"
+    line = f"{_answer(v).upper()}: {v.get('why', '')}"
     if v.get("baseline_passed") is not None:
         line += (f". Passed {v['baseline_passed']} -> {v['candidate_passed']} of {v['cases']}"
                  f"; {v.get('lost', 0)} lost, {v.get('won', 0)} fixed")
@@ -411,6 +417,9 @@ def _replay(a) -> int:
         raise SystemExit("--estimate prices one model at a time: name it as --baseline and "
                          "--candidate instead of --models")
     a.rules_obj = _rules(a)
+    if a.rules_obj and a.rules_obj.measured:  # before a cent is spent
+        raise SystemExit(f"--rules: {', '.join(a.rules_obj.measured)} (max_increase) is read by check, not by "
+                         "replay: save this run with --cases-out, then check the two sides with these rules")
     a.max_drop_frac = _max_drop(a)
     text = pathlib.Path(a.file).read_text()
     parsed = cases_mod.parse(text)
@@ -709,7 +718,7 @@ def _check(a) -> int:
         base, cand = (f"{a.baseline}#{a.baseline_provider}",
                       f"{a.candidate}#{a.candidate_provider or ''}")
     v.update(baseline=base, candidate=cand,
-             answer=ANSWER.get(v["decision"], v["decision"]))
+             answer=_answer(v))
     _bar(v, md)
     if a.forced and v.get("next"):  # the forced advice does not depend on the reason
         v["next"] = decide_mod.FORCED_NEXT
