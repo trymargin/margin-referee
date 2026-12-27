@@ -64,11 +64,16 @@ def corrections_(a) -> int:
     today = corrections.today_utc()
     try:
         with open(a.file, encoding="utf-8") as fh:
-            rows = corrections.load(fh.read(), a.shop)
+            text = fh.read()
+        rows = corrections.load(text, a.shop)
         if not 1 <= a.keep_days <= 3650:
             raise ValueError("--keep-days is from 1 to 3650")
-        files, r = corrections.build(rows, today, a.keep_days)
-        r["removed"] = corrections.write(files, rows, a.out, today, a.keep_days)["removed"]
+        held, removed = corrections.remember(rows, a.out, today, a.keep_days)
+        files, r = corrections.build(held, today, a.keep_days)
+        r = {**r, "decisions": len(rows), "held": len(held), "removed": removed}
+        if others := sum(1 for line in text.splitlines() if line.strip()) - len(rows):
+            r["left_out"]["for another shop"] = others   # 80 of 100 once went unread with no word about it
+        corrections.write(files, held, a.out, today)
     except (OSError, ValueError, KeyError, OverflowError) as exc:
         print(f"could not make cases: {exc}")
         return 2

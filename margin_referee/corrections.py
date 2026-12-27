@@ -17,11 +17,15 @@ It writes to ``--out`` (a folder it closes to other users and to git):
 * ``must_pass.jsonl``: what the person ended with after an edit.
 * ``approved.jsonl``: what they approved as it was. Weak proof: people miss most mistakes in work they
   only approve, so a grader that fails one of these may be right. Never used as a right answer.
-* ``must_fail.jsonl``: what the agent had written, where the change was one of fact: a number, a
-  date, something left out, something that should have been blank; and every rejection.
+* ``must_fail.jsonl``: what the agent had written, where the change was surely one of fact: a field
+  that is only a number or a 2026-12-05 date, one left out, one that should have been blank; and every rejection.
   Give ``input``, all the agent was shown: a new fact that is not in it goes to ``look.jsonl`` as
   ``"not_in_input"``. The agent could not have known it, so it is a missing input, not a wrong answer.
-* ``look.jsonl``: changed words where code cannot tell taste from a mistake. Your agent sorts these.
+* ``look.jsonl``: every other change, marked with what changed (``number in the text``, ``unit in the text``,
+  ``words``). Code cannot tell taste, or one thing written two ways (7 PM and 19:00), from a mistake.
+  Most real corrections of text land here. Your agent sorts these, or what the person taught is lost.
+* ``held.jsonl``: the decisions you gave it, for the next run, so a log read in pieces ends as one read whole.
+  It holds the answers that are kept back: do not open it.
 * ``kept_back.jsonl``: one sure case in five, for a last check only. An agent that reads these while it
   works on a fix has used them up.
 
@@ -45,14 +49,15 @@ from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 
 FILES = ("must_pass", "approved", "must_fail", "look", "kept_back")
+HELD = "held.jsonl"
 DECISIONS = ("approved", "edited", "rejected")
 _NUM = re.compile(r"(?:(?<![\w-])-)?\d[\d,]*(?:\.\d+)?")   # the dash in 2026-12-03 is not a minus
 #: 1.200,50 or 1,5: written the European way, or a slip. Not ours to say which.
 _COMMA_CENTS = re.compile(r"\.\d+,|,\d{1,2}(?!\d)")
 _MONEY = "$€£¥"
+_ISO = re.compile(r"\d{4}-\d\d-\d\d")
 _UNITS = frozenset("am pm mg g kg lb lbs oz ml l gal cm m km mm in ft yd mi min mins hour hours day days week weeks month "
                    "months year years dozen each case cases box boxes usd eur gbp cad".split())
-_SPELLED = frozenset("zero one two three four five six seven eight nine ten eleven twelve".split())
 
 
 def _number(x):
@@ -62,6 +67,13 @@ def _number(x):
         got = Decimal(re.sub(rf"^\s*[{_MONEY}]|,", "", str(x)).strip())
         return got if got.is_finite() else None
     except InvalidOperation:
+        return None
+
+
+def _day(x):
+    try:
+        return date.fromisoformat(str(x).strip()) if _ISO.fullmatch(str(x).strip()) else None
+    except ValueError:
         return None
 
 
@@ -79,8 +91,8 @@ def _money(x) -> set:
 
 def kind(before, after) -> str:
     """What changed: ``nothing``, ``wording`` (case, spacing or punctuation only), a change of fact
-    (``left out``, ``should be blank``, ``number``, ``number in the text``, ``value``), or ``words``:
-    code cannot call it a mistake or a matter of taste, or it may be one thing written two ways."""
+    (``left out``, ``should be blank``, ``number``, ``date``, ``value``), or one of ``_LOOK``: code cannot
+    call it a mistake or a matter of taste, or it may be one thing written two ways."""
     if _blank(before) and _blank(after):
         return "nothing"
     if _blank(before) or _blank(after):
@@ -98,6 +110,8 @@ def kind(before, after) -> str:
         return "nothing" if a == b else "number"
     if isinstance(before, (list, dict)) or isinstance(after, (list, dict)):
         return "value"
+    if (d := _day(before)) and (e := _day(after)):   # both written the one way that cannot be misread
+        return "wording" if d == e else "date"
     return _text(str(before), str(after))
 
 
@@ -111,28 +125,22 @@ def _nested(before, after) -> str:
     else:
         return "value"
     return ("nothing" if kinds <= {"nothing"} else "wording" if kinds <= {"nothing", "wording"} else
-            "words" if kinds <= {"nothing", "wording", "words"} else "value")
+            "words" if kinds <= {"nothing", "wording", *_LOOK} else "value")
+
+
+#: What a change inside a text looks like. None of these is a sure mistake: "15 Jan 2026" to "15 Jan 26" keeps the words
+#: and the format, and is no mistake. Three unseen sets (298 records, 2026-12-27) found harmless rewrites in every rule tried.
+_LOOK = ("words", "number in the text", "unit in the text")
 
 
 def _text(before: str, after: str) -> str:
     was, now = _words(before), _words(after)
-    changed = set(was.split()) ^ set(now.split())
-    if changed & _SPELLED or len({w for w in changed if w in _UNITS}) > 1 and any(w.isdigit() for w in changed):
-        return "words"   # 5 and five, 1 kg and 1000 g: perhaps one thing written two ways
-    nums = [[_number(n) if _number(n) is not None else n for n in _NUM.findall(x)] for x in (before, after)]
-    if nums[0] == nums[1]:
-        if was == now:
-            return "wording"
-        gone, new = set(was.split()) - set(now.split()), set(now.split()) - set(was.split())
-        return "value" if gone and new and gone | new <= _UNITS else "words"   # 10 AM to 10 PM
-    if _COMMA_CENTS.search(before) or _COMMA_CENTS.search(after):
-        return "words"
-    if _NUM.sub("#", before) != _NUM.sub("#", after) and re.sub(r"\D", "", before) and not (
-            re.search(r"\d\.\d|(?<![\w-])-\d", before + " " + after)) and (
-            sorted(re.findall(r"\d+", before)) == sorted(re.findall(r"\d+", after))
-            or re.sub(r"\D", "", before) == re.sub(r"\D", "", after)):
-        return "words"   # 12/03/2026 and 2026-12-03, 555-0100 and 5550100: perhaps one thing written two ways
-    return "number in the text"   # an amount, a date, a quantity, or two of them the wrong way round
+    if [_number(n) or n for n in _NUM.findall(before)] != [_number(n) or n for n in _NUM.findall(after)]:
+        return "number in the text"
+    if was == now:
+        return "wording"
+    gone, new = set(was.split()) - set(now.split()), set(now.split()) - set(was.split())
+    return "unit in the text" if gone and new and gone | new <= _UNITS else "words"
 
 
 #: A date (a four-digit year, or three short parts with / or -) or a phone number: one thing, whose parts are not amounts.
@@ -166,7 +174,7 @@ def _in_input(after, given) -> bool:
 
 def load(text: str, shop: str = "") -> list[dict]:
     """The decisions of one shop, or a ``ValueError`` that says what to change."""
-    rows, seen, shops = [], set(), set()
+    rows, shops = [], set()
     for n, line in enumerate(text.splitlines(), 1):
         if not line.strip():
             continue
@@ -189,15 +197,62 @@ def load(text: str, shop: str = "") -> list[dict]:
         shops.add(str(x.get("shop") or ""))
         if shop and str(x.get("shop") or "") != shop:
             continue
-        if str(x["id"]) in seen:
-            raise ValueError(f"line {n}: id {x['id']} is there twice")
-        seen.add(str(x["id"]))
         rows.append(x)
     if not shop and len(shops) > 1:
         raise ValueError(f"the file holds {len(shops)} shops. Name one with --shop: one customer's papers never test another's")
     if not rows:
         raise ValueError(f"no decisions for shop {shop}" if shop else "no decisions in the file")
     return rows
+
+
+def _settled(rows: list[dict]) -> list[dict]:
+    """One decision for each id: where a person came back to what they had left, it runs from the agent's first text."""
+    last: dict = {}
+    for x in sorted(rows, key=lambda r: r["at"]):   # a tie keeps the order of the file
+        i = str(x["id"])
+        if (old := last.get(i)) and old["decision"] == "edited" and x["before"] == old["after"]:
+            x = {**x, "before": old["before"], "first": old.get("first", old["at"]), "until": old.get("until"), "batch": False,
+                 **({} if x["decision"] == "rejected" else {"decision": "edited", "after": x.get("after", old["after"])})}
+        last[i] = x
+    return list(last.values())
+
+
+def remember(rows: list[dict], out: str, today: date, keep_days: int = 90) -> tuple[list[dict], int]:
+    """``rows`` with the decisions an earlier run left in the folder, and how many cases ran out since. Every run makes
+    its cases from all of them, so a log read in pieces, twice or out of order ends as one read whole."""
+    p = pathlib.Path(out) / HELD
+    if not p.exists() and any((p.parent / f"{f}.jsonl").exists() for f in FILES):
+        raise ValueError(f"{out} was made by an older version. Delete the folder and run this again from your records")
+    stored = []
+    for n, line in enumerate(p.read_text(encoding="utf-8").splitlines() if p.exists() else [], 1):
+        try:
+            x = json.loads(line)
+            x["at"], x["until"] = date.fromisoformat(x["at"]), date.fromisoformat(x["until"])
+            if x["decision"] not in DECISIONS or "before" not in x or x["decision"] == "edited" and "after" not in x or not all(
+                    isinstance(v, (str, int)) for v in (x["id"], x.get("shop") or "")):
+                raise ValueError
+        except (ValueError, TypeError, KeyError, RecursionError):
+            raise ValueError(f"{p} line {n} is damaged. Delete the folder and run this again from your records") from None
+        stored.append(x)
+    if stored and {str(x.get("shop") or "") for x in stored} != {str(x.get("shop") or "") for x in rows}:
+        raise ValueError(f"{out} already holds another shop's cases: use one folder for each shop")
+    until = {(str(x["id"]), x["at"]): x["until"] for x in stored}
+    new = [{**x, "until": min(x["at"] + timedelta(days=keep_days), until.get((str(x["id"]), x["at"]), date.max))} for x in rows]
+    old = [{**x, "until": min(x["until"], x["at"] + timedelta(days=keep_days))} for x in stored]
+    # The same decision read again keeps its old place and takes any new input or field; any other comes after it.
+    # ponytail: one change made, undone and made again on one day reads as made once; ``at`` would need the time of day
+    by: dict = {}
+    for x in old + new:
+        k = json.dumps([str(x["id"]), str(x["at"]), x["decision"], bool(x.get("batch")), x["before"],
+                        x.get("after")], sort_keys=True)
+        by[k] = {**by.get(k, {}), **x}   # a record read again without its input does not lose it
+    rows = list(by.values())
+    gone = _run_out(rows, today) - {str(x["id"]) for x in new}
+    return [x for x in rows if str(x["id"]) not in gone], len(gone)
+
+
+def _run_out(rows: list[dict], today: date) -> set:
+    return {str(x["id"]) for x in _settled(rows) if x["until"] < today}
 
 
 def _kept_back(x: dict) -> bool:
@@ -208,8 +263,12 @@ def build(rows: list[dict], today: date, keep_days: int = 90) -> tuple[dict, dic
     """``(files, report)``. The report holds counts and field names only."""
     files: dict = {f: [] for f in FILES}
     changed, skipped = Counter(), Counter()
-    for x in rows:
-        until = x["at"] + timedelta(days=keep_days)
+    settled = _settled(rows)
+    if len(rows) > len(settled):
+        skipped["decided again later"] = len(rows) - len(settled)
+    for x in settled:
+        first = x.get("first", x["at"])   # a copy never outlives the oldest record in it
+        until = x.get("until") or first + timedelta(days=keep_days)
         if until < today:
             skipped["past their delete-by date"] += 1
             continue
@@ -220,19 +279,21 @@ def build(rows: list[dict], today: date, keep_days: int = 90) -> tuple[dict, dic
         if k == "nothing":
             skipped["edits that changed nothing"] += 1
             continue
-        same = {"id": str(x["id"]), "decided": x["at"].isoformat(), "delete_by": until.isoformat(),
+        same = {"id": str(x["id"]), "decided": first.isoformat(), "delete_by": until.isoformat(),
                 **{f: x[f] for f in ("shop", "field", "input", "group") if x.get(f) is not None}}
         right = {**same, "output": x["before"] if k == "approved" else x.get("after"), "should": "pass"}
         wrong = {**same, "output": x["before"], "should": "fail", "changed": k,
                  **({"why": x["why"]} if x.get("why") else {})}
-        unknown = k not in ("approved", "wording", "words", "rejected", "should be blank") and not _in_input(
+        unknown = k not in ("approved", "wording", *_LOOK, "rejected", "should be blank") and not _in_input(
             x["after"], x.get("input"))
         if unknown:
             wrong["not_in_input"] = True
+        if k in _LOOK or unknown:
+            wrong["corrected_to"] = x["after"]   # whoever sorts it needs both
         if k not in ("approved", "wording"):
             changed[x["field"] if isinstance(x.get("field"), str) and x["field"] else "the whole answer",
                     "a fact the agent was not given" if unknown else k] += 1
-        if _kept_back(x) and k not in ("approved", "words") and not unknown:   # only what is sure makes a last check
+        if _kept_back(x) and k not in ("approved", *_LOOK) and not unknown:   # only what is sure makes a last check
             files["kept_back"] += [right] if k == "wording" else [wrong] if k == "rejected" else [right, wrong]
         elif k in ("approved", "wording"):
             files["approved" if k == "approved" else "must_pass"].append(right)
@@ -241,63 +302,36 @@ def build(rows: list[dict], today: date, keep_days: int = 90) -> tuple[dict, dic
         else:
             if not unknown:
                 files["must_pass"].append(right)
-            files["look" if k == "words" or unknown else "must_fail"].append(wrong)
+            files["look" if k in _LOOK or unknown else "must_fail"].append(wrong)
     return files, {"decisions": len(rows), "files": {f: len(v) for f, v in files.items()},
                    "changed": [{"field": f, "what": k, "times": n} for (f, k), n in changed.most_common()],
                    "left_out": dict(skipped)}
 
 
-def _kept(p: pathlib.Path) -> list[dict]:
-    """The cases an earlier run wrote, or a ``ValueError`` that names the damaged line, never its words."""
-    out = []
-    for n, line in enumerate(p.read_text(encoding="utf-8").splitlines() if p.exists() else [], 1):
-        if not line.strip():
-            continue
-        try:
-            r = json.loads(line)
-            date.fromisoformat(r["delete_by"]), date.fromisoformat(r["decided"])
-            if not isinstance(r["id"], str) or not isinstance(r.get("shop") or "", (str, int)):
-                raise ValueError
-        except (ValueError, TypeError, KeyError, RecursionError):
-            raise ValueError(f"{p} line {n} is damaged. Delete the folder and run this again from your records") from None
-        out.append(r)
-    return out
-
-
-def write(files: dict, rows_read: list[dict], out: str, today: date, keep_days: int = 90) -> dict:
-    """Add the new cases to the folder. A decision read again replaces what it said before, whatever it says
-    now; a case past its date is removed, and a shorter ``keep_days`` counts for the old ones too."""
+def write(files: dict, rows: list[dict], out: str, today: date) -> None:
+    """The cases, and the decisions they came from (``rows``, as ``remember`` gave them) for the next run."""
     d = pathlib.Path(out)
-    read = {(r.get("shop"), str(r["id"])) for r in rows_read}
-    held, removed, shops = {}, 0, set()
-    for f in FILES:
-        rows = []
-        for r in _kept(d / f"{f}.jsonl"):
-            until = min(date.fromisoformat(r["delete_by"]), date.fromisoformat(r["decided"]) + timedelta(days=keep_days))
-            if until < today:
-                removed += 1
-            elif (r.get("shop"), r["id"]) not in read:
-                rows.append({**r, "delete_by": until.isoformat()})
-        held[f] = rows + files[f]
-        shops |= {str(r.get("shop") or "") for r in held[f]}
-    if len(shops) > 1:   # nothing is written until every file is known to be one shop's
-        raise ValueError(f"{out} already holds another shop's cases: use one folder for each shop")
+    gone = _run_out(rows, today)
+    held = [{**x, "at": x["at"].isoformat(), "until": x["until"].isoformat()} for x in rows
+            if str(x["id"]) not in gone and x["until"] >= today]
     d.mkdir(parents=True, exist_ok=True)
     os.chmod(d, 0o700)
     (d / ".gitignore").write_text("*\n", encoding="utf-8")   # a customer's papers never reach a repository
-    for f, rows in held.items():
-        p = d / f"{f}.jsonl"
+    for name, lines in [(HELD, held), *((f"{f}.jsonl", files[f]) for f in FILES)]:
+        p = d / name
         tmp = p.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
-        os.replace(tmp, p)
-    return {"held": {f: len(rows) for f, rows in held.items()}, "removed": removed}
+        tmp.unlink(missing_ok=True)   # one left by a crash could be open to others
+        try:
+            with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as fh:
+                fh.write("".join(json.dumps(r, sort_keys=True) + "\n" for r in lines))
+            os.replace(tmp, p)
+        finally:
+            tmp.unlink(missing_ok=True)
 
 
 def plain(r: dict) -> str:
     n = r["files"]
-    lines = [f"{r['decisions']} decisions read: {n['must_pass']} right answers, {n['must_fail']} known mistakes, "
+    lines = [f"{r['decisions']} decisions read, {r.get('held', r['decisions'])} held: {n['must_pass']} right answers, {n['must_fail']} known mistakes, "
              f"{n['look']} to sort, {n['approved']} approved as they were (weak proof), {n['kept_back']} kept back for a last check."]
     lines += [f"  {c['field']}: {c['what']}, {c['times']} time(s)" for c in r["changed"]]
     lines += [f"  left out: {n} {why}" for why, n in r["left_out"].items()]

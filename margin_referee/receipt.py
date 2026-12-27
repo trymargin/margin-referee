@@ -40,7 +40,7 @@ NON_CLAIMS = (
 #: signed, not left for the reader to ask.
 _TEAM = "the team being checked"
 _SHARED = ("nobody can tell from this receipt whether the team ran other checks and did not share "
-           "them: candidatesTried counts only the tries this tool saw")
+           "them: the number of tries counts only what this tool saw")
 _MARGIN_PAID = (f"not recorded for this check. When it is paid for, {_TEAM} pays Margin, at a price "
                 "set before the answer is known; when it is free, nobody pays Margin")
 _MARGIN_CASES = (f"not recorded for this check: {_TEAM} may have brought them, or Margin may have "
@@ -68,8 +68,8 @@ INDEPENDENCE = {
 #: and remove it where the data allows, which RERUN_NON_CLAIM below does).
 CASE_ONLY_NON_CLAIM = (
     "Its 95% bound counts case-to-case variation only. It leaves out variation from re-running "
-    "the grader, judge, rubric or harness, which does not shrink with more cases; give two or "
-    "more runs per side (replay --repeats) to have it measured and included.")
+    "the grader, judge, rubric or harness, which does not shrink with more cases. Running "
+    "each side two or more times (--repeats) measures it and includes it.")
 
 #: Added when the verdict's bound includes re-run variance.
 RERUN_NON_CLAIM = (

@@ -137,3 +137,12 @@ def test_scores_need_an_expectation(tmp_path, capsys):
     log.write_text(json.dumps(_run("a", _tool("book"))))
     assert cli.main(["runs", str(log), "--scores", str(tmp_path / "s.jsonl")]) == 2
     assert "--expect" in capsys.readouterr().out
+
+
+def test_things_are_compared_the_way_the_readme_says():
+    """An outsider who had read only the pages guessed four of these (60 unseen conversations, 2026-12-27)."""
+    from margin_referee.expect import same
+    assert same(41.2, "41.20") and not same("41.2", "41.20")
+    assert same(" Room 4", "Room 4") and not same("Room 4", "room 4")
+    assert not same(True, "true") and not same(True, 1) and not same(True, None)
+    assert same({"a": {"b": 1}}, {"a": {"b": 1, "c": 2}}) and not same([1, 2], [1, 2, 3])

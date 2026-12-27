@@ -352,7 +352,7 @@ def compare(baseline: list[dict], candidate: list[dict], *, scorer: str, thresho
               metrics=(metrics_of(baseline, scorer), metrics_of(candidate, scorer)),
               # an export's scorer may be a code evaluator or a model grader; it does not say
               scored_by=scoring.UNKNOWN,
-              cost_missing_why="the exports carry no estimated_cost",
+              cost_missing_why="these results do not say what each case cost (no estimated_cost)",
               questions=tuple(asked((_key(e), e.get("input"), e.get("expected"))
                                     for e in _roots(side)) for side in (baseline, candidate)),
               seg_of={**segments(baseline), **segments(candidate)},

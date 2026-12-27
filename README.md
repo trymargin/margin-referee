@@ -640,6 +640,13 @@ last change. To match arguments, a tool span carries `args`. No argument's value
 record is "cannot tell" and never a pass. With `--expect`, exit 1 also means a conversation that did not
 end right or could not be told. `check` names the group a change made worse, even when the total holds.
 
+How things are compared: a number matches the same number written as text (`41.2` and `"41.20"`); two texts
+must be the same, capitals included, though spaces at the ends do not count, so write amounts as numbers. An
+object matches when the parts you named match; a list has to match whole. `true` is not `"true"`. An
+`end_state` value that is there but `null` is wrong, one that is not there is "cannot tell". `times` is exact.
+A run that did not finish is "cannot tell" unless a step already went wrong. A conversation in the log with
+no line in your file is counted, not judged.
+
 ## A person's edits as test cases: `corrections`
 
 When someone changes a total from 41.20 to 412.00, they have said what was wrong and what is right.
@@ -650,10 +657,20 @@ wrong answers for `controls`. It runs on your machine, calls no model and prints
 margin-referee corrections decisions.jsonl --shop s1 --out cases-s1
 ```
 
-It reads one customer at a time and refuses to mix two. A changed number, a missing field or a rejection
-counts as a mistake. Changed words may be taste and go to `look.jsonl`, and so does a correction whose fact is
+It reads one customer at a time and refuses to mix two. A changed number field, a missing field or a
+rejection counts as a mistake. A change inside a text may be taste and goes to `look.jsonl`, and so does a correction whose fact is
 not in the `input` you give: the agent could not have known it. Approvals go to `approved.jsonl` and are never
-used as right answers, because people miss many mistakes in work they only approve. One case in five is kept back
+used as right answers, because people miss many mistakes in work they only approve. An edit that only writes the
+same number another way (`1,200.00` for `1200`) is left out and counted. Code is sure of a mistake
+only in a field that is just a number or a `2026-12-05` date, in one left empty or that should have been, and in a
+rejection. A change inside a text goes to `look.jsonl` with what changed (a number, a unit, words): `7 PM` to `19:00` is
+no mistake, `paid` to `unpaid` is, and code does not read meaning. Most real corrections of text land there, so have your
+agent sort it, or what the person taught is lost. Keep amounts and dates in fields of their own and more of it is sure. An item
+decided twice, in one run or in a later one, counts once: what the agent first wrote against what the person ended with,
+and it is deleted by the date of the first decision. Read an item before its first decision is `--keep-days`
+old: after that only the later one is known, and it looks as if the agent wrote what the person had left. Each line to sort holds both sides (`output`, `corrected_to`). The folder also keeps the decisions
+themselves (`held.jsonl`), so a log read in pieces, twice or out of order ends as one read whole; that file holds the
+answers kept back too, so do not open it while you work on a fix. One case in five is kept back
 for a last check. Cases are deleted after `--keep-days` (90) the next time it runs, and the folder is closed
 to other users and to git. Exit 0 written, 2 unreadable or more than one customer.
 
