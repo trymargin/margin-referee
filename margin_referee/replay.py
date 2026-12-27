@@ -237,6 +237,8 @@ def run(cases: list, baseline_chat: Callable, candidate_chat: Callable, *, cap_u
             ("baseline", br, bk), ("candidate", cr, ck)) for i, (sc, co) in enumerate(
                 zip(scs, cos), 1)]
         if rules is not None:
+            # same_shape and shorter_output compare the two sides, so they are decided here
+            bx, cx = rules_mod.pair(rules, bx, cx)
             out.rule_fails[case.id] = {"baseline": bx, "candidate": cx}
         if repeats > 1:
             out.runs[case.id] = {"baseline": br, "candidate": cr}

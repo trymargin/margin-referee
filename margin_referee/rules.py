@@ -7,7 +7,8 @@
       {"type": "malformed_tool_call"},
       {"type": "must_pass", "cases": ["refund-policy-1", "refund-policy-2"]},
       {"type": "same_shape"},
-      {"type": "max_increase", "metric": "tokens", "percent": 5}
+      {"type": "max_increase", "metric": "tokens", "percent": 5},
+      {"type": "shorter_output", "ratio": 0.25}
     ]}
 
 A rule the candidate breaks on a case where the baseline did not also break it is a veto: the
@@ -27,6 +28,12 @@ cases can still clear the pass-rate bar.
 * ``same_shape`` (MAR-2386): where the baseline answered with JSON or tool calls, the candidate
   answers with the same shape (the same JSON type and top-level keys, or the same tool names).
   It is relative to the baseline, so only the candidate can break it.
+* ``shorter_output`` (MAR-2233): on a case where neither side made a tool call, the candidate's
+  answer text is shorter than ``ratio`` times the baseline's (``0 < ratio < 1``; with repeats,
+  the shortest answer on each side). It catches a change that keeps the score by saying less,
+  which a grader that accepts short answers lets through. The ratio is the team's: the referee
+  has no length bar of its own and does not guess one, so this rule is never a default.
+  Relative to the baseline, like ``same_shape``.
 * ``must_pass``: each named case must pass the candidate's own check. It reads the paired score,
   so it needs no output text. A name matches a case id, a Braintrust ``record:<id>`` key, or
   a group of repeats (``metadata.group``).
@@ -60,11 +67,11 @@ from typing import Any, Optional
 from margin_referee import stats
 
 TYPES = ("empty_output", "json_schema", "refusal", "malformed_tool_call", "must_pass",
-         "same_shape", "max_increase")
+         "same_shape", "max_increase", "shorter_output")
 #: The fields each type may carry besides ``type`` and ``name``.
 FIELDS = {"empty_output": (), "json_schema": ("schema",), "refusal": ("phrases",),
           "malformed_tool_call": (), "must_pass": ("cases",), "same_shape": (),
-          "max_increase": ("metric", "percent")}
+          "max_increase": ("metric", "percent"), "shorter_output": ("ratio",)}
 #: ``max_increase`` settles nothing on fewer cases (or groups) than this: a few cases say little
 #: about a total that one long run can move.
 MIN_MEASURED = 20
@@ -72,8 +79,12 @@ MIN_MEASURED = 20
 WITHIN_Z = 2.326
 #: The checks ``check`` runs when no rules file is given (MAR-2386).
 DEFAULTS = {"rules": [{"type": "empty_output"}, {"type": "same_shape"}]}
+#: Every per-output marker starts with this; :func:`pair` turns markers into rule names.
+MARK = "\x00"
 #: How a per-output shape travels through :func:`failures` to the pairing step.
-SHAPE = "\x00shape:"
+SHAPE = MARK + "shape:"
+#: How a per-output answer length travels the same way (``-`` when a tool call was made).
+LENGTH = MARK + "len:"
 #: The JSON Schema keywords :func:`matches` checks. Annotations (``title``, ``description``,
 #: ``$schema``) assert nothing and are allowed.
 SCHEMA_KEYWORDS = ("type", "properties", "required", "items", "enum", "const",
@@ -97,6 +108,7 @@ class Rule:
     cases: tuple = ()
     metric: str = ""
     percent: float = 0.0
+    ratio: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -219,6 +231,14 @@ def load(spec: Any) -> Rules:
             if isinstance(pct, bool) or not isinstance(pct, (int, float)) or not 0 <= pct <= 1000:
                 raise RulesError(f"{where} (max_increase) needs percent: a number from 0 to 1000")
             kw["metric"], kw["percent"] = m.strip(), float(pct)
+        elif t == "shorter_output":
+            ratio = r.get("ratio")
+            if (isinstance(ratio, bool) or not isinstance(ratio, (int, float))
+                    or not 0 < ratio < 1):
+                raise RulesError(f"{where} (shorter_output) needs ratio: a number above 0 and "
+                                 "below 1, the share of the baseline's answer length below "
+                                 "which a candidate answer is too short (0.25 is a quarter)")
+            kw["ratio"] = float(ratio)
         out.append(Rule(name, t, **kw))
     return Rules(tuple(out), digest(spec))
 
@@ -326,6 +346,11 @@ def failures(rules: Rules, text: Optional[str], tool_calls: Optional[list] = Non
         elif r.type == "same_shape":
             broken.append(SHAPE + shape_of(out, calls))  # compared with the baseline later
             continue
+        elif r.type == "shorter_output":
+            mark = LENGTH + ("-" if calls else str(len(out)))
+            if mark not in broken:
+                broken.append(mark)  # compared with the baseline later
+            continue
         else:  # must_pass and max_increase read the paired cases, not the output
             continue
         if bad:
@@ -349,18 +374,36 @@ def shape_of(text: str, calls: list) -> str:
     return "json:" + ("array" if isinstance(x, list) else type(x).__name__)
 
 
-def pair_shapes(rules: Rules, b: list, c: list) -> tuple:
-    """Turn the shape markers of one case into a ``same_shape`` failure on the candidate when
-    the baseline's answer was structured and the candidate's shape differs."""
-    names = [r.name for r in rules.rules if r.type == "same_shape"]
+def pair(rules: Rules, b: list, c: list) -> tuple:
+    """One case's rule names per side, with the markers :func:`failures` left for the rules
+    that compare the candidate with the baseline decided here, where both sides are known:
+
+    * ``same_shape`` breaks on the candidate when the baseline's answer was structured and the
+      candidate's shape differs;
+    * ``shorter_output`` breaks on the candidate when its shortest answer is under ``ratio``
+      times the baseline's shortest. A side that made a tool call is not compared, and an
+      empty baseline sets no length to keep (``empty_output`` is that rule's job).
+
+    Every marker is dropped from what is returned, so no caller sees one as a rule name."""
+    b2 = [x for x in b if not x.startswith(MARK)]
+    c2 = [x for x in c if not x.startswith(MARK)]
+    shapes = [r.name for r in rules.rules if r.type == "same_shape"]
     bs = {x for x in b if x.startswith(SHAPE)}
     cs = {x for x in c if x.startswith(SHAPE)}
-    b2 = [x for x in b if not x.startswith(SHAPE)]
-    c2 = [x for x in c if not x.startswith(SHAPE)]
     structured = any(x != SHAPE + "text" for x in bs)
-    if names and bs and cs and structured and bs != cs:
-        c2 += [n for n in names if n not in c2]
+    if shapes and bs and cs and structured and bs != cs:
+        c2 += [n for n in shapes if n not in c2]
+    bl, cl = _lengths(b), _lengths(c)
+    if bl and cl:
+        c2 += [r.name for r in rules.rules if r.type == "shorter_output"
+               and min(cl) < r.ratio * min(bl) and r.name not in c2]
     return b2, c2
+
+
+def _lengths(marks: list) -> list:
+    """The answer lengths in one side's markers; none when any answer there was a tool call."""
+    got = [x[len(LENGTH):] for x in marks if x.startswith(LENGTH)]
+    return [] if "-" in got else [int(x) for x in got]
 
 
 def answer_of(output: Any) -> tuple:

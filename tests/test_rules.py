@@ -93,6 +93,11 @@ def test_no_rules_is_the_verdict_as_before():
     ([{"type": "json_schema", "schema": {"type": "obj"}}], "not a JSON type"),
     ([{"type": "refusal"}], "needs phrases"),
     ([{"type": "must_pass", "cases": []}], "needs cases"),
+    ([{"type": "shorter_output"}], "needs ratio"),
+    ([{"type": "shorter_output", "ratio": 0}], "needs ratio"),
+    ([{"type": "shorter_output", "ratio": 1}], "needs ratio"),
+    ([{"type": "shorter_output", "ratio": True}], "needs ratio"),
+    ([{"type": "shorter_output", "ratio": "0.25"}], "needs ratio"),
     ([{"type": "empty_output"}, {"type": "empty_output"}], "two rules are named"),
     ([], "non-empty list"),
     ("{not json", "not JSON"),
@@ -234,3 +239,58 @@ def test_must_pass_names_a_group_of_repeats():
     assert v["rules"]["vetoed_by"] == ["must_pass"] and v["decision"] == "do_not_ship"
     v = experiments.compare(base, base, scorer="pass", rules=r)
     assert v["rules"]["vetoed_by"] == [] and v["rules"]["missing_must_pass"] == []
+
+
+SHORT = {"rules": [{"type": "shorter_output", "ratio": 0.25}]}
+LONG = "The refund window is 30 days from delivery, and the item must be unused."
+
+
+def test_shorter_output_compares_the_shortest_answer_on_each_side():
+    r = rules.load(SHORT)
+    f = lambda texts, calls=None: [x for t in texts for x in rules.failures(r, t, calls)]
+    assert rules.pair(r, f([LONG]), f(["30 days."])) == ([], ["shorter_output"])
+    assert rules.pair(r, f([LONG]), f([LONG[:30]])) == ([], [])  # 30 of 72: above a quarter
+    # repeats: the candidate's shortest answer counts, and so does the baseline's
+    assert rules.pair(r, f([LONG, LONG]), f([LONG, "ok"])) == ([], ["shorter_output"])
+    assert rules.pair(r, f([LONG, "fine"]), f(["ok"])) == ([], [])
+    # an empty baseline sets no length to keep; a tool call is not compared on either side
+    assert rules.pair(r, f([""]), f(["x"])) == ([], [])
+    tc = [{"function": {"name": "lookup", "arguments": "{}"}}]
+    assert rules.pair(r, f([LONG]), f([""], tc)) == ([], [])
+    assert rules.pair(r, f([""], tc), f(["x"])) == ([], [])
+    # no marker ever reaches a caller as a rule name
+    both = rules.load([{"type": "shorter_output", "ratio": 0.5}, {"type": "same_shape"}])
+    g = lambda t: rules.failures(both, t)
+    assert rules.pair(both, g(LONG), g(LONG)) == ([], [])
+
+
+def test_a_check_that_holds_the_score_by_saying_less_is_vetoed():
+    base = [_ev(f"r{i}", 1, LONG) for i in range(120)]
+    cand = [_ev(f"r{i}", 1, LONG if i not in (3, 8) else "Yes.") for i in range(120)]
+    v = experiments.compare(base, cand, scorer="ok")
+    assert v["decision"] != "do_not_ship"  # never a default: the ratio is the team's
+    v = experiments.compare(base, cand, scorer="ok", rules=rules.load(SHORT))
+    assert v["decision"] == "do_not_ship" and v["rules"]["vetoed_by"] == ["shorter_output"]
+    assert v["rules"]["results"][0]["candidate_only_cases"] == ["record:r3", "record:r8"]
+    looser = rules.load([{"type": "shorter_output", "ratio": 0.05}])
+    assert experiments.compare(base, cand, scorer="ok", rules=looser)["rules"]["vetoed_by"] == []
+
+
+def test_a_replay_decides_the_rules_that_compare_the_two_sides():
+    cases = [Case(f"c{i}", [{"role": "user", "content": f"q{i}"}], "contains", "yes")
+             for i in range(120)]
+    base = ['{"answer": "yes, and here is why it holds"}'] * 120
+    cand = list(base)
+    cand[3] = '{"reply": "yes, and here is why it holds"}'
+    r = rules.load([{"type": "same_shape"}])
+    v = replay.verdict(replay.run(cases, _chat(base), _chat(cand), cap_usd=10, workers=1,
+                                  rules=r), rules=r)
+    assert v["decision"] == "do_not_ship" and v["rules"]["vetoed_by"] == ["same_shape"]
+    assert v["rules"]["results"][0]["candidate_only_cases"] == ["c3"]
+    cand = list(base)
+    cand[6] = "yes"
+    r = rules.load(SHORT)
+    res = replay.run(cases, _chat(base), _chat(cand), cap_usd=10, workers=1, rules=r)
+    assert res.rule_fails["c6"] == {"baseline": [], "candidate": ["shorter_output"]}
+    v = replay.verdict(res, rules=r)
+    assert v["decision"] == "do_not_ship" and v["rules"]["vetoed_by"] == ["shorter_output"]

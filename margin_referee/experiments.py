@@ -209,13 +209,13 @@ def output_fails(rows: Iterable[tuple], rules) -> dict:
 
 def paired_fails(b: dict, c: dict, rules=None) -> dict:
     """``{case key: {"baseline": [...], "candidate": [...]}}`` for the cases both sides have an
-    output for; a case missing from either is unchecked. With ``rules``, a ``same_shape`` rule
-    is decided here, where both sides' shapes are known."""
+    output for; a case missing from either is unchecked. With ``rules``, the rules relative to
+    the baseline (``same_shape``, ``shorter_output``) are decided here (:func:`rules.pair`)."""
     out = {}
     for k in b.keys() & c.keys():
-        bb, cc = (rules_mod.pair_shapes(rules, b[k], c[k]) if rules is not None
-                  else ([x for x in b[k] if not x.startswith(rules_mod.SHAPE)],
-                        [x for x in c[k] if not x.startswith(rules_mod.SHAPE)]))
+        bb, cc = (rules_mod.pair(rules, b[k], c[k]) if rules is not None
+                  else ([x for x in b[k] if not x.startswith(rules_mod.MARK)],
+                        [x for x in c[k] if not x.startswith(rules_mod.MARK)]))
         out[k] = {"baseline": bb, "candidate": cc}
     return out
 

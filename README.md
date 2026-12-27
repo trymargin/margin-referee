@@ -1554,7 +1554,8 @@ Rules catch those cases. You write them down before you read any result:
    "schema": {"type": "object", "required": ["answer"]}},
   {"type": "refusal", "phrases": ["I can't help with that", "I'm unable to"]},
   {"type": "malformed_tool_call"},
-  {"type": "must_pass", "cases": ["refund-policy-1", "refund-policy-2"]}
+  {"type": "must_pass", "cases": ["refund-policy-1", "refund-policy-2"]},
+  {"type": "shorter_output", "ratio": 0.25}
 ]}
 ```
 
@@ -1576,7 +1577,13 @@ margin-referee check base.json cand.json --scorer correct --rules rules.json
   or a tool the call was not offered. `must_pass`: the named case must pass on the candidate.
   It reads only the pass or fail, so it works on a scores-only export. A name matches the
   case id, or a `metadata.group` when each repeat of a case is its own row; the case then
-  fails on a side if any repeat failed there.
+  fails on a side if any repeat failed there. `same_shape`: the baseline answered with JSON or
+  tool calls and the candidate's shape changed. `shorter_output`: the candidate's answer text
+  is shorter than `ratio` times the baseline's on the same case (with repeats, the shortest on
+  each side). It catches a change that holds the score by saying less, when your grader
+  accepts short answers. A case where either side made a tool call is not compared, and an
+  empty baseline sets no length to keep. The ratio is yours; the referee has no length bar of
+  its own, so this rule never runs unless you declare it.
 - **Extra work.** `{"type": "max_increase", "metric": "tokens", "percent": 5}` blocks a change that
   keeps its pass rate by doing more: an agent that starts re-reading the wrong folder shows up here
   first. The metric is `cost` on any source that prices a case, or, in a Braintrust-shaped export, a
