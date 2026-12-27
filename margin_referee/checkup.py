@@ -171,8 +171,8 @@ def read_results(text: str, *, scorer: Optional[str] = None, threshold: float = 
     except ValueError:
         doc = None
     if isinstance(doc, dict) and "results" in doc:  # promptfoo
-        out = []
-        for i, r in enumerate((doc.get("results") or {}).get("results") or []):
+        out, inner = [], doc["results"]
+        for i, r in enumerate((inner.get("results") or []) if isinstance(inner, dict) else []):
             tc = r.get("testCase") or {}
             case = str(tc.get("description") or (f"test-{r['testIdx']}" if "testIdx" in r
                                                  else f"case-{i}"))

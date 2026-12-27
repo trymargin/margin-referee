@@ -4,6 +4,8 @@ import json
 import subprocess
 import sys
 
+import pytest
+
 from margin_referee import cli, trajectory
 
 
@@ -403,3 +405,11 @@ def test_a_step_the_policy_names_counts_without_a_required_mark():
     assert go(tool, {**tool, "status": "error"}) == ["required_check"]
     alone = {"run_id": "r", "workflow_id": "other", "final_status": "done", "claims": [], "spans": [{**tool, "status": "error"}]}
     assert trajectory.check_run(alone, policy={"email.send": ["price"]}) == []
+
+
+def test_a_policy_may_carry_a_note_and_a_bad_key_is_named():
+    """A real policy file opened with "_about"; ``runs`` refused it without saying which key (cold trial, 2026-12-26)."""
+    assert trajectory.policy({"_about": "what this is", "pay": ["check"]}) == {"pay": ["check"]}
+    assert trajectory.policy({"_admin.refund": ["check"]}) == {"_admin.refund": ["check"]}   # an action, not a note
+    with pytest.raises(ValueError, match="'pay' does not hold a list"):
+        trajectory.policy({"pay": "check"})

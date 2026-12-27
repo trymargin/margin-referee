@@ -77,6 +77,8 @@ def job_(a) -> int:
                     raise ValueError("--only needs the job's name")
                 r = job.every(listed, listed=a.jobs, last=last, generate=a.generate, timeout=a.timeout)
                 print(json.dumps(r, indent=1) if a.json else job.plain_all(r))
+                if not r["exit"] and (left := job.known([j["report"] for j in r["jobs"] if j["report"]])):
+                    print(f"job: {left}", file=sys.stderr)
                 return r["exit"]
             spec = next((j for j in listed if j["name"] == a.name), None)
             if spec is None:
@@ -88,6 +90,8 @@ def job_(a) -> int:
             raise ValueError("needs a name, a case file and --run, or --jobs")
         r = job.one(spec, last=last, only=a.only, generate=a.generate, timeout=a.timeout, listed=a.jobs)
         print(json.dumps({**r, "exit": job.exit_code(r)}, indent=1) if a.json else job.plain(r))
+        if not job.exit_code(r) and (left := job.known([r])):
+            print(f"job: {left}", file=sys.stderr)
     except (ValueError, RecursionError) as e:
         print(f"job: could not run, so nothing is known: {e}", file=sys.stderr)
         return 2
@@ -146,4 +150,5 @@ def add_commands(sub) -> None:
     jb.add_argument("--only", metavar="ID", help="replay one case")
     jb.add_argument("--timeout", type=float, default=60, metavar="SECONDS",
                     help="for one job, all of it (default 60)")
-    jb.add_argument("--json", action="store_true", help="print the whole report as JSON")
+    jb.add_argument("--json", action="store_true", help="print the whole report as JSON: with --jobs and no name, one "
+                    "report for each job under \"jobs\"; otherwise that job's own report")

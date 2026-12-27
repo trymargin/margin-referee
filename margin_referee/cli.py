@@ -44,7 +44,7 @@ import pathlib
 import sys
 
 from margin_referee import __version__, cases as cases_mod
-from margin_referee import facts, feedback, forecast, leak, mistakes_cli, propose, retiring
+from margin_referee import facts, feedback, forecast, leak, mistakes_cli, propose, retiring, runs_cli
 from margin_referee.start import fit_plain as _fit_plain
 from margin_referee import decide as decide_mod
 from margin_referee import endpoints, flags, labels, marks, replay, stats
@@ -838,42 +838,6 @@ def _controls(a) -> int:
     return 0 if r["holds"] else 2
 
 
-def _runs(a) -> int:
-    from margin_referee import trajectory
-    try:
-        runs = trajectory.load(sys.stdin.read() if a.file == "-" else
-                               open(a.file, encoding="utf-8").read())
-        policy = trajectory.policy(json.load(open(a.policy, encoding="utf-8"))) if a.policy else None
-    except (OSError, ValueError) as exc:
-        print(f"could not read the input: {exc}")
-        return 2
-    if not runs:
-        print("nothing to check: no runs with spans in the input. A log in your own shape needs a small converter: see runs --help")
-        return 2
-    outward = [n.strip() for n in a.outward.split(",") if n.strip()] if a.outward else None
-    r = trajectory.report(runs, policy=policy, outward=outward)
-    if a.json:
-        print(json.dumps(trajectory.counts_only(r) if a.counts_only else r, indent=2))
-    elif a.counts_only:
-        for c, v in r["by_check"].items():
-            print(f"{c}: {v['findings']} finding(s) in {v['runs']} of {r['runs']} runs")
-    else:
-        for f in r["findings"]:
-            print(f"run {f['run_id']}: {f['check']}: {f['why']}")
-        print(f"{r['runs_flagged']} of {r['runs']} runs flagged")
-    if outward and (left := trajectory.not_counted(runs, outward)):
-        print(f"NOTE: --outward replaces the built-in words, so these were not treated as outward: {', '.join(left)}",
-              file=sys.stderr)
-    if not a.json:   # both text forms: "0 findings" alone would read as clean
-        if r["follow_ups_checked"]:
-            print(f"{r['follow_ups_checked']} follow-up(s) checked against replies")
-        if r["follow_ups_not_checked"]:
-            print(f"{r['follow_ups_not_checked']} follow-up(s) NOT checked: the log has no replies, "
-                  "no times to put them in order, no contact, or an answer of yours "
-                  "that may not have arrived")
-    return 1 if r["findings"] else 0
-
-
 def _labels(csv_text):
     """``"a, b,"`` -> ``{"a", "b"}``; None when nothing is named (a trailing comma is not a label)."""
     return {v.strip() for v in (csv_text or "").split(",") if v.strip()} or None
@@ -1362,18 +1326,7 @@ def main(argv=None) -> int:
     lk.add_argument("diff", help="a unified diff (git diff output), or - for stdin")
     lk.add_argument("--cases", required=True, help="the case file the change was tested on")
     lk.add_argument("--json", action="store_true", help="print the whole report as JSON")
-    from margin_referee import trajectory
-    rn = sub.add_parser("runs", help="read whole agent runs and flag claims with no receipt, required checks skipped before an "
-                        "outward action, double sends and same-way retries (free, runs nothing, reads structure only)",
-                        formatter_class=argparse.RawDescriptionHelpFormatter, description=trajectory.__doc__, epilog="exit codes: 0 "
-                        "nothing flagged, 1 at least one finding, 2 nothing to check or input unreadable\n" + trajectory.CONVERTER)
-    rn.add_argument("file", help="the run log (JSON with runs, one run, or JSON lines), or - for stdin")
-    rn.add_argument("--policy", help="JSON {outward action name: [required check names]}")
-    rn.add_argument("--outward", help="comma-separated tool span names that act on the outside "
-                    "world (default: names containing send, post, publish, outbox, pay, email, submit)")
-    rn.add_argument("--counts-only", action="store_true",
-                    help="print only how often each check fired: no run ids, no span names")
-    rn.add_argument("--json", action="store_true", help="print the whole report as JSON")
+    runs_cli.add_commands(sub)
     t = sub.add_parser("trend", help="is the latest dip in a pass rate over time noise or a "
                        "regression? (free, runs nothing)",
                        epilog="exit codes: 0 within noise, 1 regression, 2 not enough days")
@@ -1462,7 +1415,7 @@ def main(argv=None) -> int:
     try:
         return {"start": _start, "skill": _skill, "suggest": _suggest, "retiring": retiring.main, "forecast": forecast.main, "propose": propose.main, "facts": facts.main, "feedback": feedback.main, "fit": _fit, "audit": _audit, "replay": _replay,
                 "draft-tool-cases": _draft_tool_cases,
-                "check": _check, "judge": _judge, "noise": _noise, "trend": _trend, "leak": leak.main, "runs": _runs, "controls": _controls, "break": mistakes_cli.break_, "job": mistakes_cli.job_, "nokey": _nokey, "hurdle": _hurdle,
+                "check": _check, "judge": _judge, "noise": _noise, "trend": _trend, "leak": leak.main, "runs": runs_cli.runs, "corrections": runs_cli.corrections_, "controls": _controls, "break": mistakes_cli.break_, "job": mistakes_cli.job_, "nokey": _nokey, "hurdle": _hurdle,
                 "ontology-sql": _ontology_sql, "verify": _verify}[a.cmd](a)
     except SystemExit as exc:
         # A verdict command that refuses its input (a missing metric, duplicate case ids, a bad

@@ -812,3 +812,30 @@ def test_a_list_job_that_fails_whole_says_so_once_and_a_missing_item_is_explaine
     assert any("left-blank" in x["id"] for x in r["not_run"]) and not any("Customer" in m["id"] for m in r["misses"])
     with pytest.raises(ValueError, match='this case is a list, so say which row'):
         job.report("x", [LIST], [], f"{sys.executable} {f} none")
+
+
+def test_a_pass_against_a_report_with_misses_says_they_are_still_there(command, tmp_path, capsys):
+    """A first saved report that held misses made every later release pass in silence (cold trial, 2026-12-26)."""
+    bad = _files(tmp_path, command("'nothing'"), cases=[LIST, MINE])
+    last = tmp_path / "last.json"
+    rc, old = _all(capsys, "--jobs", _jobs(tmp_path, bad))
+    assert rc == 1
+    last.write_text(json.dumps(old))
+    for name in ([], ["pack"]):
+        assert cli.main(["job", *name, "--jobs", _jobs(tmp_path, bad), "--generate", "0", "--json", "--against", str(last)]) == 0
+        got = capsys.readouterr()
+        json.loads(got.out)   # the report on stdout stays plain JSON
+        assert "nothing new gets through, but 1 known mistake(s) still do" in got.err
+    ok = tmp_path / "ok.jsonl"
+    ok.write_text(_ok(old["jobs"][0]["report"], "mine", "2026-01-02"))
+    assert cli.main(["job", "--jobs", _jobs(tmp_path, {**bad, "accepted": str(ok)}), "--generate", "0", "--json"]) == 0
+    assert "1 you accepted still do" in capsys.readouterr().err
+    good = _files(tmp_path, command(GOOD), cases=[LIST, MINE])
+    assert cli.main(["job", "--jobs", _jobs(tmp_path, good), "--generate", "0", "--json"]) == 0
+    assert "gets through" not in capsys.readouterr().err
+
+
+def test_the_wrong_python_is_named(command, tmp_path):
+    spec = _files(tmp_path, command(code="import no_such_module_here\n" + HONEST), cases=[LIST, MINE])
+    with pytest.raises(ValueError, match="the Python your own code runs in"):
+        job.one(spec)

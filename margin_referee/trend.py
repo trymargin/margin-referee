@@ -82,6 +82,8 @@ def read(path: str, threshold: float = 1.0, source: str = "results", scorer: str
                 rows = (doc.get("data", [doc]) if isinstance(doc, dict) else doc)
             except json.JSONDecodeError:
                 rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        raise ValueError(f"{path} holds no rows: expected a list of objects, one per result")
     if source == "langfuse":
         rows = [r for r in (_langfuse_row(s, scorer, pass_values) for s in rows) if r]
     days: dict = defaultdict(lambda: [0, 0])

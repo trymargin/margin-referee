@@ -37,6 +37,8 @@ Done when each job, claim and request has a line.
 | A job reads a list, file or form | `job` on it (planted cases, below) |
 | No test cases at all | the two rows above. Leave comparisons and accounts for later |
 | You changed a check, a rule or a job | the same two, before and after |
+| People edit or reject what an agent wrote | `corrections`, one customer at a time: their fixes become test cases |
+| An agent takes several steps (a call, a chat, tools) | made-up test conversations through it, then `runs --expect` |
 | About to release | everything on your page that the release touches. Exit 1 stops it |
 | Someone says the new version is better | `check` on both runs |
 | Swapping a model, prompt or tool | `fit`; `forecast` before anything that costs money; then `check` if both sides are already scored, else ask your owner about `replay` |
@@ -46,7 +48,7 @@ Done when each job, claim and request has a line.
 | An agent acts on the outside world and there is a log | `runs` on the whole log |
 | Spending is unclear | `margin-meter doctor`, `margin-meter price`, `margin-cost`. Cost for each job needs an account: ask your owner |
 | A customer, insurer or auditor wants proof | tell your owner what you can show today and what needs an account or a paid check. Promise nothing |
-| A user found a mistake | add that exact case, see it fail, fix it, see it pass, run the rest. `leak` if the fix is in a prompt |
+| A user found a mistake | add that exact case, and two or three that look like it but are fine and must stay so: a rule that catches "Don't send any more" as a no must leave "Don't send the PDF, call me" alone. See the first fail, fix it, see all of them come out right, run the rest. `leak` if the fix is in a prompt |
 | Nothing changed | nothing |
 
 ## 4. Choose

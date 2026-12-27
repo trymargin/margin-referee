@@ -3,7 +3,7 @@
 Code checks only: no model is called and nothing leaves the machine. The input is a run log in
 the shape below (one JSON object with ``runs``, a single run, or JSON lines). Only structure is
 read: span names, statuses, hashes. Prompt text and tool arguments are never needed, so a team
-can run this on its own traces and share just the counts.
+can run this on its own traces and share just the counts. (``--expect`` is the exception: it can match arguments.)
 
 Run: ``run_id``, ``workflow_id``, ``final_status`` (done / held / failed / timeout), ``spans``,
 ``claims``. Span: ``span_id``, ``kind`` (llm / tool / check / human), ``name``, ``status``
@@ -79,9 +79,13 @@ def load(text: str) -> list[dict]:
 
 def policy(doc) -> dict:
     """``{"action name": ["check name", ...]}``, or a ValueError that says so."""
-    if not isinstance(doc, dict) or not all(
-            isinstance(v, list) and all(isinstance(x, str) for x in v) for v in doc.values()):
-        raise ValueError('the policy must look like {"email.send": ["check.recipient"]}')
+    shape = 'the policy must look like {"email.send": ["check.recipient"]}'
+    if not isinstance(doc, dict):
+        raise ValueError(shape)
+    # "_about": "text" is a note to people. A list under any name is a rule, so it is never skipped
+    doc = {k: v for k, v in doc.items() if not (k.startswith("_") and isinstance(v, str))}
+    if bad := [k for k, v in doc.items() if not (isinstance(v, list) and all(isinstance(x, str) for x in v))]:
+        raise ValueError(f"{shape}; {bad[0]!r} does not hold a list of names")
     return doc
 
 

@@ -27,7 +27,8 @@ Unless an entry says otherwise, a command is free, sends nothing, changes nothin
 | `feedback` | Margin was wrong, confusing, slow or missing something. Where do I put that? |
 | `nokey` | Is our AI judge grading, or guessing what the answer key says? |
 | `leak` | Did the fix just write the test answers into the prompt or code? |
-| `runs` | Did our agents do what they said they did? |
+| `runs` | Did our agents do what they said they did, and did each conversation end right? |
+| `corrections` | A person keeps fixing what our agent writes. How do we stop the same mistake? |
 | `trend` | The pass rate dipped. Is it noise or a real drop? |
 | `hurdle` | We ran a Hurdle suite with and without a skill. Which was better? |
 | `ontology-sql` | Did the ontology layer help our text-to-SQL agent? |
@@ -457,16 +458,16 @@ Also: `--json`
 
 ## margin-referee runs
 
-**Did our agents do what they said they did?** An agent sends, posts, books or pays, and there is a log. Run it on the whole log once, then on each new stretch.
+**Did our agents do what they said they did, and did each conversation end right?** An agent sends, posts, books or pays, and there is a log. Run it on the whole log once, then on each new stretch. With `--expect`, on made-up test conversations before you change the prompt, model or tools of an agent that takes several steps.
 
 Needs: a run log in the shape below. Yours will differ: `margin-referee runs --help` prints a converter to start from. Map only what your log records, and leave out what it does not. `args_sha` is any stable hash of what was sent and to whom
 
-Exit: 0 nothing flagged · 1 at least one finding · 2 nothing to check
+Exit: 0 nothing flagged · 1 at least one finding, or a test conversation that did not end right · 2 nothing to check
 
-Six checks: a claim with no step behind it, a required check skipped, the same send twice, repeated identical retries, `done` after a timeout, and a chaser sent after the person had replied. A claim needs `claims` in the run. A policy file names the approvals or steps an action must have, such as `{"send_email": ["check_price"]}`. Give every step an `args_sha`, or repeated failures cannot be seen. Only promises your converter turns into claims are checked, so read some conversations by hand before you call a log clean. Without --outward, an action counts when its name contains send, post, publish, outbox, pay, email or submit. --outward REPLACES that list, so name every action in it, the sends included.
+Six checks: a claim with no step behind it, a required check skipped, the same send twice, repeated identical retries, `done` after a timeout, and a chaser sent after the person had replied. A claim needs `claims` in the run. A policy file names the approvals or steps an action must have, such as `{"send_email": ["check_price"]}`. Give every step an `args_sha`, or repeated failures cannot be seen. Only promises your converter turns into claims are checked, so read some conversations by hand before you call a log clean. Without --outward, an action counts when its name contains send, post, publish, outbox, pay, email or submit. --outward REPLACES that list, so name every action in it, the sends included. **`--expect`** adds how each test conversation should end: `must` (steps that have to have worked), `never` (steps that must not have happened), `only` (what every use of a step must look like, such as an alert that may go to one number), `end` (how things stand afterwards, against an `end_state` your test writes from the records themselves, never from what the agent said). A `must` step can say `after` another step, such as reading an order back once it was changed. To match arguments, log each tool's `args`. "Cannot tell" is never a pass: log what is missing. Run the old and the new version with `--scores old.jsonl` and `--scores new.jsonl`, then `margin-referee check old.jsonl new.jsonl --scorer ended_right` says whether the change holds up, and in which `group` it does not.
 
 ```sh
-margin-referee runs runs.jsonl --policy policy.json   # exits 1 on the files below
+margin-referee runs runs.jsonl --policy policy.json --expect expected.jsonl   # exits 1 on the files below
 ```
 
 `runs.jsonl`
@@ -476,12 +477,41 @@ margin-referee runs runs.jsonl --policy policy.json   # exits 1 on the files bel
 {"run_id": "r3", "workflow_id": "bookings", "final_status": "done", "spans": [{"span_id": "1", "kind": "reply", "name": "customer.wrote", "status": "ok", "contact": "c7", "at": "2026-12-02T08:00:00"}, {"span_id": "2", "kind": "tool", "name": "sms.send", "status": "ok", "args_sha": "c1", "contact": "c7", "follow_up": true, "at": "2026-12-03T09:00:00"}], "claims": []}
 ```
 
+`expected.jsonl`
+```
+{"run_id": "r1", "must": [{"name": "sms.send", "times": 1}], "group": "text"}
+{"run_id": "r2", "must": [{"name": "sms.send", "times": 1}], "never": ["card.charge"], "group": "text"}
+```
+
 `policy.json`
 ```
 {"sms.send": ["owner.approval"]}
 ```
 
-Also: `--outward`, `--counts-only`, `--json`
+Also: `--outward`, `--scores`, `--counts-only`, `--json`
+
+## margin-referee corrections
+
+**A person keeps fixing what our agent writes. How do we stop the same mistake?** People approve, edit or reject your agents' work. Weekly, for one customer at a time.
+
+Needs: your own record of the decisions, written as the JSON lines below: what the agent wrote, what the person ended with, the day, and as `input` all the agent was shown
+
+Exit: 0 cases written · 2 unreadable or more than one customer
+
+It writes known right and known wrong answers from the edits and rejections. An approval is weak proof, so those go to `approved.jsonl` and are never used as right answers. Run your grader over both and give the scores to `controls`: a grader that passes what a person had to correct cannot see that mistake. Then fix the agent and test it on the same cases. `look.jsonl` holds what code cannot call a mistake: changed words that may be taste, and corrections marked `not_in_input`, where the agent was never given the fact (give it the fact; do not blame the answer). Sort them yourself, never ask the person. Do not open `kept_back.jsonl` while you work on a fix. Never use one customer's cases for another. A case is deleted 90 days after the decision, when the command runs; match `--keep-days` to how long you may keep the record it came from.
+
+```sh
+margin-referee corrections decisions.jsonl --shop s1 --out cases-s1   # exits 0 on the files below
+```
+
+`decisions.jsonl`
+```
+{"id": "b3/total", "shop": "s1", "decision": "edited", "field": "total", "before": "41.20", "after": "412.00", "at": "2026-12-20"}
+{"id": "b2/reply", "shop": "s1", "decision": "rejected", "field": "reply", "before": "We refunded you.", "why": "we did not", "at": "2026-12-21"}
+{"id": "b9/total", "shop": "s2", "decision": "approved", "field": "total", "before": "18.00", "at": "2026-12-21"}
+```
+
+Also: `--keep-days`, `--json`
 
 ## margin-referee trend
 

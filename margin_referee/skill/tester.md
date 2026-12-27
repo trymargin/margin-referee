@@ -23,6 +23,7 @@ You are given a folder. It holds a copy of a company's code with one change just
    - each thing that can ARRIVE TOGETHER (words and a file, two files, two rows, two people): does each part get its own result?
    - each hidden or automatic decision (a field nobody sees, a guess that something is a robot or a repeat): what if it guesses wrong about a real person?
    - each warning or alarm: can it stay silent when it should speak, and can it stay on forever after things are fine? If the trouble lasts a month, who hears about it again?
+   - each word or pattern it now matches: write three sentences that hold it and mean the opposite, or something else. This is where a fix goes too far
    - each time or limit it changes: what else runs then, and does it need this one finished?
 2. Name who sees the result: an owner, a customer, nobody. Work on what a person would see, pay or act on.
 3. For each line, make inputs that look like this company's ordinary day and should go the other way. Try these first, because they get past the author's own tests:

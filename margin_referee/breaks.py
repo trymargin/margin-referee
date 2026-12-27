@@ -286,7 +286,8 @@ def run(sent: str, command: str, timeout: float, who: str) -> list[str]:
         err.seek(0)
         said = err.read(MOST_OUTPUT).decode(errors="replace")
         if p.returncode:
-            raise ValueError(f"the {who} exited {p.returncode}: {said.strip()[-300:]}")
+            hint = (". Start it with the Python your own code runs in, by its full path" if "No module named" in said else "")
+            raise ValueError(f"the {who} exited {p.returncode}: {said.strip()[-300:]}{hint}")
         try:
             return out.read(MOST_OUTPUT).decode().split("\n")
         except UnicodeDecodeError:

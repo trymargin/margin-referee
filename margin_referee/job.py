@@ -636,6 +636,19 @@ def plain(r: dict) -> str:
     return "\n".join(out)
 
 
+def known(reports: list[dict]) -> str:
+    """What a pass leaves unsaid: with ``--against``, exit 0 means nothing NEW gets through. A first saved report that
+    held misses made every later run pass in silence (cold trial, 2026-12-26). Empty when nothing is left."""
+    left = [m for r in reports for m in r["misses"]]
+    still = sum(m["status"] == "still missed" for m in left)
+    ok = sum(m["status"] == "accepted" for m in left)
+    tried = sum(len(r["proposed"]["misses"]) for r in reports if r["proposed"])
+    said = [f"{still} known mistake(s) still do: fix each one, or accept it with a reason and a date"] if still else []
+    said += [f"{ok} you accepted still do"] if ok else []
+    said += [f"{tried} proposed case(s) do, and are not yours yet"] if tried else []
+    return "nothing new gets through, but " + "; ".join(said) + "." if said else ""
+
+
 def plain_all(r: dict) -> str:
     out = []
     for j in r["jobs"]:

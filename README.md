@@ -606,7 +606,7 @@ optionally `retry_of`, `args_sha`, `idempotency_key`, `model`). A check span add
 human span adds `decision`. The run also lists its `claims`, each as
 `{claim_type, receipt_span_id}`.
 
-It reads structure only: no prompt text and no tool arguments. `--counts-only` prints how often
+These checks read structure only: no prompt text and no tool arguments. `--counts-only` prints how often
 each check fired, per workflow, with no run ids or step names, so you can share the numbers
 without sharing the traces. No model is called.
 
@@ -616,6 +616,46 @@ margin-referee runs traces.jsonl --counts-only --json
 ```
 
 Exit 0 nothing flagged, 1 at least one finding, 2 nothing to check.
+
+### Test conversations: did it end right?
+
+An agent's last message can sound right after a wrong action. `--expect` reads what it did. One line for
+each test conversation says which steps must have worked, which must never have happened, and how things
+have to stand afterwards, against an `end_state` your test writes from the real records:
+
+```
+{"run_id": "c1", "must": [{"name": "book_table", "args": {"people": 4}, "times": 1}],
+ "never": ["charge_card"], "end": {"booking.people": 4}, "group": "phone"}
+```
+
+```
+margin-referee runs old-log.jsonl --expect expected.jsonl --scores old.jsonl
+margin-referee runs new-log.jsonl --expect expected.jsonl --scores new.jsonl
+margin-referee check old.jsonl new.jsonl --scorer ended_right
+```
+
+`only` says what every use of a step must look like (`{"name": "alert", "args": {"to": "on-call"}}`: nobody
+else may be alerted). A `must` step can carry `"after": "change_order"`: it has to have worked again after the
+last change. To match arguments, a tool span carries `args`. No argument's value is printed. What the log does not
+record is "cannot tell" and never a pass. With `--expect`, exit 1 also means a conversation that did not
+end right or could not be told. `check` names the group a change made worse, even when the total holds.
+
+## A person's edits as test cases: `corrections`
+
+When someone changes a total from 41.20 to 412.00, they have said what was wrong and what is right.
+`corrections` reads your own record of approvals, edits and rejections and writes known right and known
+wrong answers for `controls`. It runs on your machine, calls no model and prints counts and field names.
+
+```
+margin-referee corrections decisions.jsonl --shop s1 --out cases-s1
+```
+
+It reads one customer at a time and refuses to mix two. A changed number, a missing field or a rejection
+counts as a mistake. Changed words may be taste and go to `look.jsonl`, and so does a correction whose fact is
+not in the `input` you give: the agent could not have known it. Approvals go to `approved.jsonl` and are never
+used as right answers, because people miss many mistakes in work they only approve. One case in five is kept back
+for a last check. Cases are deleted after `--keep-days` (90) the next time it runs, and the folder is closed
+to other users and to git. Exit 0 written, 2 unreadable or more than one customer.
 
 ## Is today's dip noise or a regression? `trend`
 
