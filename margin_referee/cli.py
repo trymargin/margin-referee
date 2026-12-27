@@ -47,7 +47,7 @@ from margin_referee import __version__, cases as cases_mod
 from margin_referee import facts, feedback, forecast, leak, mistakes_cli, propose, retiring, runs_cli
 from margin_referee.start import fit_plain as _fit_plain
 from margin_referee import decide as decide_mod
-from margin_referee import endpoints, flags, labels, marks, replay, stats
+from margin_referee import endpoints, flags, labels, marks, replay, sheet, stats
 from margin_referee import rules as rules_mod
 
 
@@ -340,6 +340,25 @@ def _with_margin(a, v: dict) -> None:
         v["margin"] = m
 
 
+def _segments_line(v: dict) -> str:
+    """Each labelled part of the cases, for a person. It was only in the JSON, and somebody with a "Topic" column asked
+    twice for it and was told nothing (2026-12-27)."""
+    segs = v.get("segments") or []
+    here = [s for s in segs if s["cases"]]
+    out = ""
+    if len(here) > 1:
+        first = sorted(here, key=lambda s: (not s["worse"], s["won"] - s["lost"], s["segment"]))
+        out = "By group: " + "; ".join(f"{s['segment']} {s['lost']} lost, {s['won']} fixed of {s['cases']}"
+                                       + (f" ({s['unanswered']} more had no answer)" if s.get("unanswered") else "")
+                                       + (" (PROVEN WORSE)" if s["worse"] else "") for s in first[:12])
+        out += (f"; and {len(first) - 12} more" if len(first) > 12 else "") + ("" if any(s["worse"] for s in here) else
+                                                                              ". None is proven worse on its own") + "\n"
+    if empty := [s["segment"] for s in segs if s.get("critical") and not s["cases"]]:
+        out += (f"No case is in {', '.join(empty)}, which --critical names, so this can never read holds up. The groups here: "
+                f"{', '.join(s['segment'] for s in here) or 'none'}\n")
+    return out
+
+
 def _report(v: dict) -> None:
     bar = v.get("bar")
     allows = (v.get("quality_gap") or {}).get("bar_allows_points")
@@ -362,7 +381,7 @@ def _report(v: dict) -> None:
                     f"{w['baseline_pass_rate']:.1%} -> {w['candidate_pass_rate']:.1%}"
                     + (f" ({w['unweighted_cases']} case(s) with no label or no traffic left out)"
                        if w["unweighted_cases"] else "") if w else "") + "\n")
-    print(_next_block(v) + _size_line(v) + bar_line + margin_line + sent + _scoring_line(v)
+    print(_next_block(v) + _size_line(v) + _segments_line(v) + bar_line + margin_line + sent + _scoring_line(v)
           + _plain(v),
           file=sys.stderr)
 
@@ -645,6 +664,13 @@ def _check(a) -> int:
                          "results: use them with --source promptfoo")
     if not pf and a.source != "deepeval" and not a.scorer:
         raise SystemExit("check needs --scorer: the score that decides pass or fail")
+    given, a.threshold = a.threshold, 1.0 if a.threshold is None else a.threshold
+    a.sheets = a.read_as = None
+    a.marked = given is not None
+    if sheet.is_sheet(a.baseline):
+        a.candidate = a.candidate or (a.baseline if a.candidate_scorer else None)
+        if a.candidate and not sheet.is_sheet(a.candidate):
+            raise SystemExit("one side is a spreadsheet and the other is not: give both in one form")
     if a.candidate is None:
         if not pf:
             raise SystemExit("check needs two experiments: the baseline's and the candidate's")
@@ -652,6 +678,17 @@ def _check(a) -> int:
     if pf and a.candidate == a.baseline and not (a.baseline_provider and a.candidate_provider):
         raise SystemExit("one promptfoo file for both sides: name each side's provider with "
                          "--baseline-provider and --candidate-provider")
+    if not (sheet.is_sheet(a.baseline) and a.source == "braintrust") and (unread := sheet.unread(a)):
+        raise SystemExit(f"{unread}: read only for a spreadsheet given as .csv or .tsv, not for this input. In other files a "
+                         "score of 1 is a pass and 0 a fail")
+    if sheet.is_sheet(a.baseline) and a.source == "braintrust":
+        try:
+            notes: list = []
+            a.sheets, a.read_as = sheet.pair(a, given, notes)
+            print("".join(f"NOTE: {n}\n" for n in dict.fromkeys(notes)), end="", file=sys.stderr)
+            a.threshold = 1.0   # the sheet is pass or fail by now
+        except (ValueError, OSError) as exc:
+            raise SystemExit(f"check: {exc}")
     from margin_referee import langfuse_experiment  # lf: read live, once, before judging
     a.source = langfuse_experiment.read_live(a.baseline, a.candidate, a.source)
     kw = dict(threshold=a.threshold, candidates=a.candidates, critical=tuple(a.critical or ()),
@@ -718,7 +755,10 @@ def _check(a) -> int:
     if a.forced and v.get("next"):  # the forced advice does not depend on the reason
         v["next"] = decide_mod.FORCED_NEXT
     _with_margin(a, v)
-    print(json.dumps(v, indent=1))
+    if a.json or not sys.stdout.isatty():   # two hundred lines of JSON under the answer are for a program, not a person
+        print(json.dumps(v, indent=1))
+    else:
+        print("(the whole report as JSON: add --json)", file=sys.stderr)
     _report(v)
     _write_receipt(a, v, base, cand)
     return _exit(v)
@@ -763,11 +803,18 @@ def _verdict(a, kw: dict, md, pf: bool) -> dict:
     elif a.source == "langsmith" or "ls:" in (a.baseline[:3], a.candidate[:3]):
         v = langsmith.compare(langsmith.load(a.baseline), langsmith.load(a.candidate),
                               key=a.scorer, **kw)
+    elif a.sheets:
+        v = experiments.compare(*a.sheets, scorer=a.scorer, **kw)
+        v["read_as"] = a.read_as
     else:
         # one replay --cases-out file may be both arguments: each side reads its own rows
-        v = experiments.compare(replay.side_events(experiments.load(a.baseline), "baseline"),
-                                replay.side_events(experiments.load(a.candidate), "candidate"),
-                                scorer=a.scorer, **kw)
+        both = [replay.side_events(experiments.load(x), s)
+                for x, s in ((a.baseline, "baseline"), (a.candidate, "candidate"))]
+        v = experiments.compare(*both, scorer=a.scorer, **kw)
+        if not a.marked and not a.also_at and (n := sheet.part_scores(both, a.scorer)):
+            a.marked = True   # said once, however many marks are tried
+            print(f"NOTE: {n} scores lie between 0 and 1 and count as fails, because a pass is "
+                  "full credit unless you say otherwise. Add --threshold N", file=sys.stderr)
     return v
 
 
@@ -1159,7 +1206,7 @@ def main(argv=None) -> int:
                        epilog="exit codes: 0 holds up (with or without a cost saving), 1 got "
                               "worse, 2 too close to call or not enough evidence, 3 the input "
                               "was refused (nothing judged)")
-    c.add_argument("--json", action="store_true", help="the report on stdout is JSON already, with or without this")
+    c.add_argument("--json", action="store_true", help="print the JSON report on a terminal too; a program reading stdout gets it either way")
     c.add_argument("baseline", help="the current model's experiment")
     c.add_argument("candidate", nargs="?",
                    help="the candidate's experiment (with --source promptfoo it may be left out "
@@ -1168,7 +1215,8 @@ def main(argv=None) -> int:
                    help="the score (LangSmith: the feedback key; DeepEval: the metric name) "
                         "that decides pass or fail; required except with --source promptfoo "
                         "and deepeval (DeepEval without it: every metric must pass)")
-    c.add_argument("--threshold", type=float, default=1.0, help="a pass is a score >= this")
+    c.add_argument("--threshold", type=float, help="a pass is a score >= this (default 1: full credit only)")
+    sheet.options(c)
     c.add_argument("--source", choices=("braintrust", "langsmith", "inspect", "mlflow",
                                         "promptfoo", "deepeval", "datadog", "langfuse",
                                         "harbor", "openai-evals", "benchrouter"),

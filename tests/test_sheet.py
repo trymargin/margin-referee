@@ -1,0 +1,164 @@
+"""A spreadsheet in ``check``: read as a person means it, or stopped with the option to add. Never a guess."""
+import json
+
+import pytest
+
+from margin_referee import cli, sheet
+
+
+def run(tmp_path, capsys, old, new=None, *more, name="s.csv"):
+    a = tmp_path / f"old-{name}"
+    a.write_text(old) if isinstance(old, str) else a.write_bytes(old)
+    args = ["check", str(a)]
+    if new is not None:
+        b = tmp_path / f"new-{name}"
+        b.write_text(new) if isinstance(new, str) else b.write_bytes(new)
+        args.append(str(b))
+    capsys.readouterr()
+    code = 0
+    try:
+        code = cli.main([*args, *more])
+    except SystemExit as exc:
+        code = exc.code
+    got = capsys.readouterr()
+    return code, (json.loads(got.out) if got.out.strip().startswith("{") else {}), got.err + str(code)
+
+
+def rows(head, cells):
+    return head + "\n" + "\n".join(cells) + "\n"
+
+
+def two(head, good, bad, sep=","):
+    """100 cases, 95 good, and the same with 20 of the good ones gone bad."""
+    old = rows(head, [f"c{i}{sep}q {i}{sep}{good if i >= 5 else bad}" for i in range(100)])
+    return old, rows(head, [f"c{i}{sep}q {i}{sep}{good if i >= 25 else bad}" for i in range(100)])
+
+
+@pytest.mark.parametrize("head, good, bad, more, sep", [
+    ("id,question,passed", "yes", "no", [], ","), ("Nr;Frage;Ergebnis", "bestanden", "nicht bestanden", [], ";"),
+    ("id,question,score", "0,9".replace(",", "."), "0.2", ["--threshold", "0.8"], ","),
+    ("id;question;score", "0,9", "0,2", ["--threshold", "0.8"], ";"), ("id,question,stars", "5", "2", ["--threshold", "4"], ","),
+    ("id,question,Client OK?", "Green", "Red", ["--pass-words", "green", "--fail-words", "Red"], ","),
+    ("id,question,hallucinated", "no", "yes", ["--lower-is-better"], ","),
+    ("id,question,error rate", "0.1", "0.7", ["--lower-is-better", "--threshold", "0.3"], ","),
+])
+def test_a_sheet_gets_the_verdict_a_person_would_expect(tmp_path, capsys, head, good, bad, more, sep):
+    old, new = two(head, good, bad, sep)
+    code, v, said = run(tmp_path, capsys, old, new, "--scorer", head.split(sep)[2], *more)
+    assert (code, v["decision"], v["baseline_passed"], v["candidate_passed"], v["cases"]) == (1, "do_not_ship", 95, 75, 100), said
+
+
+@pytest.mark.parametrize("head, good, bad, says", [
+    ("id,question,hallucinated", "yes", "no", "--lower-is-better"), ("id,question,risk score", "1", "0", "--higher-is-better"),
+    ("id,question,Bug found", "correct", "incorrect", "--lower-is-better"), ("id,question,stars", "5", "2", "Add --threshold N"),
+    ("id,question,score", "0.9", "0.2", "Add --threshold N"), ("id,question,Client OK?", "Green", "Red", "--pass-words"),
+    ("a,b,passed", "yes", "no", "--id-column"),
+])
+def test_what_is_not_plain_stops_and_names_the_option(tmp_path, capsys, head, good, bad, says):
+    old, new = two(head, good, bad)
+    code, v, said = run(tmp_path, capsys, old, new, "--scorer", head.split(",")[2])
+    assert code == 3 or says in said
+    assert says in said and not v
+
+
+def test_one_sheet_with_a_column_for_each_version(tmp_path, capsys):
+    sheet_ = rows("id,today,new model", [f"c{i},yes,{'yes' if i >= 20 else 'no'}" for i in range(100)])
+    code, v, said = run(tmp_path, capsys, sheet_, None, "--scorer", "today", "--candidate-scorer", "new model", "--higher-is-better")
+    assert (code, v["baseline_passed"], v["candidate_passed"]) == (1, 100, 80), said
+    assert v["read_as"] == '"today" against "new model"'
+    mixed = rows("id,correct,hallucinated", ["1,yes,no", "2,no,yes"])
+    assert "may not measure the same thing" in run(tmp_path, capsys, mixed, None, "--scorer", "correct", "--candidate-scorer", "hallucinated")[2]
+
+
+def test_pass_or_fail_is_not_compared_with_stars_and_a_workbook_is_named(tmp_path, capsys):
+    old = rows("id,score", ["1,pass", "2,fail", "3,pass"])
+    assert "above 1" in run(tmp_path, capsys, old, rows("id,score", ["1,5", "2,4", "3,2"]), "--scorer", "score", "--threshold", "4")[2]
+    assert "Excel workbook" in run(tmp_path, capsys, b"PK\x03\x04", b"PK\x03\x04", "--scorer", "a")[2]
+    assert 'has no column "nope". It has: id, score' in run(tmp_path, capsys, old, old + "4,pass\n", "--scorer", "nope")[2]
+
+
+def test_a_part_score_in_json_is_said_to_count_as_a_fail(tmp_path, capsys):
+    line = [json.dumps({"id": f"c{i}", "scores": {"s": 0.85}}) for i in range(30)]
+    said = run(tmp_path, capsys, "\n".join(line), "\n".join(line) + "\n", "--scorer", "s", name="r.jsonl")[2]
+    assert "60 scores lie between 0 and 1 and count as fails" in said and "--threshold" in said
+    assert "count as fails" not in run(tmp_path, capsys, "\n".join(line), "\n".join(line) + "\n", "--scorer", "s", "--threshold", "0.8", name="r.jsonl")[2]
+
+
+def test_titles_totals_repeats_of_the_names_and_old_encodings():
+    text = "Eval, March\n\n,,\nid,question,passed\n1,\"a, b\",yes\nid,question,passed\n2,\"line\nbreak\",no\nTotal,,1/2\n"
+    got, commas = sheet.rows_of(text)
+    assert [r["id"] for r in got] == ["1", "2"] and not commas and got[1]["question"] == "line\nbreak"
+
+
+@pytest.mark.parametrize("bad, says", [
+    (b"", "no row"), (b"just words", "no row"), (b"id,passed\n1,\"yes\n2,no\n", "quote mark"), (b"id,passed\n", "no rows under"),
+    (b"id,passed,passed\n1,yes,no\n", 'called "passed"'), (b"id,passed\n1,yes,oops,x\n2,no\n", "more cells"), (b"\x00\x01\x02,\x00\n\x00,\x01", "")])
+def test_a_bad_sheet_is_a_sentence(tmp_path, capsys, bad, says):
+    code, v, said = run(tmp_path, capsys, bad, bad, "--scorer", "passed")
+    assert not v and says in said and "Traceback" not in said
+
+
+def test_a_very_long_answer_is_no_trouble(tmp_path, capsys):
+    long = "x" * 300_000
+    old = rows("id,answer,passed", [f"{i},{long if i == 1 else 'a'},yes" for i in range(40)])
+    assert run(tmp_path, capsys, old, old + "40,a,yes\n", "--scorer", "passed")[1]["cases"] == 40
+
+
+@pytest.mark.parametrize("more", [["--lower-is-better"], ["--higher-is-better"], ["--pass-words", "a"], ["--id-column", "id"], ["--candidate-scorer", "s"]])
+def test_an_option_only_a_sheet_reads_is_refused_elsewhere(tmp_path, capsys, more):
+    """--lower-is-better on JSON lines was ignored, and "hallucinated" going from 30 to 270 of 300 held up."""
+    line = lambda n: "\n".join(json.dumps({"id": f"c{i}", "scores": {"s": float(i < n)}}) for i in range(300))  # noqa: E731
+    code, v, said = run(tmp_path, capsys, line(30), line(270), "--scorer", "s", *more, name="r.jsonl")
+    assert not v and more[0] in said and "spreadsheet" in said
+
+
+def test_a_mark_that_was_not_used_or_settles_nothing_is_said(tmp_path, capsys):
+    old, new = two("id,question,passed", "yes", "no")
+    _, v, said = run(tmp_path, capsys, old, new, "--scorer", "passed", "--threshold", "4")
+    assert "--threshold was not used" in said and v["read_as"] == '"passed"'
+    old, new = two("id,question,stars", "5", "2")
+    _, v, said = run(tmp_path, capsys, old, new, "--scorer", "stars", "--threshold", "0.5")
+    assert v and "at 0.5 every case on both sides passes, so this says nothing of changes above that mark" in said
+
+
+def test_words_left_out_repeats_and_mixed_scales_are_said(tmp_path, capsys):
+    old, new = two("id,question,Client OK?", "Green", "Red")
+    assert "5 rows say Red, which is in neither" in run(tmp_path, capsys, old, new, "--scorer", "Client OK?", "--pass-words", "Green")[2]
+    assert "cannot mean both" in run(tmp_path, capsys, old, new, "--scorer", "Client OK?", "--pass-words", "green", "--fail-words", "Green")[2]
+    old, new = two("id,question,passed", "yes", "no")
+    assert "1 rows repeat a case" in run(tmp_path, capsys, old + "c1,q 1,no\n", new, "--scorer", "passed")[2]
+    mixed = rows("id,score", ["1,85%", "2,90", "3,10%"])
+    assert "both percentages and plain numbers" in run(tmp_path, capsys, mixed, mixed + "4,5\n", "--scorer", "score", "--threshold", "80")[2]
+
+
+def test_a_topic_column_is_told_and_a_critical_one_nobody_has_is_said(tmp_path, capsys):
+    names = ["Returns", "Delivery"]
+    old = rows("No.,Customer question,Topic,score", [f"{i},q {i},{names[i % 2]},pass" for i in range(100)])
+    new = rows("No.,Customer question,Topic,score", [f"{i},q {i},{names[i % 2]},{'fail' if i % 2 == 0 and i < 50 else 'pass'}" for i in range(100)])
+    _, v, said = run(tmp_path, capsys, old, new, "--scorer", "score")
+    assert "By group: Returns 25 lost, 0 fixed of 50 (PROVEN WORSE); Delivery 0 lost, 0 fixed of 50" in said
+    assert "carry no question" not in said   # "Customer question" is one
+    said = run(tmp_path, capsys, old, new, "--scorer", "score", "--critical", "Topic")[2]
+    assert "No case is in Topic, which --critical names" in said and "The groups here: Delivery, Returns" in said
+
+
+def test_one_column_is_not_compared_with_itself(tmp_path, capsys):
+    one = rows("id,passed", ["1,yes", "2,no"])
+    _, v, said = run(tmp_path, capsys, one, None, "--scorer", "passed", "--candidate-scorer", "passed")
+    assert not v and "nothing to compare" in said
+
+
+def test_a_person_at_a_terminal_reads_the_answer_and_a_program_gets_the_json(tmp_path, capsys, monkeypatch):
+    old, new = two("id,question,passed", "yes", "no")
+    assert run(tmp_path, capsys, old, new, "--scorer", "passed")[1]["decision"] == "do_not_ship"
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True, raising=False)
+    _, v, said = run(tmp_path, capsys, old, new, "--scorer", "passed")
+    assert not v and "add --json" in said and "GOT WORSE" in said.upper()
+    assert run(tmp_path, capsys, old, new, "--scorer", "passed", "--json")[1]["decision"] == "do_not_ship"
+
+
+def test_a_topic_says_how_many_of_its_cases_had_no_answer(tmp_path, capsys):
+    old = rows("id,topic,passed", [f"{i},{'AB'[i % 2]},yes" for i in range(100)])
+    new = rows("id,topic,passed", [f"{i},{'AB'[i % 2]},{'n/a' if i % 2 and i < 60 else 'yes'}" for i in range(100)])
+    said = run(tmp_path, capsys, old, new, "--scorer", "passed")[2]
+    assert "B 0 lost, 0 fixed of 20 (30 more had no answer)" in said and "A 0 lost, 0 fixed of 50" in said

@@ -176,6 +176,8 @@ def segment_terms(pairs, seg_of: dict, bound, k: int, complete: bool, critical=(
                              and need is not None and len(ps) >= need)}
         if g in crit:
             row.update(critical=True, cases_needed=need)
+        if gone := sum(seg_of.get(u, "") == g for u in unanswered or ()):
+            row["unanswered"] = gone
         out.append(row)
     return out
 

@@ -439,7 +439,7 @@
     {
      "name": "--json",
      "required": false,
-     "help": "the report on stdout is JSON already, with or without this"
+     "help": "print the JSON report on a terminal too; a program reading stdout gets it either way"
     },
     {
      "name": "baseline",
@@ -459,7 +459,37 @@
     {
      "name": "--threshold",
      "required": false,
-     "help": "a pass is a score >= this"
+     "help": "a pass is a score >= this (default 1: full credit only)"
+    },
+    {
+     "name": "--id-column",
+     "required": false,
+     "help": "the column that names each case, when it is not plain (id, question, prompt...)"
+    },
+    {
+     "name": "--candidate-scorer",
+     "required": false,
+     "help": "the change's column, when it is called something else, or when one sheet holds both versions (then give the file once)"
+    },
+    {
+     "name": "--higher-is-better",
+     "required": false,
+     "help": "yes, 1 and high numbers are good in this column"
+    },
+    {
+     "name": "--lower-is-better",
+     "required": false,
+     "help": "yes, 1 and high numbers are bad (hallucinated, error rate)"
+    },
+    {
+     "name": "--pass-words",
+     "required": false,
+     "help": "words in the column that mean a pass, such as Green"
+    },
+    {
+     "name": "--fail-words",
+     "required": false,
+     "help": "words that mean a fail, such as Red"
     },
     {
      "name": "--source",

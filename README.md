@@ -373,6 +373,24 @@ margin-referee fit cases.jsonl --results runs.jsonl
 `noise` needs two runs of one side, so replay with `--repeats 2` or more. `check` takes the file
 twice: its first argument reads the baseline rows and its second the candidate rows.
 
+### Your results are in a spreadsheet
+
+Save each sheet as CSV (or TSV): one row a case, a column that names the case, and one that scores it.
+
+```
+margin-referee check today.csv change.csv --scorer passed
+margin-referee check today.csv change.csv --scorer stars --threshold 4
+margin-referee check today.csv change.csv --scorer "Client OK?" --pass-words Green --fail-words Red
+margin-referee check today.csv change.csv --scorer hallucinated --lower-is-better
+margin-referee check both.csv --scorer today --candidate-scorer "new model" --higher-is-better
+```
+
+A column called `topic`, `category` or `segment` gives the losses and fixes for each part, and says which is proven worse.
+`--critical Returns` makes that part one that has to hold on its own.
+
+It guesses nothing that could turn the answer round. Where a column does not plainly say what is good, or a score is more
+than pass or fail, it stops with exit 3 and names the option to add. The website's two-file box reads a sheet the same way.
+
 
 ## Can the cases tell right from wrong? `controls`
 

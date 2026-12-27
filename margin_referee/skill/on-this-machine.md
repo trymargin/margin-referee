@@ -178,7 +178,7 @@ margin-referee check before.jsonl after.jsonl --scorer passed --rules rules.json
 {"rules": [{"type": "must_pass", "cases": ["blank-name", "already-paid"]}]}
 ```
 
-Also: `--json`, `--threshold`, `--source`, `--baseline-provider`, `--candidate-provider`, `--langfuse-project`, `--forced`, `--candidates`, `--also-at`, `--traffic`, `--labels`, `--flagged`, `--critical`, `--judge-false-pass-rate`, `--no-default-rules`, `--second-scorer`, `--judge-tpr`, `--judge-tnr`, `--judge-model`, `--baseline-model`, `--candidate-model`, `--price`, `--max-drop`, `--receipt`
+Also: `--json`, `--threshold`, `--id-column`, `--candidate-scorer`, `--higher-is-better`, `--lower-is-better`, `--pass-words`, `--fail-words`, `--source`, `--baseline-provider`, `--candidate-provider`, `--langfuse-project`, `--forced`, `--candidates`, `--also-at`, `--traffic`, `--labels`, `--flagged`, `--critical`, `--judge-false-pass-rate`, `--no-default-rules`, `--second-scorer`, `--judge-tpr`, `--judge-tnr`, `--judge-model`, `--baseline-model`, `--candidate-model`, `--price`, `--max-drop`, `--receipt`
 
 ## margin-referee judge
 
