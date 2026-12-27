@@ -160,16 +160,16 @@
   "reliability": null,
   "repeats": 1,
   "scoring": {
-   "application_spend_usd": null,
+   "application_spend_usd": 0.36,
    "graded": 60,
    "graded_by": {
     "code_check": 60,
     "model_judge": 0
    },
    "sampling_rate": 0.0,
-   "scorer_share": null,
+   "scorer_share": 0.0,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 60 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 60 graded answer(s) was graded by its case's own code check, so scoring added $0.00 to the $0.36 the models spent"
   },
   "segments": [],
   "settle": {
@@ -240,16 +240,16 @@
   "reliability": null,
   "repeats": 1,
   "scoring": {
-   "application_spend_usd": null,
+   "application_spend_usd": 0.36,
    "graded": 60,
    "graded_by": {
     "code_check": 60,
     "model_judge": 0
    },
    "sampling_rate": 0.0,
-   "scorer_share": null,
+   "scorer_share": 0.0,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 60 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 60 graded answer(s) was graded by its case's own code check, so scoring added $0.00 to the $0.36 the models spent"
   },
   "segments": [],
   "spend_usd": 0.0,
@@ -326,16 +326,16 @@
   "reliability": null,
   "repeats": 1,
   "scoring": {
-   "application_spend_usd": null,
+   "application_spend_usd": 12.0,
    "graded": 2000,
    "graded_by": {
     "code_check": 2000,
     "model_judge": 0
    },
    "sampling_rate": 0.0,
-   "scorer_share": null,
+   "scorer_share": 0.0,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 2000 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 2000 graded answer(s) was graded by its case's own code check, so scoring added $0.00 to the $12.00 the models spent"
   },
   "segments": [],
   "spend_usd": 0.0,
@@ -447,16 +447,16 @@
   "reliability": null,
   "repeats": 1,
   "scoring": {
-   "application_spend_usd": null,
+   "application_spend_usd": 12.0,
    "graded": 2000,
    "graded_by": {
     "code_check": 2000,
     "model_judge": 0
    },
    "sampling_rate": 0.0,
-   "scorer_share": null,
+   "scorer_share": 0.0,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 2000 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 2000 graded answer(s) was graded by its case's own code check, so scoring added $0.00 to the $12.00 the models spent"
   },
   "segments": [
    {
@@ -644,16 +644,16 @@
   "reliability": null,
   "repeats": 1,
   "scoring": {
-   "application_spend_usd": null,
+   "application_spend_usd": 3.0,
    "graded": 500,
    "graded_by": {
     "code_check": 500,
     "model_judge": 0
    },
    "sampling_rate": 0.0,
-   "scorer_share": null,
+   "scorer_share": 0.0,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 500 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 500 graded answer(s) was graded by its case's own code check, so scoring added $0.00 to the $3.00 the models spent"
   },
   "segments": [],
   "spend_usd": 0.0,
@@ -730,16 +730,16 @@
   "reliability": null,
   "repeats": 1,
   "scoring": {
-   "application_spend_usd": null,
+   "application_spend_usd": 12.0,
    "graded": 2000,
    "graded_by": {
     "code_check": 2000,
     "model_judge": 0
    },
    "sampling_rate": 0.0,
-   "scorer_share": null,
+   "scorer_share": 0.0,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 2000 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 2000 graded answer(s) was graded by its case's own code check, so scoring added $0.00 to the $12.00 the models spent"
   },
   "segments": [],
   "spend_usd": 0.0,
@@ -925,16 +925,16 @@
   "reliability": null,
   "repeats": 1,
   "scoring": {
-   "application_spend_usd": null,
+   "application_spend_usd": 1.44,
    "graded": 240,
    "graded_by": {
     "code_check": 240,
     "model_judge": 0
    },
    "sampling_rate": 0.0,
-   "scorer_share": null,
+   "scorer_share": 0.0,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 240 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 240 graded answer(s) was graded by its case's own code check, so scoring added $0.00 to the $1.44 the models spent"
   },
   "segments": [],
   "settle": {
@@ -1183,7 +1183,7 @@
    "sampling_rate": 0.0,
    "scorer_share": null,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 2000 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 2000 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend is known only for the compared cases, so no share of the bill is claimed"
   },
   "segments": [],
   "settle": {
@@ -1433,7 +1433,7 @@
    "sampling_rate": 0.0,
    "scorer_share": null,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 2000 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 2000 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend is known only for the compared cases, so no share of the bill is claimed"
   },
   "segments": [],
   "settle": {
@@ -1623,7 +1623,7 @@
    "sampling_rate": 0.0,
    "scorer_share": null,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 190 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 190 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend is known only for the compared cases, so no share of the bill is claimed"
   },
   "segments": [],
   "settle": {
@@ -1819,16 +1819,16 @@
   "reliability": null,
   "repeats": 1,
   "scoring": {
-   "application_spend_usd": null,
+   "application_spend_usd": 3.0,
    "graded": 500,
    "graded_by": {
     "code_check": 500,
     "model_judge": 0
    },
    "sampling_rate": 0.0,
-   "scorer_share": null,
+   "scorer_share": 0.0,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 500 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 500 graded answer(s) was graded by its case's own code check, so scoring added $0.00 to the $3.00 the models spent"
   },
   "segments": [],
   "spend_usd": 0.0,
@@ -1906,16 +1906,16 @@
   "reliability": null,
   "repeats": 1,
   "scoring": {
-   "application_spend_usd": null,
+   "application_spend_usd": 0.36,
    "graded": 60,
    "graded_by": {
     "code_check": 60,
     "model_judge": 0
    },
    "sampling_rate": 0.0,
-   "scorer_share": null,
+   "scorer_share": 0.0,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 60 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 60 graded answer(s) was graded by its case's own code check, so scoring added $0.00 to the $0.36 the models spent"
   },
   "segments": [],
   "settle": {
@@ -1988,16 +1988,16 @@
   "reliability": null,
   "repeats": 1,
   "scoring": {
-   "application_spend_usd": null,
+   "application_spend_usd": 12.0,
    "graded": 2000,
    "graded_by": {
     "code_check": 2000,
     "model_judge": 0
    },
    "sampling_rate": 0.0,
-   "scorer_share": null,
+   "scorer_share": 0.0,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 2000 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 2000 graded answer(s) was graded by its case's own code check, so scoring added $0.00 to the $12.00 the models spent"
   },
   "segments": [],
   "spend_usd": 0.0,
@@ -2081,16 +2081,16 @@
   "reliability": null,
   "repeats": 1,
   "scoring": {
-   "application_spend_usd": null,
+   "application_spend_usd": 1.44,
    "graded": 240,
    "graded_by": {
     "code_check": 240,
     "model_judge": 0
    },
    "sampling_rate": 0.0,
-   "scorer_share": null,
+   "scorer_share": 0.0,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 240 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 240 graded answer(s) was graded by its case's own code check, so scoring added $0.00 to the $1.44 the models spent"
   },
   "segments": [
    {
@@ -2187,7 +2187,7 @@
    "sampling_rate": 0.0,
    "scorer_share": null,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 500 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 500 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend is known only for the compared cases, so no share of the bill is claimed"
   },
   "segments": [],
   "spend_usd": 0.0,
@@ -2288,7 +2288,7 @@
    "sampling_rate": 0.0,
    "scorer_share": null,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 500 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 500 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend is known only for the compared cases, so no share of the bill is claimed"
   },
   "segments": [],
   "settle": {
@@ -2375,16 +2375,16 @@
   "reliability": null,
   "repeats": 1,
   "scoring": {
-   "application_spend_usd": null,
+   "application_spend_usd": 0.36,
    "graded": 60,
    "graded_by": {
     "code_check": 60,
     "model_judge": 0
    },
    "sampling_rate": 0.0,
-   "scorer_share": null,
+   "scorer_share": 0.0,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 60 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 60 graded answer(s) was graded by its case's own code check, so scoring added $0.00 to the $0.36 the models spent"
   },
   "segments": [],
   "settle": {
@@ -2477,7 +2477,7 @@
    "sampling_rate": 0.0,
    "scorer_share": null,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 60 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 60 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend is known only for the compared cases, so no share of the bill is claimed"
   },
   "segments": [
    {
@@ -2599,7 +2599,7 @@
    "sampling_rate": 0.0,
    "scorer_share": null,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 240 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 240 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend is known only for the compared cases, so no share of the bill is claimed"
   },
   "segments": [],
   "settle": {
@@ -2806,7 +2806,7 @@
    "sampling_rate": 0.0,
    "scorer_share": null,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 60 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 60 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend is known only for the compared cases, so no share of the bill is claimed"
   },
   "segments": [],
   "settle": {
@@ -3014,7 +3014,7 @@
    "sampling_rate": 0.0,
    "scorer_share": null,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 190 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 190 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend is known only for the compared cases, so no share of the bill is claimed"
   },
   "segments": [],
   "settle": {
@@ -3102,16 +3102,16 @@
   "reliability": null,
   "repeats": 1,
   "scoring": {
-   "application_spend_usd": null,
+   "application_spend_usd": 4.8,
    "graded": 800,
    "graded_by": {
     "code_check": 800,
     "model_judge": 0
    },
    "sampling_rate": 0.0,
-   "scorer_share": null,
+   "scorer_share": 0.0,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 800 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 800 graded answer(s) was graded by its case's own code check, so scoring added $0.00 to the $4.80 the models spent"
   },
   "segments": [],
   "settle": {
@@ -3182,16 +3182,16 @@
   "reliability": null,
   "repeats": 1,
   "scoring": {
-   "application_spend_usd": null,
+   "application_spend_usd": 12.0,
    "graded": 2000,
    "graded_by": {
     "code_check": 2000,
     "model_judge": 0
    },
    "sampling_rate": 0.0,
-   "scorer_share": null,
+   "scorer_share": 0.0,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 2000 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 2000 graded answer(s) was graded by its case's own code check, so scoring added $0.00 to the $12.00 the models spent"
   },
   "segments": [],
   "spend_usd": 0.0,
@@ -3381,7 +3381,7 @@
    "sampling_rate": 0.0,
    "scorer_share": null,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 240 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 240 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend is known only for the compared cases, so no share of the bill is claimed"
   },
   "segments": [],
   "settle": {
@@ -3483,7 +3483,7 @@
    "sampling_rate": 0.0,
    "scorer_share": null,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 2000 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 2000 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend is known only for the compared cases, so no share of the bill is claimed"
   },
   "segments": [],
   "settle": {
@@ -3573,7 +3573,7 @@
    "sampling_rate": 0.0,
    "scorer_share": null,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 240 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 240 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend is known only for the compared cases, so no share of the bill is claimed"
   },
   "segments": [],
   "spend_usd": 0.0,
@@ -3827,16 +3827,16 @@
   "reliability": null,
   "repeats": 1,
   "scoring": {
-   "application_spend_usd": null,
+   "application_spend_usd": 3.0,
    "graded": 500,
    "graded_by": {
     "code_check": 500,
     "model_judge": 0
    },
    "sampling_rate": 0.0,
-   "scorer_share": null,
+   "scorer_share": 0.0,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 500 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 500 graded answer(s) was graded by its case's own code check, so scoring added $0.00 to the $3.00 the models spent"
   },
   "segments": [],
   "spend_usd": 0.0,
@@ -3919,16 +3919,16 @@
   "reliability": null,
   "repeats": 1,
   "scoring": {
-   "application_spend_usd": null,
+   "application_spend_usd": 0.36,
    "graded": 60,
    "graded_by": {
     "code_check": 60,
     "model_judge": 0
    },
    "sampling_rate": 0.0,
-   "scorer_share": null,
+   "scorer_share": 0.0,
    "scorer_spend_usd": 0.0,
-   "summary": "every one of the 60 graded answer(s) was graded by its case's own code check, so scoring added $0.00; the models' own spend was not recorded, so no share of the bill is claimed"
+   "summary": "every one of the 60 graded answer(s) was graded by its case's own code check, so scoring added $0.00 to the $0.36 the models spent"
   },
   "segments": [],
   "settle": {

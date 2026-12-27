@@ -162,3 +162,32 @@ def test_a_judge_audit_does_not_claim_a_code_check_graded_it():
                     kind="judge")
     assert v["scoring"]["graded_by"] == {"code_check": None, "model_judge": None}
     assert v["scoring"]["summary"].startswith("the source does not record whether")
+
+
+def test_a_cost_the_export_gives_is_shown_and_not_called_unrecorded(tmp_path, capsys):
+    """Both files gave a cost per case, the bill doubled, and the screen said the models' spend was not recorded
+    (2026-12-27)."""
+    import json
+    from margin_referee import cli
+    for name, cost, bad in (("a", 0.05, 0), ("b", 0.10, 100)):
+        (tmp_path / f"{name}.jsonl").write_text("".join(json.dumps(
+            {"input": {"task": i}, "scores": {"ok": int(i >= bad)}, "metrics": {"estimated_cost": cost}}) + "\n" for i in range(200)))
+    cli.main(["check", str(tmp_path / "a.jsonl"), str(tmp_path / "b.jsonl"), "--scorer", "ok"])
+    out = capsys.readouterr()
+    assert "Cost per case: $0.05 -> $0.1 (+100%); per right answer: $0.05 -> $0.2" in out.err
+    assert "spend was not recorded" not in out.err
+    assert json.loads(out.out)["scoring"]["application_spend_usd"] == 30.0
+
+
+def test_a_part_of_the_bill_is_not_signed_as_the_bill():
+    """With an unanswered case the recorded costs cover only the compared ones."""
+    from margin_referee.decide import Evidence, decide
+    kw = dict(pairs=[(f"c{i}", 1.0, 1.0) for i in range(150)], cost={"baseline": 0.05, "candidate": 0.05})
+    assert decide(Evidence(**kw))["scoring"]["application_spend_usd"] == 15.0
+    s = decide(Evidence(**kw, unanswered=[("x", "candidate", "HTTP 500")]))["scoring"]
+    assert s["application_spend_usd"] is None
+    assert "spend is known only for the compared cases" in s["summary"] and "not recorded" not in s["summary"].split(";")[1]
+    unknown = decide(Evidence(**kw, scored_by=scoring.UNKNOWN, unanswered=[("x", "candidate", "HTTP 500")]))["scoring"]["summary"]
+    assert "spend is known only for the compared cases, so" in unknown and "either" not in unknown
+    judged = decide(Evidence(**kw, judge_false_pass_rate=0.05, unanswered=[("x", "candidate", "HTTP 500")]))["scoring"]["summary"]
+    assert "its spend was not recorded" in judged and "compared cases" not in judged

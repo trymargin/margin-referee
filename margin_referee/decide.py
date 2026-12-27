@@ -500,6 +500,12 @@ def explain_terms(ev: Evidence, v: dict) -> dict:
     list item 7) and, when the decision is ``not_enough_evidence``, ``settle`` (the plan's case
     counts plus whether the gap is smaller than the measured run-to-run flip rate)."""
     from margin_referee import scoring
+    # An export that gives each case's cost recorded the models' spend, though this run spent nothing. It was called "not
+    # recorded" beside the two costs per case (2026-12-27).
+    per_case = (v.get("baseline_cost_per_case"), v.get("candidate_cost_per_case"))
+    known = None not in per_case and bool(v.get("cases"))
+    # The costs cover the compared cases, so with an unanswered one the sum is not the bill, and a receipt signs it.
+    recorded = sum(per_case) * v["cases"] if known and not ev.unanswered else None
     out = {"capped_failures": sorted(str(u[0]) for u in ev.unanswered
                                      if u[1] == "candidate" and CAPPED in str(u[-1])),
            # Both sides of every paired case were graded. A declared judge false-pass rate is
@@ -511,7 +517,11 @@ def explain_terms(ev: Evidence, v: dict) -> dict:
                # A declared judge false-pass rate is a team saying a model judge graded these
                # answers; otherwise the source itself says what graded them.
                scored_by=(scoring.MODEL_JUDGE if ev.judge_false_pass_rate else ev.scored_by),
-               application_spend_usd=ev.spend_usd or None)}
+               application_spend_usd=ev.spend_usd or recorded or None)}
+    if known and ev.unanswered and not ev.spend_usd:
+        ours, now = "the models' own spend ", "is known only for the compared cases"
+        for was in ("was not recorded either", "was not recorded"):   # the judge's own spend keeps its words
+            out["scoring"]["summary"] = out["scoring"]["summary"].replace(ours + was, ours + now)
     capped = out["capped_failures"]
     if capped and not ev.refused:
         which = "all" if len(capped) == len(ev.unanswered) else f"{len(capped)} of"

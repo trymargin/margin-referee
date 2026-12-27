@@ -837,6 +837,36 @@ a candidate, the same as a prompt. Tool cases run on OpenRouter and on OpenAI-co
 OpenAI and Vertex AI endpoints; a Bedrock endpoint leaves them unanswered for now. A promptfoo
 results file carries no tool list, so write tool cases as JSONL.
 
+### Adding a tool that promises to save tokens
+
+A code graph, a search server or a memory server is usually sold on fewer tokens. Tokens are the
+wrong thing to compare. Most of an agent's tokens are cache reads, the cheapest kind, so a large
+cut in tokens can be a small cut in cost, and a tool that returns long answers can cut tool calls
+and raise the bill. Compare right answers first, then cost.
+
+Run your agent on the same tasks with the tool and without it. Write one line per task, with what
+your provider billed for the whole task as the cost:
+
+```
+{"input": {"task": "refund-17"}, "scores": {"correct": 1}, "metrics": {"estimated_cost": 0.074}}
+```
+
+Then compare the two files:
+
+```
+margin-referee check without_tool.jsonl with_tool.jsonl --scorer correct
+```
+
+- Read `baseline_cost_per_case` and `candidate_cost_per_case` in the JSON. If the answers hold up
+  and the cost rose, the tool did not pay for itself on your work.
+- Include small tasks. The tool's description is sent on every call, used or not, so easy tasks
+  pay for it and gain nothing.
+- Make sure the runs without the tool cannot reach it another way, such as its command in a shell.
+- Include tasks about something you just changed, and tag them
+  `"metadata": {"segment": "just-edited"}`. A tool that keeps its own copy of your files can answer
+  from the old one, and the agent will not know. Add `--critical just-edited` and it says holds up
+  only if those tasks hold on their own.
+
 ## For MCP and tool vendors
 
 You publish a tool list. Other teams' agents read it on every call, so a rewritten description

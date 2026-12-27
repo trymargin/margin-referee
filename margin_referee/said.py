@@ -1,0 +1,32 @@
+"""Lines of the report a person reads that only repeat what the verdict already holds."""
+
+
+def segments_line(v: dict) -> str:
+    """Each labelled part of the cases, for a person. It was only in the JSON, and somebody with a "Topic" column asked
+    twice for it and was told nothing (2026-12-27)."""
+    segs = v.get("segments") or []
+    here = [s for s in segs if s["cases"]]
+    out = ""
+    if len(here) > 1:
+        first = sorted(here, key=lambda s: (not s["worse"], s["won"] - s["lost"], s["segment"]))
+        out = "By group: " + "; ".join(f"{s['segment']} {s['lost']} lost, {s['won']} fixed of {s['cases']}"
+                                       + (f" ({s['unanswered']} more had no answer)" if s.get("unanswered") else "")
+                                       + (" (PROVEN WORSE)" if s["worse"] else "") for s in first[:12])
+        out += (f"; and {len(first) - 12} more" if len(first) > 12 else "") + ("" if any(s["worse"] for s in here) else
+                                                                              ". None is proven worse on its own") + "\n"
+    if empty := [s["segment"] for s in segs if s.get("critical") and not s["cases"]]:
+        out += (f"No case is in {', '.join(empty)}, which --critical names, so this can never read holds up. The groups here: "
+                f"{', '.join(s['segment'] for s in here) or 'none'}\n")
+    return out
+
+
+def cost_line(v: dict) -> str:
+    """Cost per case and per right answer, both sides. The screen never said it, so a change that doubled the bill read
+    like one that did not (2026-12-27)."""
+    b, c, n = v.get("baseline_cost_per_case"), v.get("candidate_cost_per_case"), v.get("cases")
+    if b is None or c is None or not n or not (b or c):
+        return ""
+    line = f"Cost per case: ${b:.4g} -> ${c:.4g}" + (f" ({c / b - 1:+.0%})" if b else "")
+    if v.get("baseline_passed") and v.get("candidate_passed"):
+        line += f"; per right answer: ${b * n / v['baseline_passed']:.4g} -> ${c * n / v['candidate_passed']:.4g}"
+    return line + "\n"

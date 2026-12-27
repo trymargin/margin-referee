@@ -340,25 +340,6 @@ def _with_margin(a, v: dict) -> None:
         v["margin"] = m
 
 
-def _segments_line(v: dict) -> str:
-    """Each labelled part of the cases, for a person. It was only in the JSON, and somebody with a "Topic" column asked
-    twice for it and was told nothing (2026-12-27)."""
-    segs = v.get("segments") or []
-    here = [s for s in segs if s["cases"]]
-    out = ""
-    if len(here) > 1:
-        first = sorted(here, key=lambda s: (not s["worse"], s["won"] - s["lost"], s["segment"]))
-        out = "By group: " + "; ".join(f"{s['segment']} {s['lost']} lost, {s['won']} fixed of {s['cases']}"
-                                       + (f" ({s['unanswered']} more had no answer)" if s.get("unanswered") else "")
-                                       + (" (PROVEN WORSE)" if s["worse"] else "") for s in first[:12])
-        out += (f"; and {len(first) - 12} more" if len(first) > 12 else "") + ("" if any(s["worse"] for s in here) else
-                                                                              ". None is proven worse on its own") + "\n"
-    if empty := [s["segment"] for s in segs if s.get("critical") and not s["cases"]]:
-        out += (f"No case is in {', '.join(empty)}, which --critical names, so this can never read holds up. The groups here: "
-                f"{', '.join(s['segment'] for s in here) or 'none'}\n")
-    return out
-
-
 def _report(v: dict) -> None:
     bar = v.get("bar")
     allows = (v.get("quality_gap") or {}).get("bar_allows_points")
@@ -370,7 +351,7 @@ def _report(v: dict) -> None:
     # the answer stays the last line, and Next stays the first
     m = v.get("margin")
     margin_line = f"Margin: {m['why']} ({m['note']})\n" if m else ""
-    from margin_referee import receipt
+    from margin_referee import receipt, said
     sent = "".join(f"Settings for the {side} that differ from the usual: {', '.join(got)}\n"
                    for side, got in receipt.adjustments(v).items())
     mix = (v.get("labels") or {}).get("traffic")
@@ -381,7 +362,7 @@ def _report(v: dict) -> None:
                     f"{w['baseline_pass_rate']:.1%} -> {w['candidate_pass_rate']:.1%}"
                     + (f" ({w['unweighted_cases']} case(s) with no label or no traffic left out)"
                        if w["unweighted_cases"] else "") if w else "") + "\n")
-    print(_next_block(v) + _size_line(v) + _segments_line(v) + bar_line + margin_line + sent + _scoring_line(v)
+    print(_next_block(v) + _size_line(v) + said.segments_line(v) + said.cost_line(v) + bar_line + margin_line + sent + _scoring_line(v)
           + _plain(v),
           file=sys.stderr)
 
