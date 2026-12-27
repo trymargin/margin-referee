@@ -45,6 +45,7 @@ Done when each job, claim and request has a line.
 | The code names a model | `retiring --in .` once a month: it finds the names and the lines. If one is ending: tell your owner the date; `suggest`; save the old model's answers while it still runs (`replay --cases-out`) |
 | Scores moved and nobody knows why | `noise` if nothing changed, `judge` if the grader changed, `trend` for a daily score |
 | Your tests always pass | `break` on the grader, `audit` on the cases, `controls` |
+| A rule, word list or grader decides something, and only you wrote its tests | `unseen.md`: a fresh agent that never saw it writes the cases, and you set the pass mark first |
 | An agent acts on the outside world and there is a log | `runs` on the whole log |
 | Spending is unclear | `margin-meter doctor`, `margin-meter price`, `margin-cost`. Cost for each job needs an account: ask your owner |
 | A customer, insurer or auditor wants proof | tell your owner what you can show today and what needs an account or a paid check. Promise nothing |

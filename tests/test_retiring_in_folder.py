@@ -354,6 +354,8 @@ def test_the_command(tmp_path, monkeypatch, capsys):
     ("a.py", 'default_settings = self.Settings(model="gpt-4o")', True), ("a.py", 'model: Literal["a", "b"] = "gpt-4o"', True),
     ("a.py", 'm = "gpt-4o"  # not a default', False), ("a.py", 'chat(model="gpt-4o", default_timeout=3)', False),
     ("a.py", 'chat(default_timeout=3, model="gpt-4o")', False), ("a.py", 'undefault = "gpt-4o"', False),
+    ("a.py", 'if default: m = "gpt-4o"', False), ("a.py", 'if x: default_model = "gpt-4o"', True),
+    ("a.py", 'default_model: str = "gpt-4o"', True),
     ("a.py", 'else: m = "gpt-4o"', False), ("a.py", 'f(x[1:n], model="gpt-4o")', False),
     ("a.py", 'def go(): return ask(model="gpt-4o")', False), ("a.py", 'if x: m = "gpt-4o"', False),
     ("a.yaml", "defaults:\n  temperature: 1\n  model: gpt-4o", True), ("a.yaml", "defaults:\n  a: 1\nmodel: gpt-4o", False),

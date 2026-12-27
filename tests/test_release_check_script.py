@@ -96,6 +96,13 @@ def test_the_tester_page_ships_and_names_nobody():
     assert "CHANGE.diff" in page and "proposed.jsonl" in page and "Use it beside a review" in page
 
 
+def test_the_page_for_an_outsider_ships_and_says_what_to_do_when_the_check_fails():
+    page = (PKG / "skill" / "unseen.md").read_text()
+    assert "BEFORE you ask for cases" in page and "ONCE" in page and "Ask for a new set" in page
+    assert "`unseen.md`" in (PKG / "skill" / "SKILL.md").read_text()
+    assert page.count("GAP") == 3 and "three gaps" in page
+
+
 def test_off_means_off_and_zero_means_on(tmp_path):
     _setup(tmp_path, fixed=False)
     for off in ("0", "false", ""):

@@ -227,7 +227,7 @@ def _is_default(line: str, name: str, inside: bool) -> bool:
         head = re.sub(r"\\?[\"'`]?[\w.:/@-]{0,60}$", "", line[max(0, at - 200):at]) if line[at - 1:at] not in (" ", "-", "") else (
             line[max(0, at - 200):at])
         typed = _DEFAULT.search(head)
-        if typed and not (_STATEMENT.match(line[:40]) and not re.search(rf"{_KEY}|env|\$|\?=", typed[0])):
+        if typed and not (_STATEMENT.match(line[:40]) and not re.search(rf"{_KEY}(?!\w*\s?:)|env|\$|\?=", typed[0])):
             return True
         if head.rstrip()[-1:] in ("=", ":") and (inside or _DEF.match(line[:40]) and head.rstrip()[-1:] == "=" and "):" not in head):
             return True
