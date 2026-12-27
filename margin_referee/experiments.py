@@ -346,6 +346,7 @@ def compare(baseline: list[dict], candidate: list[dict], *, scorer: str, thresho
         fails = paired_fails(*(output_fails(((_key(e), e["output"]) for e in _roots(side)
                                              if "output" in e), rules)
                                for side in (baseline, candidate)), rules=rules)
+    seg_of = {**segments(baseline), **segments(candidate)}
     v = judge(b, c, candidates_tried=candidates, critical=critical, stopped=stopped,
               rules=rules, rule_fails=fails, judge_false_pass_rate=judge_false_pass_rate,
               max_drop=max_drop, flagged=flagged, labels=labels,
@@ -355,12 +356,14 @@ def compare(baseline: list[dict], candidate: list[dict], *, scorer: str, thresho
               cost_missing_why="these results do not say what each case cost (no estimated_cost)",
               questions=tuple(asked((_key(e), e.get("input"), e.get("expected"))
                                     for e in _roots(side)) for side in (baseline, candidate)),
-              seg_of={**segments(baseline), **segments(candidate)},
+              seg_of=seg_of,
               group_of={**groups(baseline), **groups(candidate)},
               critical_cases=tuple(sorted({*critical_keys(baseline),
                                            *critical_keys(candidate)})))
     v.update(scorer=scorer, threshold=threshold, unscored={"baseline": b_unscored,
              "candidate": c_unscored}, spend_usd=0.0)
+    if labels is None and seg_of and (bare := sum(k not in seg_of for k in b.keys() & c.keys())):
+        v["unlabelled"] = bare
     return v
 
 

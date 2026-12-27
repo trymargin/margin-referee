@@ -7,13 +7,17 @@ def segments_line(v: dict) -> str:
     segs = v.get("segments") or []
     here = [s for s in segs if s["cases"]]
     out = ""
-    if len(here) > 1:
+    bare = v.get("unlabelled") or 0
+    if len(here) > 1 or any(s.get("critical") for s in here):
         first = sorted(here, key=lambda s: (not s["worse"], s["won"] - s["lost"], s["segment"]))
         out = "By group: " + "; ".join(f"{s['segment']} {s['lost']} lost, {s['won']} fixed of {s['cases']}"
                                        + (f" ({s['unanswered']} more had no answer)" if s.get("unanswered") else "")
                                        + (" (PROVEN WORSE)" if s["worse"] else "") for s in first[:12])
         out += (f"; and {len(first) - 12} more" if len(first) > 12 else "") + ("" if any(s["worse"] for s in here) else
                                                                               ". None is proven worse on its own") + "\n"
+    if bare and len(here) < 2:
+        out += (f"{bare} cases have no group" + (", so no group was judged on its own" if not here else "")
+                + '. Give the rest one too, such as "other"\n')
     if empty := [s["segment"] for s in segs if s.get("critical") and not s["cases"]]:
         out += (f"No case is in {', '.join(empty)}, which --critical names, so this can never read holds up. The groups here: "
                 f"{', '.join(s['segment'] for s in here) or 'none'}\n")

@@ -17,6 +17,22 @@ command. It only reads files: no account, no key, nothing sent, nothing spent. W
 each command answers, when it is worth running, input shapes with examples that run, what it costs,
 what leaves the machine, and what the agent must ask its owner.
 
+**This page is long. Search it for the section that has your question.**
+
+| Your question | Section |
+|---|---|
+| I have scores for the old and the new version. Did it get worse? | A second opinion on a comparison you already ran |
+| My scores are in a spreadsheet | Your results are in a spreadsheet |
+| A vendor's tool promises fewer tokens. Does it pay? | Adding a tool that promises to save tokens |
+| A model we use is being switched off | Is a model you run being switched off? |
+| I rewrote a prompt | What it runs on |
+| I rewrote a tool description | Testing a tool change |
+| How big a drop can we accept? | The bar, and `--max-drop` |
+| It says too close to call. Now what? | Too close to call says what to do next |
+| Can I trust our own test cases? | Can the cases tell right from wrong? |
+| Did our agent do what it claims it did? | Did the run do what it says it did? |
+| I need proof to show somebody | A receipt for the verdict |
+
 A new model, prompt or tool can pass your evals and still break a customer, and two scores side by
 side cannot tell a real change from noise. Eval platforms now label their own compares better or
 worse; this is a second opinion from a tool that sells no model and no eval platform, with its method
@@ -865,7 +881,8 @@ margin-referee check without_tool.jsonl with_tool.jsonl --scorer correct
 - Include tasks about something you just changed, and tag them
   `"metadata": {"segment": "just-edited"}`. A tool that keeps its own copy of your files can answer
   from the old one, and the agent will not know. Add `--critical just-edited` and it says holds up
-  only if those tasks hold on their own.
+  only if those tasks hold on their own. Tag the other tasks too, as `"other"`: without
+  `--critical`, a file with only one group has nothing judged by group.
 
 ## For MCP and tool vendors
 

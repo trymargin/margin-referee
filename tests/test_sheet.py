@@ -162,3 +162,21 @@ def test_a_topic_says_how_many_of_its_cases_had_no_answer(tmp_path, capsys):
     new = rows("id,topic,passed", [f"{i},{'AB'[i % 2]},{'n/a' if i % 2 and i < 60 else 'yes'}" for i in range(100)])
     said = run(tmp_path, capsys, old, new, "--scorer", "passed")[2]
     assert "B 0 lost, 0 fixed of 20 (30 more had no answer)" in said and "A 0 lost, 0 fixed of 50" in said
+
+
+def test_a_group_that_blocks_is_shown_and_half_labelled_cases_are_said(tmp_path, capsys):
+    """--critical was enforced on a file where only some cases had a group, and the screen said nothing of it."""
+    def side(name, bad, rest=None):
+        (tmp_path / name).write_text("".join(json.dumps(
+            {"input": {"task": i}, "scores": {"ok": int(not (i % 5 == 0 and i < bad))},
+             **({"metadata": {"segment": s}} if (s := "edited" if i % 5 == 0 else rest) else {})}) + "\n" for i in range(200)))
+        return str(tmp_path / name)
+
+    def said(*extra, rest=None):
+        cli.main(["check", side("a.jsonl", 0, rest), side("b.jsonl", 100, rest), "--scorer", "ok", *extra])
+        return capsys.readouterr().err
+    assert '160 cases have no group, so no group was judged on its own. Give the rest one too, such as "other"' in said()
+    out = said("--critical", "edited")
+    assert "By group: edited 20 lost, 0 fixed of 40 (PROVEN WORSE)" in out and "160 cases have no group. Give" in out
+    out = said(rest="other")
+    assert "other 0 lost, 0 fixed of 160" in out and "no group" not in out

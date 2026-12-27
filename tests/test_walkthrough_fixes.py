@@ -267,3 +267,13 @@ def test_the_human_strings_use_the_site_words():
     assert "0 holds up" in doc and "0 promote" not in doc
     assert cli._fit_plain({"lead": "nothing blocks a verdict at this size", "blockers": 0,
                            "lines": [], "graded": 120, "ready": True}).startswith("nothing blocks")
+
+
+def test_the_page_starts_with_sections_that_exist():
+    """Two newcomers in a day had to search the headings of a 1,900-line page (2026-12-27)."""
+    page = (pathlib.Path(__file__).parents[1] / "README.md").read_text()
+    table = page.split("| Your question | Section |", 1)[1].split("\n\n", 1)[0]
+    named = [row.rsplit("|", 2)[1].strip() for row in table.splitlines()[2:]]
+    heads = [line.lstrip("#").strip() for line in page.splitlines() if line.startswith("##")]
+    assert len(named) == 11
+    assert [n for n in named if not any(h.startswith(n) for h in heads)] == []
