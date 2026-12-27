@@ -45,6 +45,7 @@ import sys
 
 from margin_referee import __version__, cases as cases_mod
 from margin_referee import feedback, forecast, leak, mistakes_cli, propose, retiring
+from margin_referee.start import fit_plain as _fit_plain
 from margin_referee import decide as decide_mod
 from margin_referee import endpoints, flags, labels, marks, replay, stats
 from margin_referee import rules as rules_mod
@@ -118,15 +119,6 @@ def _verify(a) -> int:
                                  "read nonClaims for what it does not show",
                       "statement": st}, indent=1))
     return 0
-
-
-def _fit_plain(out: dict) -> str:
-    """The one line a person reads first, the way the verdict commands have one: the lead, then
-    the first blocker in plain words."""
-    first = next((x["says"] for x in out["lines"] if x["kind"] == "blocker"), "")
-    return f"{out['lead']}" + (f": {first}" if first else "") + (
-        "" if out["blockers"] else f" ({out['graded']} cases, ready to replay)" if out["ready"] else
-        " for these scores; there are no inputs here to replay")
 
 
 def _fit(a) -> int:

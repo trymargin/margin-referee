@@ -149,7 +149,7 @@ Also: `--candidates`
 
 **We ran it before and after. Is the difference real?** Two scored runs of the same cases exist: old and new prompt, model, rule, or code. Also the way to hold planted cases for ANY job, with or without AI: name them in a must_pass rule, and a case that used to pass and now fails exits 1. For an agent, add a `max_increase` rule on `tokens`, `tool_calls` or `cost` (in each row's `metrics`): the answers can stay right while the work doubles, which is often the first sign of a confused agent.
 
-Needs: two result files. `input` must be present and different on every row: it is how cases are matched. bt:, ls: and lf: read Braintrust, LangSmith or Langfuse with your own key for that tool
+Needs: two result files. `input` must be present and different on every row: it is how cases are matched. Put what kind of case each one is in `metadata.segment`: the total can rise while the kind that matters most gets worse. bt:, ls: and lf: read Braintrust, LangSmith or Langfuse with your own key for that tool
 
 Exit: 0 holds up · 1 got worse · 2 too close to call · 3 input refused
 
@@ -161,14 +161,14 @@ margin-referee check before.jsonl after.jsonl --scorer passed --rules rules.json
 
 `before.jsonl`
 ```
-{"input": "row with no name", "dataset_record_id": "blank-name", "output": "held for a person", "scores": {"passed": 1}}
-{"input": "row already paid", "dataset_record_id": "already-paid", "output": "reminder sent", "scores": {"passed": 0}}
+{"input": "row with no name", "dataset_record_id": "blank-name", "output": "held for a person", "scores": {"passed": 1}, "metadata": {"segment": "names"}}
+{"input": "row already paid", "dataset_record_id": "already-paid", "output": "reminder sent", "scores": {"passed": 0}, "metadata": {"segment": "payments"}}
 ```
 
 `after.jsonl`
 ```
-{"input": "row with no name", "dataset_record_id": "blank-name", "output": "row missing from the list", "scores": {"passed": 0}}
-{"input": "row already paid", "dataset_record_id": "already-paid", "output": "no reminder", "scores": {"passed": 1}}
+{"input": "row with no name", "dataset_record_id": "blank-name", "output": "row missing from the list", "scores": {"passed": 0}, "metadata": {"segment": "names"}}
+{"input": "row already paid", "dataset_record_id": "already-paid", "output": "no reminder", "scores": {"passed": 1}, "metadata": {"segment": "payments"}}
 ```
 
 `rules.json`

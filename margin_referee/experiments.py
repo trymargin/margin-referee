@@ -84,16 +84,18 @@ def _roots(events: Iterable[dict]) -> list[dict]:
 
 
 def segment_of(e: dict) -> str:
-    """An event's segment label (``metadata.segment``, else ``metadata.category``)."""
+    """An event's segment label: ``metadata.segment``, else ``metadata.category``, else a plain ``segment`` on the
+    row, which is where a case file has it."""
     meta = e.get("metadata") if isinstance(e.get("metadata"), dict) else {}
-    for v in (meta.get("segment"), meta.get("category")):
+    for v in (meta.get("segment"), meta.get("category"), e.get("segment")):
         if isinstance(v, (str, int)) and str(v).strip():
             return str(v).strip()[:64]
     return ""
 
 
 def group_of(e: dict) -> str:
-    """An event's declared group (``metadata.group``): the cluster the case belongs to."""
+    """An event's declared group (``metadata.group``): the cluster the case belongs to. Never a plain ``group`` on
+    the row, which may be anything: one value on every row would make one case of them all."""
     meta = e.get("metadata") if isinstance(e.get("metadata"), dict) else {}
     v = meta.get("group")
     return str(v).strip()[:128] if isinstance(v, (str, int)) and not isinstance(v, bool) \

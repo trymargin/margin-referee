@@ -247,6 +247,17 @@ def next_step(found: dict) -> str:
             "the answers")
 
 
+def fit_plain(out: dict) -> str:
+    """The one line a person reads first, the way the verdict commands have one: the lead, then
+    the first blocker in plain words."""
+    first = next((x["says"] for x in out["lines"] if x["kind"] == "blocker"), "")
+    if (bad := out.get("ungraded_examples")) and not out["graded"] and not out.get("results"):   # not "0 cases, add 111"
+        return f"none of the {out['ungraded']} rows can be read as a case. The first: {bad[0][1]}. A row looks like {CASE_LINE}"
+    return f"{out['lead']}" + (f": {first}" if first else "") + (
+        "" if out["blockers"] else f" ({out['graded']} cases, ready to replay)" if out["ready"] else
+        " for these scores; there are no inputs here to replay")
+
+
 def whole(r, seconds: float = 60, most: int = 20_000_000) -> bytes:
     """A reply read under ONE time limit. urlopen's own limit is for each read, so a page that arrives a few
     bytes at a time would never reach it."""
