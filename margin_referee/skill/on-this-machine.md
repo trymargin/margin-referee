@@ -23,6 +23,7 @@ Unless an entry says otherwise, a command is free, sends nothing, changes nothin
 | `retiring` | Is a model we run being switched off, or already answered by a different one? |
 | `forecast` | Is this comparison worth paying for, or will it end too close to call? |
 | `propose` | Across every job that calls a model, which change is worth testing next? |
+| `facts` | Does a message say something its source does not? |
 | `feedback` | Margin was wrong, confusing, slow or missing something. Where do I put that? |
 | `nokey` | Is our AI judge grading, or guessing what the answer key says? |
 | `leak` | Did the fix just write the test answers into the prompt or code? |
@@ -352,6 +353,34 @@ margin-referee propose jobs.jsonl --remember proposed.json
 ```
 
 Also: `--json`
+
+## margin-referee facts
+
+**Does a message say something its source does not?** Anything your agents write from a record: quotes and invoices from an order, emails from a booking, summaries of a call. Run it on last week's messages, then on drafts before they go.
+
+Needs: for each message, the text and the record it was written from; and a small model of yours to read them (this command calls none)
+
+Exit: 0 every message read, no mistake found · 1 something is wrong · 2 figures not read in every message, or a file it cannot use
+
+`--ask q.txt` writes the question, your small model answers one line a message, `--answers a.jsonl` reads them. The command also compares phones, emails, links, codes and street numbers itself: one that is almost the record's is a mistake; one like nothing in the record is only listed, since it may be your own. Exit 2 means some messages were not read, never that they are right. Promises made in words can slip through.
+
+```sh
+margin-referee facts messages.jsonl --answers answers.jsonl   # exits 1 on the files below
+```
+
+`messages.jsonl`
+```
+{"id": "m1", "output": "36 baguettes at $2.10 is $78.60. Questions? orders@harbour.example", "source": "36 baguettes at $2.10. Contact: orders@harbour.example"}
+{"id": "m2", "output": "Order W-4417 arrives Tuesday.", "source": {"order": "W-4471", "arrives": "Tuesday"}}
+```
+
+`answers.jsonl`
+```
+{"id": "m1-9686af", "ok": false, "figure": "$78.60", "sum": "36 x 2.10 = 75.60"}
+{"id": "m2-50c808", "ok": true, "figure": null, "sum": null}
+```
+
+Also: `--ask`, `--json`
 
 ## margin-referee feedback
 

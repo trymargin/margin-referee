@@ -1067,6 +1067,49 @@
    ]
   },
   {
+   "id": "referee.facts",
+   "group": "referee",
+   "name": "facts",
+   "question": "Does a message say something its source does not?",
+   "when": "Anything your agents write from a record: quotes and invoices from an order, emails from a booking, summaries of a call. Run it on last week's messages, then on drafts before they go.",
+   "needs": "for each message, the text and the record it was written from; and a small model of yours to read them (this command calls none)",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "`--ask q.txt` writes the question, your small model answers one line a message, `--answers a.jsonl` reads them. The command also compares phones, emails, links, codes and street numbers itself: one that is almost the record's is a mistake; one like nothing in the record is only listed, since it may be your own. Exit 2 means some messages were not read, never that they are right. Promises made in words can slip through.",
+   "run": "margin-referee facts messages.jsonl --answers answers.jsonl",
+   "example_files": {
+    "messages.jsonl": "{\"id\": \"m1\", \"output\": \"36 baguettes at $2.10 is $78.60. Questions? orders@harbour.example\", \"source\": \"36 baguettes at $2.10. Contact: orders@harbour.example\"}\n{\"id\": \"m2\", \"output\": \"Order W-4417 arrives Tuesday.\", \"source\": {\"order\": \"W-4471\", \"arrives\": \"Tuesday\"}}\n",
+    "answers.jsonl": "{\"id\": \"m1-9686af\", \"ok\": false, \"figure\": \"$78.60\", \"sum\": \"36 x 2.10 = 75.60\"}\n{\"id\": \"m2-50c808\", \"ok\": true, \"figure\": null, \"sum\": null}\n"
+   },
+   "example_exits": 1,
+   "exit_codes": "0 every message read, no mistake found · 1 something is wrong · 2 figures not read in every message, or a file it cannot use",
+   "what": "does a message say something its source does not? wrong sums, dates, phones, links, codes",
+   "options": [
+    {
+     "name": "messages",
+     "required": true,
+     "help": "JSON lines, as above"
+    },
+    {
+     "name": "--ask",
+     "required": false,
+     "help": "write the question and the messages here for your own small model (it was tested with 50 messages at a time: split a longer file)"
+    },
+    {
+     "name": "--answers",
+     "required": false,
+     "help": "what your model said, one JSON line a message: {\"id\": \"m1-3f2a9c\", \"ok\": false, \"figure\": \"$78.60\", \"sum\": \"36 x 2.10 = 75.60\"}"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the whole report as JSON"
+    }
+   ]
+  },
+  {
    "id": "referee.feedback",
    "group": "referee",
    "name": "feedback",

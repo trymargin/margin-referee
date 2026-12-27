@@ -235,13 +235,14 @@ def next_step(found: dict) -> str:
     if found["run_logs"]:
         logs = (f"`{me} runs {shlex.quote(found['run_logs'][0]['file'])}` reads your agent log for "
                 "double sends and claims with nothing behind them. ")
-    return (f"there are no test cases here yet, and two free checks need none. {logs}"
+    return (f"there are no test cases here yet, and three free checks need none. {logs}"
             "If any code or prompt here decides that a message, record or answer is good enough, "
             "find out what it lets through: save a few outputs it passes today, one per line, as "
             '{"id": "1", "input": {}, "output": "what went out"} in outputs.jsonl, wrap it as a '
             'command that reads those lines and prints {"row": 0, "passed": true} for each, and run '
             f"`{me} break outputs.jsonl --grader 'python3 grader.py'`. If agents act for you and keep "
-            f"a log, see `{me} runs --help`. `{me} skill` explains the rest and how to choose. To "
+            f"a log, see `{me} runs --help`. If they write messages from records (quotes, invoices, "
+            f"replies), see `{me} facts --help`. `{me} skill` explains the rest and how to choose. To "
             f"compare two models later, save about {need} real inputs with the right answer for each, "
             f"one JSON object per line in cases.jsonl, like {CASE_LINE}, and have a person confirm "
             "the answers")
