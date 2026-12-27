@@ -165,6 +165,9 @@ gpt-4o: ends 2027-01-14, in 19 days. Replacement its maker names: gpt-6-luna.
     app/chat.py:41, config/prod.yaml:7 and 2 more
 ```
 
+What your code uses when nobody chooses comes first, marked `(a default)`; what stands
+under `examples/`, `docs/`, `demo/` and the like comes after it, and tests come last.
+
 - A model named only in test files (`tests/`, `test_*.py`, `*.spec.ts` and the like) is marked and does not
   change the exit code.
 - A file that names 12 or more models is taken for a list, such as prices. It is named apart with how many
@@ -575,11 +578,13 @@ case set the fix never saw: `leak` catches the literal, the held-out cases catch
 `runs` reads whole agent runs and flags six things:
 
 1. A claim with no receipt. The run says it sent, posted or flagged something, and no
-   successful step backs it up.
+   successful step backs it up. It checks that the step the claim points at worked, not that it is the right kind of
+   step: point each claim at the step that did it, never at whichever worked last.
 2. A required check skipped or not passed before an outward action (a send, a post, a payment) or
    before `done`, with no person approving it afterwards. A check that errored or recorded no
-   `passed` did not pass. "Required" comes from `--policy` (a check or
-   a tool step it names, with no mark needed in the log) or from what
+   `passed` did not pass. "Required" comes from `--policy` (a check,
+   a tool step or a person's approval it names, with no mark needed in the log; `[["owner.decision", "standing_rule"]]`
+   asks for either, and a person's no is never overruled by the other) or from what
    the other runs of the same workflow do before that action.
 3. The same outward action twice in one run (same name, same `args_sha`). Tries that share an
    `idempotency_key` count as one. A send that timed out may still have gone out: without a shared
@@ -603,7 +608,8 @@ case set the fix never saw: `leak` catches the literal, the held-out cases catch
 
 Each run lists its spans (`span_id`, `kind`: llm / tool / check / human / reply, `name`, `status`, and
 optionally `retry_of`, `args_sha`, `idempotency_key`, `model`). A check span adds `required` and `passed`, and a
-human span adds `decision`. The run also lists its `claims`, each as
+human span adds `decision`: `approved`, `approve` or `approval` is a yes, in any case, and so is `approved_with_edit`;
+anything else is not, and an answer whose `status` is an error, a timeout or failed counts for neither. (Before 0.1.62 any word starting with `approv` was, `approval_denied` included.) The run also lists its `claims`, each as
 `{claim_type, receipt_span_id}`.
 
 These checks read structure only: no prompt text and no tool arguments. `--counts-only` prints how often

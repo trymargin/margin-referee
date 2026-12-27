@@ -15,6 +15,7 @@ import json
 import re
 import sys
 import urllib.request
+from collections import Counter
 from datetime import date, datetime
 
 from margin_referee.model_names import AWS
@@ -433,9 +434,16 @@ def in_folder(folder: str, **how) -> dict:
     lists = [{"file": f, "test": x["test"], "models": len(x["names"]), "ending": sorted(done & set(x["names"]))}
              for f, x in got["lists"].items()]
     for m, x in zip(r["models"], one.values()):
-        lines = {(w["test"], w["file"], w["line"]): w for w in x["where"]}   # a call a customer reaches comes first
-        m["where"] = [lines[k] for k in sorted(lines)]
+        # a call a customer reaches comes first, and the project's own default before the rest
+        lines = {(w["test"], w["example"], not w["default"], w["file"], w["line"]): w for w in x["where"]}
+        seen: Counter = Counter()
+        for k in sorted(lines):   # each file once before any file twice: four lines of one hid the rest
+            seen[k[:4]] += 1
+            lines[k]["nth"] = seen[k[:4]]
+        m["where"] = sorted((lines[k] for k in sorted(lines)), key=lambda w: (w["test"], w["example"], not w["default"], w.pop("nth")))
         m["only_in_tests"] = all(w["test"] for w in m["where"])
+        m["is_default"] = any(w["default"] and not w["test"] and not w["example"] for w in m["where"])
+        m["only_in_examples"] = not m["only_in_tests"] and all(w["test"] or w["example"] for w in m["where"])
     return {**r, "folder": folder, "files": got["files"], "hosted": got["hosted"], "lists": lists, "unread": got["unread"], "skipped": got["skipped"],
             "cloud": live}
 
@@ -453,17 +461,29 @@ def folder_exit(r: dict) -> int:
     return 2 if live or lists or lost or blind or not (r["models"] or r["hosted"] or r["lists"]) else 0
 
 
+def _under(where: list[dict]) -> str:
+    """The folders that made us say examples, by name: a product can live in demo/, and its owner sees why at once."""
+    from margin_referee import model_names
+    return ", ".join(sorted({model_names._EXAMPLE.search(w["file"])[0].strip("/") + "/" for w in where if w["example"]}))
+
+
 def _spots(where: list[dict], most: int = 4) -> str:
     more = f" and {len(where) - most} more" if len(where) > most else ""
-    return ", ".join(f"{w['file']}:{w['line']}" for w in where[:most]) + more
+    said = [f"{w['file']}:{w['line']}" + (" (a default)" if w.get("default") else "") for w in where[:most]]
+    where_from = ["in tests: " if w["test"] else "in examples or docs: " if w.get("example") else "" for w in where[:most]]
+    if where_from and not where_from[0]:   # the product's own come first, then each other kind is named once
+        said = [s if x in where_from[:i] else x + s for i, (s, x) in enumerate(zip(said, where_from))]
+    return ", ".join(said) + more
 
 
 def folder_plain(r: dict) -> str:
     act = sorted((m for m in r["models"] if _act(m, r["within_days"])),
-                 key=lambda m: (m["only_in_tests"], m["date"] or ""))
+                 key=lambda m: (
+        m["only_in_tests"], m["only_in_examples"], not m["is_default"], m["date"] or ""))
     out = []
     for m in act:
-        out += [plain({**r, "models": [m]}).splitlines()[0] + (" ONLY IN TESTS." if m["only_in_tests"] else ""),
+        out += [plain({**r, "models": [m]}).splitlines()[0] + (
+            " ONLY IN TESTS." if m["only_in_tests"] else f" ONLY UNDER {_under(m['where'])}." if m["only_in_examples"] else ""),
                 f"    {_spots(m['where'])}"]
     later = [m for m in r["models"] if m["status"] == "ending" and m not in act]
     out += [f"{m['model']}: ends {m['date']}, in {m['days']} days, past your {r['within_days']}." for m in later]

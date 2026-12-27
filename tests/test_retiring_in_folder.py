@@ -78,7 +78,7 @@ def test_it_names_the_lines_to_change_and_puts_the_live_call_first(tmp_path):
     assert [(w["file"], w["line"], w["test"]) for w in m["where"]] == [
         ("b.yaml", 1, False), ("src/a.py", 3, False), ("tests/test_a.py", 1, True)]
     said = retiring.folder_plain(r)
-    assert "ends 2027-01-14, in 20 days" in said and "gpt-6-luna" in said and "b.yaml:1, src/a.py:3, tests/test_a.py:1" in said
+    assert "ends 2027-01-14, in 20 days" in said and "gpt-6-luna" in said and "b.yaml:1, src/a.py:3, in tests: tests/test_a.py:1" in said
     assert retiring.folder_exit(r) == 1
 
 
@@ -337,3 +337,65 @@ def test_the_command(tmp_path, monkeypatch, capsys):
     assert cli.main(["retiring", "gpt-4o", "--in", "."]) == 2
     monkeypatch.undo()
     assert cli.main(["retiring", "--in", str(tmp_path / "nowhere")]) == 2 and "not a folder" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("file, text, said", [
+    ("a.py", 'DEFAULT_MODEL = "gpt-4o"', True), ("a.py", 'def ask(q, model="gpt-4o"):', True),
+    ("a.py", '    model: str | ChatModels = "gpt-4o",', True), ("a.py", 'm = os.getenv("M", "gpt-4o")', True),
+    ("a.py", 'm = os.environ.get("M", "gpt-4o")', True), ("a.py", 'm = os.getenv("M") or "gpt-4o"', True),
+    ("a.py", 'default_settings = Settings(\n    temperature=1,\n    model="gpt-4o",\n)', True),
+    ("a.ts", 'const m = process.env.MODEL || "gpt-4o"', True), ("a.ts", 'const m = env.MODEL ?? "gpt-4o"', True),
+    ("a.sh", "MODEL=${MODEL:-gpt-4o}", True), ("Makefile", "MODEL ?= gpt-4o", True), ("a.json", '{"default": "gpt-4o"}', True),
+    ("a.py", 'client.create(model="gpt-4o")', False), ("a.py", 'KNOWN = ("gpt-4o", "gpt-4.1")', False),
+    ("a.yaml", "model: gpt-4o", False), ("a.py", 'ask(q, model="gpt-4o")', False),
+    ("a.py", 'default_settings = Settings()\n\n\nask(model="gpt-4o")', False),
+    ("a.py", 'default_settings = Settings(\n    temperature=1,\n)\nask(model="gpt-4o")', False),
+    ("a.py", 'default_settings = Settings(\n    a=1,\n    b=2,\n    c=3,\n    d=4,\n    model="gpt-4o",\n)', True),
+    ("a.py", 'default_settings = self.Settings(model="gpt-4o")', True), ("a.py", 'model: Literal["a", "b"] = "gpt-4o"', True),
+    ("a.py", 'm = "gpt-4o"  # not a default', False), ("a.py", 'chat(model="gpt-4o", default_timeout=3)', False),
+    ("a.py", 'chat(default_timeout=3, model="gpt-4o")', False), ("a.py", 'undefault = "gpt-4o"', False),
+    ("a.py", 'else: m = "gpt-4o"', False), ("a.py", 'f(x[1:n], model="gpt-4o")', False),
+    ("a.py", 'def go(): return ask(model="gpt-4o")', False), ("a.py", 'if x: m = "gpt-4o"', False),
+    ("a.yaml", "defaults:\n  temperature: 1\n  model: gpt-4o", True), ("a.yaml", "defaults:\n  a: 1\nmodel: gpt-4o", False),
+    ("a.ts", 'function f(model: string = "gpt-4o") {', True), ("a.ts", 'const defaultModel = "openai/gpt-4o"', True),
+    ("a.toml", 'default_model = "gpt-4o"', True), ("a.py", 'default="openai/gpt-4o",', True),
+])
+def test_a_default_is_marked(tmp_path, file, text, said):
+    assert [w["default"] for w in model_names.find(put(tmp_path, {file: text}))["models"]["gpt-4o"]] == [said]
+
+
+def test_a_projects_own_default_is_the_first_thing_shown_and_its_examples_come_after(tmp_path):
+    """On a public agent library the default was the fourth place listed, after two example files (2026-12-27)."""
+    folder = put(tmp_path, {
+        "examples/bank/agent.py": 'llm(model="gpt-4o")', "lib/aa_call.py": 'llm(model="gpt-4o")',
+        "lib/llm.py": 'def __init__(self, model: str = "gpt-4o"):', "tests/test_llm.py": 'llm(model="gpt-4o")',
+        "lib/names.py": 'OLD = "claude-3-haiku-20240307"'})
+    r = retiring.in_folder(folder, **HOW)
+    got = {m["model"]: m for m in r["models"]}
+    assert [w["file"] for w in got["gpt-4o"]["where"]] == [
+        "lib/llm.py", "lib/aa_call.py", "examples/bank/agent.py", "tests/test_llm.py"]
+    assert got["gpt-4o"]["is_default"] and not got["gpt-4o"]["only_in_examples"]
+    said = retiring.folder_plain(r)
+    assert ("lib/llm.py:1 (a default), lib/aa_call.py:1, in examples or docs: examples/bank/agent.py:1, in tests: tests/test_llm.py:1"
+            in said)
+    only = put(tmp_path / "two", {"examples/bank/agent.py": 'llm(model="gpt-4o")', "lib/a.py": "x = 1"})
+    r = retiring.in_folder(only, **HOW)
+    assert "gpt-4o: ends" in retiring.folder_plain(r) and "ONLY UNDER examples/." in retiring.folder_plain(r)
+    assert retiring.folder_exit(r) == 1   # people copy examples, so it still counts
+
+
+@pytest.mark.parametrize("line", ["x:" + " " * 500_000 + 'm = "gpt-4o"', "default" * 100_000 + '="gpt-4o"', "a: b," * 100_000 + 'm="gpt-4o"',
+                                  "(" * 300_000 + 'model="gpt-4o"', "[" * 300_000 + 'x: y = "gpt-4o"', "getenv(" * 80_000 + '"gpt-4o"'],
+                         ids=["spaces", "defaults", "pairs", "round", "square", "getenv"])
+def test_a_very_long_line_is_read_quickly(tmp_path, line):
+    began = time.monotonic()
+    model_names.find(put(tmp_path, {"a.py": line}))
+    assert time.monotonic() - began < 5
+
+
+def test_each_file_is_shown_once_before_any_is_shown_twice(tmp_path):
+    many = "\n".join(['m = os.getenv("M") or "gpt-4o"'] * 5)
+    r = retiring.in_folder(put(tmp_path, {"a_starter.py": many, "llm.py": 'def f(model="gpt-4o"):'}), **HOW)
+    where = r["models"][0]["where"]
+    assert [(w["file"], w["line"]) for w in where[:3]] == [("a_starter.py", 1), ("llm.py", 1), ("a_starter.py", 2)]
+    assert len(where) == 6 and set(where[0]) == {"file", "line", "test", "example", "default"}

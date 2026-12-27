@@ -1271,7 +1271,7 @@
     {
      "name": "--policy",
      "required": false,
-     "help": "JSON {outward action name: [required check names]}"
+     "help": "JSON {outward action name: [required check names]}; a list inside the list means one of them is enough"
     },
     {
      "name": "--outward",

@@ -205,6 +205,36 @@ _ON_CLAUDE_CLOUD = re.compile(r"""\b(?:Async)?AnthropicVertex\s*\( | \bChatAnthr
     | @anthropic-ai/vertex-sdk | \banthropic\[vertex\] | \bCLAUDE_CODE_USE_VERTEX\b""", re.X)
 
 
+#: Shown to readers, not run by customers.
+_EXAMPLE = re.compile(r"(?:^|/)(?:examples?|cookbooks?|docs?|documentation|notebooks?|demos?|samples?|tutorials?|quickstarts?)/", re.I)
+_KEY = r"(?:(?<![A-Za-z])(?i:default)|(?<=[a-z])Default)\w*"
+#: What stands right before a name that is used when nobody chooses: DEFAULT_MODEL = "x", default="x", a typed parameter
+#: or field (model: str = "x"), getenv("MODEL", "x"), getenv("MODEL") or "x", env.MODEL || "x", ${MODEL:-x}, MODEL ?= x.
+_DEFAULT = re.compile(rf"""(?: {_KEY}["']?\s?(?::[^=(){{}}]{{1,80}})?\s?[:=]\s?\(? | {_KEY}\s?=\s?[\w.]+\([^()]{{0,120}}\w\s?=\s?
+    | \w\s?:\s?(?:[\w|.\x20"']|\[[^\[\]]{{0,80}}\]){{1,80}}=\s? | (?:getenv|environ\.get)\s?\([^,()]{{1,80}},\s?
+    | (?:getenv|environ\.get)\s?\([^()]{{0,80}}\)\s?or\s | \benv\b[\w.\[\]"']{{0,80}}\s?(?:\|\||\?\?)\s? | \$\{{\w{{1,60}}:?- | \?=\s?)$""", re.X)
+_STATEMENT = re.compile(r"\s*(?:if|elif|else|for|while|with|try|finally|case)\b")   # else: m = "x" is no typed field
+_DEF = re.compile(r"\s*(?:async\s)?def\s")
+#: The line that opens a block of them: default_settings = Settings(    or, in YAML, defaults:
+_DEFAULTS = re.compile(rf"{_KEY}[\"']?\s?[:=][^:=]{{0,120}}[({{\[]$")
+_YAML_DEFAULTS = re.compile(rf"^\s*[\w.-]{{0,60}}?{_KEY}\s?:$")
+
+
+def _is_default(line: str, name: str, inside: bool) -> bool:
+    """Only the 200 characters before the name are read: a comment after it says nothing, and a line can be a megabyte."""
+    at = line.find(name)
+    while at >= 0:
+        head = re.sub(r"\\?[\"'`]?[\w.:/@-]{0,60}$", "", line[max(0, at - 200):at]) if line[at - 1:at] not in (" ", "-", "") else (
+            line[max(0, at - 200):at])
+        typed = _DEFAULT.search(head)
+        if typed and not (_STATEMENT.match(line[:40]) and not re.search(rf"{_KEY}|env|\$|\?=", typed[0])):
+            return True
+        if head.rstrip()[-1:] in ("=", ":") and (inside or _DEF.match(line[:40]) and head.rstrip()[-1:] == "=" and "):" not in head):
+            return True
+        at = line.find(name, at + 1)
+    return False
+
+
 def _turns_on(on: re.Pattern, line: str) -> bool:
     """A sentence in quotes that mentions a client is not a call to it. A quoted name, address or package is kept."""
     return bool(on.search(_STRING.sub(lambda m: m[0] if _A_NAME.fullmatch(m[0]) else '""', line)))
@@ -237,7 +267,7 @@ def _without_long_strings(text: str) -> dict[int, str]:
 
 
 def find(folder: str) -> dict:
-    """``{"models": {name: [{"file", "line", "test"}]}, "hosted": {host: {name: [...]}}, "lists": {file: {"names", "test"}}, "files": how many were read,
+    """``{"models": {name: [{"file", "line", "test", "example", "default"}]}, "hosted": {host: {name: [...]}}, "lists": {file: {"names", "test"}}, "files": how many were read,
     "unread": files with a name we will not print}``."""
     root = pathlib.Path(folder)
     if not root.is_dir():
@@ -281,15 +311,24 @@ def find(folder: str) -> dict:
                                    ("use_enterprise", ("Google Cloud", _ON_CLOUD)),
                                    ("cognitiveservices", ("Azure", _ON_AZURE))) if word in low]
         talk = _without_long_strings(text) if kind == ".py" and hosts else {}
+        block = None   # how far in the line stands that opened a block of defaults
         for n, line in enumerate(text.splitlines(), 1):
             if n in docs:
                 continue
+            bare = line.strip()
+            if bare:
+                deep = len(line) - len(line.lstrip())
+                block = None if block is not None and deep <= block else block
+                if block is None and len(line) < 400 and (_DEFAULTS.search(line.rstrip()) or kind in (".yaml", ".yml") and (
+                        _YAML_DEFAULTS.search(line.rstrip()))):
+                    block = deep
             asks = bool(_ASKS.search(line))
             for host, on in dict(hosts).items():
                 if on.search(line) and _turns_on(on, _code(talk.get(n, line), kind)):
                     cloud.setdefault(host, []).append({"file": rel, "line": n, "test": bool(_TEST.search(rel))})
             for name in dict.fromkeys(names(_cell(line), ".py") if kind == ".ipynb" else names(line, kind)):
-                here.setdefault(name, []).append({"file": rel, "line": n, "test": bool(_TEST.search(rel))})
+                here.setdefault(name, []).append({"file": rel, "line": n, "test": bool(_TEST.search(rel)), "example": bool(
+                    _EXAMPLE.search(rel)), "default": _is_default(line, name[0], block is not None)})
                 called |= {name} if asks else set()
         own = [name for name, host in here if not host]
         if len(own) >= LIST:

@@ -413,3 +413,48 @@ def test_a_policy_may_carry_a_note_and_a_bad_key_is_named():
     assert trajectory.policy({"_admin.refund": ["check"]}) == {"_admin.refund": ["check"]}   # an action, not a note
     with pytest.raises(ValueError, match="'pay' does not hold a list"):
         trajectory.policy({"pay": "check"})
+
+
+def test_a_policy_can_ask_for_either_and_a_persons_no_is_never_overruled():
+    policy = trajectory.policy({"books.write": [["owner.decision", "standing_rule"]]})
+    no = {"kind": "human", "name": "owner.decision", "decision": "sent_back"}
+    yes, rule = {**no, "decision": "approved_with_edit"}, {"kind": "tool", "name": "standing_rule", "decision": "approved"}
+    write = {"kind": "tool", "name": "books.write", "args_sha": "a"}
+
+    def said(*spans, final="done"):
+        run = {"run_id": "b", "workflow_id": "w", "final_status": final, "claims": [],
+               "spans": [{"span_id": str(i), "status": "ok", **s} for i, s in enumerate(spans)]}
+        return [f["why"] for f in trajectory.check_run(run, policy=policy, outward=frozenset(["books.write"]))]
+    assert said(yes, write) == said(rule, write) == said(no, yes, write) == said(no) == []
+    assert said(write) == ["books.write ran without any of owner.decision, standing_rule"]
+    assert said(no, rule, write) == said(rule, no, write) == [
+        "books.write ran without any of owner.decision, standing_rule, after a person said no"]
+    # the same under one name, asked for plainly, and a yes that was never saved is no yes
+    plain = {"books.write": ["ok_to_post"]}
+    run = {"run_id": "b", "workflow_id": "w", "final_status": "done", "claims": [], "spans": [
+        {"span_id": "1", "status": "ok", **no, "name": "ok_to_post"},
+        {"span_id": "2", "status": "ok", "kind": "tool", "name": "ok_to_post"}, {"span_id": "3", "status": "ok", **write}]}
+    assert [f["check"] for f in trajectory.check_run(run, policy=plain)] == []   # books.write is not outward by its name
+    assert [f["check"] for f in trajectory.check_run(run, policy=plain, outward=frozenset(["books.write"]))] == ["required_check"]
+    assert said({**yes, "status": "error"}, write) == ["books.write ran without any of owner.decision, standing_rule"]
+    assert said(yes, {**yes, "status": "failed"}, write) == said(rule, {**yes, "status": "error"}, write) == []
+    for bad in ({"a": [[]]}, {"a": [[1]]}, {"a": [["x"], 2]}):
+        with pytest.raises(ValueError, match="must look like"):
+            trajectory.policy(bad)
+
+
+@pytest.mark.parametrize("said, fine", [
+    ("approved", True), ("approve", True), ("Approved", True), ("approved_with_edit", True), (" APPROVED ", True),
+    ("approval", True), ("approved by Ana", True), ("approval_denied", False), ("yes", False), ("rejected", False), ("", False), (None, False), ("not approved", False)])
+def test_a_persons_yes_counts_where_the_policy_asks_for_it_and_a_no_never_does(said, fine):
+    """An outsider logged the owner's approval as a person's decision, and it was not seen (100 unseen runs, 2026-12-27)."""
+    run = {"run_id": "p1", "workflow_id": "w", "final_status": "done", "claims": [], "spans": [
+        {"span_id": "1", "kind": "human", "name": "owner.approval", "status": "ok", "decision": said},
+        {"span_id": "2", "kind": "tool", "name": "supplier.pay_invoice", "status": "ok", "args_sha": "a"}]}
+    policy = {"supplier.pay_invoice": ["owner.approval"]}
+    assert [f["check"] for f in trajectory.check_run(run, policy=policy)] == ([] if fine else ["required_check"])
+    # a yes to something else is not this yes, and a later no takes it back
+    other = {**run, "spans": [{**run["spans"][0], "name": "manager.note"}, run["spans"][1]]}
+    assert [f["check"] for f in trajectory.check_run(other, policy=policy)] == ["required_check"]
+    back = {**run, "spans": [run["spans"][0], {**run["spans"][0], "span_id": "1b", "decision": "rejected"}, run["spans"][1]]}
+    assert [f["check"] for f in trajectory.check_run(back, policy=policy)] == ["required_check"]

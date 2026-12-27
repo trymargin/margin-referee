@@ -91,7 +91,8 @@ def add_commands(sub) -> None:
                         "nothing flagged, 1 at least one finding, or with --expect a conversation that went wrong or cannot be told, "
                         "2 nothing to check or input unreadable\n" + trajectory.CONVERTER)
     rn.add_argument("file", help="the run log (JSON with runs, one run, or JSON lines), or - for stdin")
-    rn.add_argument("--policy", help="JSON {outward action name: [required check names]}")
+    rn.add_argument("--policy", help="JSON {outward action name: [required check names]}; a list inside the "
+                    "list means one of them is enough")
     rn.add_argument("--outward", help="comma-separated tool span names that act on the outside "
                     "world (default: names containing send, post, publish, outbox, pay, email, submit)")
     rn.add_argument("--expect", metavar="FILE", help="how each test conversation should end, as JSON lines: {\"run_id\", "

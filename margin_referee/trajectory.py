@@ -8,7 +8,8 @@ can run this on its own traces and share just the counts. (``--expect`` is the e
 Run: ``run_id``, ``workflow_id``, ``final_status`` (done / held / failed / timeout), ``spans``,
 ``claims``. Span: ``span_id``, ``kind`` (llm / tool / check / human), ``name``, ``status``
 (ok / error / timeout / unknown), optional ``retry_of``, ``args_sha``, ``idempotency_key``,
-``model``, ``result_status``; a check span adds ``required`` and ``passed``; a human span adds ``decision``. Claim:
+``model``, ``result_status``; a check span adds ``required`` and ``passed``; a human span adds ``decision``
+(``approved``, ``approve`` or ``approval`` is a yes, in any case, and so is ``approved_with_edit``; anything else is not). Claim:
 ``{claim_type, receipt_span_id}``, what the agent says it did and the span that shows it.
 For follow-ups, across runs: a ``reply`` span (someone wrote back) and every send to that person
 carry ``contact`` (your own id for them, never printed) and ``at`` (ISO date and time), a chaser has
@@ -78,13 +79,14 @@ def load(text: str) -> list[dict]:
 
 
 def policy(doc) -> dict:
-    """``{"action name": ["check name", ...]}``, or a ValueError that says so."""
-    shape = 'the policy must look like {"email.send": ["check.recipient"]}'
+    """``{"action name": ["check name", ["either", "or"], ...]}``, or a ValueError that says so."""
+    shape = 'the policy must look like {"email.send": ["check.recipient"]}, or [["owner.yes", "rule.yes"]] where one is enough'
     if not isinstance(doc, dict):
         raise ValueError(shape)
     # "_about": "text" is a note to people. A list under any name is a rule, so it is never skipped
     doc = {k: v for k, v in doc.items() if not (k.startswith("_") and isinstance(v, str))}
-    if bad := [k for k, v in doc.items() if not (isinstance(v, list) and all(isinstance(x, str) for x in v))]:
+    if bad := [k for k, v in doc.items() if not (isinstance(v, list) and all(
+            isinstance(x, str) or isinstance(x, list) and x and all(isinstance(y, str) for y in x) for x in v))]:
         raise ValueError(f"{shape}; {bad[0]!r} does not hold a list of names")
     return doc
 
@@ -126,7 +128,8 @@ a script to start from, for a log with one line a step (change the names on the 
   print(len(runs), "conversations", file=sys.stderr)
 
 with --policy FILE, holding {"send_email": ["check_price"]}, an email sent before that step has worked is flagged: a
-policy may name a check or a plain tool step. Before you trust a clean answer: the report must count as many runs as
+policy may name a check, a plain tool step or a person's approval, and a list in the list means one of them is enough:
+{"books.write": [["owner.decision", "standing_rule"]]}. Before you trust a clean answer: the report must count as many runs as
 there are conversations, and a promise your script does not look for is not checked, so read some by hand.'''
 
 
@@ -249,7 +252,9 @@ def _key(span: dict):
 
 
 def _approved(span: dict) -> bool:
-    return span.get("kind") == "human" and str(span.get("decision") or "").startswith("approv")
+    """A person said yes, and it was saved. "approval_denied" once counted, because it starts the same way."""
+    return span.get("kind") == "human" and span.get("status") not in FAILED and bool(
+        re.match(r"approved?(?![a-z])|approval$", str(span.get("decision") or "").strip().lower()))
 
 
 def _peer_requirements(runs: list[dict], outward) -> dict:
@@ -292,18 +297,29 @@ def check_run(run: dict, *, policy: dict | None = None, peers: dict | None = Non
     # 2. required checks skipped or not passed before an outward action or done
     ran: set = set()
     failed: list = []   # not passed, and nobody has approved since
-    named = {n for names in (policy or {}).values() for n in names}   # the policy says required, so the log need not
+    refused: set = set()   # a person said no to it
+    named = {n for names in (policy or {}).values() for x in names for n in ([x] if isinstance(x, str) else x)}   # the policy says required, so the log need not
     for s in spans:
         if s.get("kind") == "check" and (s.get("required") or s.get("name") in named):
             ran.add(s.get("name"))
             if s.get("passed") is not True or not _ok(s):
                 failed.append(s)
             continue
+        # The policy asks for a person's yes: this is it, or their no. An answer that was never saved is neither
+        if s.get("kind") == "human" and s.get("name") in named and s.get("status") not in FAILED:
+            (ran.add if _approved(s) else ran.discard)(s.get("name"))
+            (refused.discard if _approved(s) else refused.add)(s.get("name"))
         if _approved(s):
             failed = []   # an approval covers what came before it, never a later failure
             continue
         if is_outward(s, outward) and _ok(s):
-            need = set((policy or {}).get(s.get("name"), ()))
+            rules = (policy or {}).get(s.get("name"), ())
+            need = {x for x in rules if isinstance(x, str)}
+            ran -= refused   # a person's no stands until a person says yes
+            for either in (x for x in rules if not isinstance(x, str)):   # one of them is enough, unless a person refused
+                if not ran & set(either) or refused & set(either):
+                    flag("required_check", s.get("span_id"), f"{s.get('name')} ran without any of {', '.join(either)}"
+                         + (", after a person said no" if refused & set(either) else ""))
             seen = (peers or {}).get((run.get("workflow_id"), s.get("name")), ())
             others = [chk for rid, chk in seen if rid != run["run_id"]]
             if others:
