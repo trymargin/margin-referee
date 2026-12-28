@@ -25,7 +25,7 @@ from margin_referee.start import whole
 PAGES = {
     "OpenAI": ("https://developers.openai.com/api/docs/deprecations.md", 60),
     "Anthropic": ("https://platform.claude.com/docs/en/about-claude/model-deprecations.md", 12),
-    "Google": ("https://ai.google.dev/gemini-api/docs/deprecations.md.txt", 40),
+    "Google": ("https://aistudio.google.com/docs/deprecations.md", 40),
     # Google's own cloud ends the same models on other days. The older /vertex-ai/ copy of this page is stale.
     "Google Cloud": ("https://docs.cloud.google.com/gemini/platform/models/model-versions.md.txt", 30),
     # Only models that are ending or gone, each with its regions. Newer models' dates are on their model cards.

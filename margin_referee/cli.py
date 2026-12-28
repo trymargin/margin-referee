@@ -1053,9 +1053,13 @@ def _suggest(a) -> int:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="margin-referee", description=__doc__.splitlines()[0])
+    from margin_referee import start
+    ap = argparse.ArgumentParser(prog="margin-referee", usage="margin-referee <command> [options]",
+                                 description=start.BEGIN,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=f"margin-referee {__version__}")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="cmd", prog="margin-referee",
+                            title="every command", metavar="<command>")
     st = sub.add_parser("start", help="what this repository has to check a change with, and the "
                         "next command (free, reads files only)")
     st.add_argument("folder", nargs="?", default=".", help="the repository (default: here)")
@@ -1434,6 +1438,9 @@ def main(argv=None) -> int:
     key.add_argument("--key", help="the issuer's Ed25519 public key, base64")
     key.add_argument("--key-url", help="an https URL publishing it as JSON {public_key}")
     a = ap.parse_args(argv)
+    if a.cmd is None:
+        print(start.BEGIN, file=sys.stderr)
+        return 2
     refused = 3 if a.cmd in VERDICT_COMMANDS else 2
     for path in (getattr(a, "cases_out", None), getattr(a, "receipt", None)):
         if not path:

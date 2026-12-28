@@ -65,3 +65,21 @@ def test_a_name_that_may_be_a_customers_data_is_never_printed(tmp_path, capsys, 
 def test_the_package_page_says_who_made_it():
     page = (pathlib.Path(__file__).parents[1] / "pyproject.toml").read_text()
     assert "authors = " in page and "https://github.com/trymargin/margin-referee" in page
+
+
+def test_the_bare_command_says_where_to_begin_and_every_line_is_a_real_command(capsys):
+    from margin_referee import cli, start
+    assert cli.main([]) == 2
+    err = capsys.readouterr().err
+    named = [x.split("margin-referee ")[1].split()[0] for x in err.splitlines()
+             if x.startswith("  ")]
+    assert named == ["start", "retiring", "check", "fit"]
+    assert max(map(len, err.splitlines())) <= 80
+    for cmd in named:
+        with pytest.raises(SystemExit) as e:
+            cli.main([cmd, "--help"])
+        assert e.value.code == 0 and f"usage: margin-referee {cmd}" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    out = capsys.readouterr().out
+    assert start.BEGIN in out and "ontology-sql" in out and "{start,suggest" not in out

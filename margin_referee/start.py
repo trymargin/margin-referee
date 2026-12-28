@@ -21,6 +21,15 @@ from typing import Optional
 
 from margin_referee import cases, stats, trajectory
 
+#: What the bare command prints, and the top of ``--help``: the first command for each way in.
+BEGIN = """margin-referee: can you ship this AI change? Ask your own eval cases.
+
+  where to begin       margin-referee start
+  a model is ending    margin-referee retiring --in .
+  two scored runs      margin-referee check old.jsonl new.jsonl --scorer NAME
+  cases, no runs yet   margin-referee fit cases.jsonl
+
+These four are free and need no key. Every command: margin-referee --help"""
 MODELS_URL = "https://openrouter.ai/api/v1/models"
 #: Folders that hold other people's code or build output.
 SKIP = {"node_modules", "venv", "env", "dist", "build", "target", "vendor", "site-packages",
