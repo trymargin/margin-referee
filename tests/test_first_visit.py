@@ -18,6 +18,7 @@ def test_every_place_is_listed_and_the_reader_is_told_nothing_was_sent(tmp_path)
     said = retiring.folder_plain(page)
     assert all(f"f{i}.py:1" in said for i in range(9)) and " more" not in said.splitlines()[1]
     assert "your results may already have changed" in said and "Nothing about your project was sent" in said
+    assert "about 100 or more" in said and "margin-referee fit" in said   # the floor, before anyone writes 40 cases
 
 
 @pytest.mark.parametrize("model, address", [

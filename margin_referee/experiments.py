@@ -347,8 +347,14 @@ def compare(baseline: list[dict], candidate: list[dict], *, scorer: str, thresho
                                              if "output" in e), rules)
                                for side in (baseline, candidate)), rules=rules)
     seg_of = {**segments(baseline), **segments(candidate)}
-    v = judge(b, c, candidates_tried=candidates, critical=critical, stopped=stopped,
-              rules=rules, rule_fails=fails, judge_false_pass_rate=judge_false_pass_rate,
+    # a row that is there but has no score is not "not in export". One neither side scored is left
+    # out, as before: a scorer may not apply to it (``unscored`` counts it)
+    ungraded = {s: {k: "no usable score" for e in _roots(rows)
+                    if (k := _key(e)) in other and k not in own}
+                for s, rows, own, other in (("baseline", baseline, b, c),
+                                            ("candidate", candidate, c, b))}
+    v = judge(b, c, reasons=ungraded, candidates_tried=candidates, critical=critical,
+              stopped=stopped, rules=rules, rule_fails=fails, judge_false_pass_rate=judge_false_pass_rate,
               max_drop=max_drop, flagged=flagged, labels=labels,
               metrics=(metrics_of(baseline, scorer), metrics_of(candidate, scorer)),
               # an export's scorer may be a code evaluator or a model grader; it does not say

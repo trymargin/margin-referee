@@ -517,6 +517,9 @@ def folder_plain(r: dict) -> str:
         out.append(f"No OpenAI, Anthropic or Google model name found in {r['files']} files. That is not a pass: only code "
                    "and settings files are read. If a document or a host's setting names them, give the names: "
                    "margin-referee retiring openai/gpt-4.1")
+    if any(not m["only_in_tests"] and m["replacement"] for m in act):
+        out.append("Is the replacement as good on your work? That takes your own test cases, about 100 or more: "
+                   "`margin-referee fit cases.jsonl` says how many, for free.")
     out.append("Not seen: names in .env files, in your host's settings, or put together while the program runs.")
     out.append("Nothing about your project was sent: the only calls out fetch the makers' public pages.")
     return "\n".join(out + [plain({**r, "models": []})])

@@ -607,7 +607,10 @@ def next_step(ev: Evidence, v: dict) -> str:
         fix = ("raise --max-tokens" if v.get("capped_failures")
                else "rerun the cases that errored or were skipped in your eval run")
         reason = (f"{v['unanswered']} cases got no gradable answer. Fix those ({fix}) and "
-                  "re-run before reading the result.")
+                  "re-run before reading the result."
+                  + ("" if v.get("capped_failures") else
+                     " If the model itself never finished, score that case 0 instead: leaving it "
+                     "out, or rerunning until it finishes, hides a failure your users would see."))
     elif (v["settle"].get("gap_vs_noise") or {}).get("gap_smaller_than_noise"):
         flaky = sorted({c for s in ("baseline", "candidate")
                         for c in v["reliability"][s]["flipped_cases"]})

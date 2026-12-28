@@ -771,6 +771,10 @@ draws a pass-rate line with a few failures most days. `trend` tests the latest d
 days before with an exact binomial test, and flags any single day outside the band (corrected for
 how many days were looked at). It reads the file only and calls no model.
 
+One ordinary day in 20 is flagged at most, by design. Checked every day, that is up to about one false alarm a month, so
+look before you act on a single one. Small days miss real drops: on made-up data a 10-point drop was caught about 4 times
+in 10 with 20 runs a day at 95% passing, and 9 in 10 with 100 runs a day at 92%.
+
 ```
 margin-referee trend scores.jsonl                      # rows: {"date": ..., "pass": true} or a score
 margin-referee trend scores.json --source langfuse --scorer outcome --pass-values answered

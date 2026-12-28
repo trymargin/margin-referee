@@ -200,3 +200,18 @@ def test_judge_does_not_read_a_broken_file_as_a_moved_grader(tmp_path, capsys):
     ok = _side(tmp_path, "ok", _scored(5, 0, input="q{}"))
     assert cli.main(["judge", str(bad), ok, "--scorer", "passed"]) == 2
     assert "nothing was judged" in capsys.readouterr().err
+
+
+def test_an_unfinished_case_is_named_as_ungraded_and_never_flatters_the_new_model():
+    """A leaderboard ranked a model first by leaving out the conversations it never finished."""
+    old = [{"id": f"c{i}", "scores": {"s": int(i >= 12)}} for i in range(300)]
+    new = [{"id": f"c{i}", "scores": {"s": int(i >= 6) if i < 280 else None}} for i in range(300)]
+    v = experiments.compare(old, new, scorer="s")
+    assert not v["promoted"] and v["unanswered"] == 20
+    assert v["unanswered_reasons"] == [{"reason": "no usable score", "cases": 20}]
+    assert "score that case 0" in v["next"]
+    gone = experiments.compare(old, new[:280], scorer="s")
+    assert gone["unanswered_reasons"] == [{"reason": "not in export", "cases": 20}]
+    # neither run scored it: the scorer may not apply, so it is counted and does not block
+    both = experiments.compare([*old[:280], *new[280:]], new, scorer="s")
+    assert both["unanswered"] == 0 and both["unscored"] == {"baseline": 20, "candidate": 20}
