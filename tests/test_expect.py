@@ -218,6 +218,27 @@ def test_arguments_nested_too_deep_are_cannot_tell_and_not_a_crash(rule):
     assert expect.one(case, run)["result"] == "cannot tell"
 
 
+@pytest.mark.parametrize("rule,answer", [("must", "right"), ("never", "wrong"), ("only", "right")])
+def test_arguments_just_under_the_bound_still_get_a_verdict(rule, answer):
+    # The bound is counted, so 3.11 and 3.13 give the same answer on either side of it.
+    deep = 1
+    for _ in range(expect.ARG_DEPTH - 1):
+        deep = {"a": deep}
+    case = {"run_id": "a", "group": None, "must": [], "never": [], "only": [], "end": {}}
+    case[rule] = [{"name": "send", "args": deep}]
+    run = {"run_id": "a", "final_status": "done",
+           "spans": [{"kind": "tool", "name": "send", "status": "ok", "args": deep}]}
+    assert expect.one(case, run)["result"] == answer
+
+
+def test_a_log_just_under_the_depth_bound_is_read(tmp_path):
+    from margin_referee import trajectory
+    n = trajectory.MAX_DEPTH - 3   # the run, its spans list and the span are three levels
+    log = tmp_path / "log.jsonl"
+    log.write_text('{"run_id": "a", "spans": [{"kind": "tool", "args": ' + '{"a":' * n + "1" + "}" * n + "}]}\n")
+    assert len(trajectory.load(log.read_text())) == 1
+
+
 def test_a_log_nested_too_deep_is_refused_and_not_a_crash(tmp_path):
     log = tmp_path / "log.jsonl"
     log.write_text('{"run_id": "a", "spans": [{"kind": "tool", "args": ' + '{"a":' * 2000 + "1" + "}" * 2000 + "}]}\n")

@@ -35,9 +35,15 @@ import unicodedata
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation
 
+from margin_referee.trajectory import nested_deeper_than
+
 SCORE = "ended_right"
 _KEYS = {"run_id", "must", "never", "only", "end", "group"}
 _DID_NOT = ("error", "failed")   # anything else that is not "ok" may have gone through
+#: Arguments nested deeper than this are "cannot tell". Counted, not left to the interpreter: the
+#: comparison recurses, and Python 3.11 ran out of stack near 500 levels where 3.12 and later did
+#: not, so the same log was "cannot tell" on one and a verdict on the other (2026-12-28).
+ARG_DEPTH = 300
 
 
 def _step(x, where: str) -> dict:
@@ -156,6 +162,8 @@ def _matches(step: dict, span: dict, never: bool = False):
         return False
     if not step.get("args"):
         return True
+    if nested_deeper_than(step["args"], ARG_DEPTH) or nested_deeper_than(span.get("args"), ARG_DEPTH):
+        raise RecursionError   # read by ``one`` as "cannot tell", the same answer on every Python
     return _args(step["args"], span["args"], never) if isinstance(span.get("args"), dict) else None
 
 

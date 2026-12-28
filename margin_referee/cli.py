@@ -314,9 +314,11 @@ def _next_block(v: dict) -> str:
         return ""
     text = "Next: " + v["next"] + "\n"
     for key, label in (("old_pass_new_fail", "passed before, fails now"),
-                       ("old_fail_new_pass", "failed before, passes now")):
+                       ("old_fail_new_pass", "failed before, passes now"),
+                       ("no_answer", "no answer")):
         if named := (v.get("changed_cases") or {}).get(key):  # a flagged-runs hold names none
-            text += f"  {label}: " + ", ".join(named[:20]) + "\n"
+            more = f", and {len(named) - 20} more" if len(named) > 20 else ""
+            text += f"  {label}: " + ", ".join(x if len(x) <= 80 else x[:77] + "..." for x in named[:20]) + more + "\n"
     return text
 
 

@@ -1117,6 +1117,10 @@
   "cases": 1000,
   "cases_needed": 147,
   "changed_cases": {
+   "no_answer": [
+    "u0",
+    "u1"
+   ],
    "old_fail_new_pass": [
     "c2",
     "c3",
@@ -1334,6 +1338,10 @@
   "cases": 1000,
   "cases_needed": 147,
   "changed_cases": {
+   "no_answer": [
+    "u0",
+    "u1"
+   ],
    "old_fail_new_pass": [
     "c40"
    ],
@@ -1559,6 +1567,10 @@
   "cases": 95,
   "cases_needed": 100,
   "changed_cases": {
+   "no_answer": [
+    "u0",
+    "u1"
+   ],
    "old_fail_new_pass": [
     "c1",
     "c2",
@@ -2227,6 +2239,10 @@
   "cases": 250,
   "cases_needed": 100,
   "changed_cases": {
+   "no_answer": [
+    "u0",
+    "u1"
+   ],
    "old_fail_new_pass": [
     "c0",
     "c1",
@@ -2413,6 +2429,10 @@
   "cases": 30,
   "cases_needed": 100,
   "changed_cases": {
+   "no_answer": [
+    "u0",
+    "u1"
+   ],
    "old_fail_new_pass": [
     "c4",
     "c5"
@@ -2535,6 +2555,10 @@
   "cases": 120,
   "cases_needed": 147,
   "changed_cases": {
+   "no_answer": [
+    "u0",
+    "u1"
+   ],
    "old_fail_new_pass": [
     "c2",
     "c3",
@@ -2636,6 +2660,10 @@
   "cases": 400,
   "cases_needed": 147,
   "changed_cases": {
+   "no_answer": [
+    "u0",
+    "u1"
+   ],
    "old_fail_new_pass": [
     "c4",
     "c5",
@@ -2743,6 +2771,10 @@
   "cases": 30,
   "cases_needed": 147,
   "changed_cases": {
+   "no_answer": [
+    "u0",
+    "u1"
+   ],
    "old_fail_new_pass": [
     "c0",
     "c1",
@@ -2840,6 +2872,10 @@
   "cases": 30,
   "cases_needed": 100,
   "changed_cases": {
+   "no_answer": [
+    "u0",
+    "u1"
+   ],
    "old_fail_new_pass": [
     "c0",
     "c1",
@@ -2951,6 +2987,10 @@
   "cases": 95,
   "cases_needed": 100,
   "changed_cases": {
+   "no_answer": [
+    "u0",
+    "u1"
+   ],
    "old_fail_new_pass": [
     "c0",
     "c1",
@@ -3325,6 +3365,10 @@
   "cases": 120,
   "cases_needed": 100,
   "changed_cases": {
+   "no_answer": [
+    "u0",
+    "u1"
+   ],
    "old_fail_new_pass": [],
    "old_pass_new_fail": []
   },
@@ -3415,6 +3459,10 @@
   "cases": 1000,
   "cases_needed": 100,
   "changed_cases": {
+   "no_answer": [
+    "u0",
+    "u1"
+   ],
    "old_fail_new_pass": [
     "c4",
     "c5",

@@ -545,6 +545,8 @@ def explain_terms(ev: Evidence, v: dict) -> dict:
         out["changed_cases"] = {
             "old_pass_new_fail": [str(c) for c, b, k in ev.pairs if b >= 1 > k],
             "old_fail_new_pass": [str(c) for c, b, k in ev.pairs if k >= 1 > b]}
+        if ev.unanswered:  # which ones: a count alone sends the reader searching
+            out["changed_cases"]["no_answer"] = [str(u[0]) for u in ev.unanswered]
         out["next"] = next_step(ev, {**v, **out})
     return out
 

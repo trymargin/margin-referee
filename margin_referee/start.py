@@ -38,7 +38,7 @@ MAX_FILES, MAX_BYTES = 20_000, 20_000_000
 CODE = {".py", ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".go",
         ".rb", ".java", ".kt", ".rs", ".cs",
         ".php", ".yaml", ".yml", ".toml", ".json"}
-_MODEL = re.compile(r"""["'`:=\s/](gpt-\d[\w.\-]*|o[134](?:-mini|-pro)?|claude-[\w.\-]*\d[\w.\-]*|"""
+_MODEL = re.compile(r"""["'`:=\s/](gpt-\d[\w.\-]*|o[134](?:-mini|-pro)?|claude-(?=\d|v\d|opus|sonnet|haiku|fable|mythos|instant)[\w.\-]*\d[\w.\-]*(?:@\d{8})?|"""
                     r"""gemini-\d[\w.\-]*)(?=["'`\s,;)\]}]|$)""", re.M)
 #: The labs a suggestion may come from; the public list also carries many tiny and free models.
 LABS = ("openai", "anthropic", "google", "mistralai", "meta-llama", "deepseek", "qwen", "x-ai",
@@ -188,7 +188,25 @@ def _me() -> str:
     return "uvx margin-referee" if os.environ.get("UV") else "margin-referee"
 
 
+def _ending(found: dict) -> str:
+    """The free check that needs no test case: is a model this code names being switched off?"""
+    if not found["models"]:
+        return ""
+    named = ", ".join(f"{m['model']} ({m['files']} file{'s' * (m['files'] != 1)})"
+                      for m in found["models"][:3])
+    return (f"This code names {named}. `{_me()} retiring --in .` says, from the makers' own pages, "
+            "whether any model named here is being switched off or already answered by another one")
+
+
 def next_step(found: dict) -> str:
+    """The one thing to do next (:func:`_step`), and the shutdown check when the code names a
+    model: it needs no test case, so it is never left for later."""
+    said = _step(found)
+    ending = _ending(found)
+    return said if not ending or ending in said else f"{said}.\nAlso free, with no key. {ending}"
+
+
+def _step(found: dict) -> str:
     """The one thing to do next, in plain words with the command to run. File names come from the
     repository, so they are quoted: an agent is told to run what this prints."""
     need, me = stats.gate_floor(1), _me()
@@ -243,18 +261,23 @@ def next_step(found: dict) -> str:
     logs = ""
     if found["run_logs"]:
         logs = (f"`{me} runs {shlex.quote(found['run_logs'][0]['file'])}` reads your agent log for "
-                "double sends and claims with nothing behind them. ")
-    return (f"there are no test cases here yet, and three free checks need none. {logs}"
-            "If any code or prompt here decides that a message, record or answer is good enough, "
-            "find out what it lets through: save a few outputs it passes today, one per line, as "
-            '{"id": "1", "input": {}, "output": "what went out"} in outputs.jsonl, wrap it as a '
-            'command that reads those lines and prints {"row": 0, "passed": true} for each, and run '
-            f"`{me} break outputs.jsonl --grader 'python3 grader.py'`. If agents act for you and keep "
-            f"a log, see `{me} runs --help`. If they write messages from records (quotes, invoices, "
-            f"replies), see `{me} facts --help`. `{me} skill` explains the rest and how to choose. To "
-            f"compare two models later, save about {need} real inputs with the right answer for each, "
-            f"one JSON object per line in cases.jsonl, like {CASE_LINE}, and have a person confirm "
-            "the answers")
+                "double sends and claims with nothing behind them")
+    steps = [x for x in (
+        _ending(found),
+        logs,
+        "If any code or prompt here decides that a message, record or answer is good enough, find "
+        "out what it lets through. Save a few outputs it passes today, one per line, as "
+        '{"id": "1", "input": {}, "output": "what went out"} in outputs.jsonl, wrap it as a '
+        'command that reads those lines and prints {"row": 0, "passed": true} for each, and run '
+        f"`{me} break outputs.jsonl --grader 'python3 grader.py'`",
+        "" if logs else f"If agents act for you and keep a log: `{me} runs --help`",
+        "If they write messages from records (quotes, invoices, replies): "
+        f"`{me} facts --help`") if x]
+    return ("there are no test cases here yet. What you can do now, free and with no key:\n"
+            + "\n".join(f"{n}. {x}" for n, x in enumerate(steps, 1))
+            + f"\nTo compare two models later, save about {need} real inputs with the right answer for "
+            f"each, one JSON object per line in cases.jsonl, like {CASE_LINE}, and have a person "
+            f"confirm the answers. `{me} skill` explains the rest and how to choose")
 
 
 def row_fields(text: str) -> list[str]:

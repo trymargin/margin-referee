@@ -49,12 +49,33 @@ CHECKS = ("claim_without_receipt", "required_check", "duplicate_outward", "same_
 OUTWARD_WORDS = ("send", "post", "publish", "outbox", "pay", "email", "submit")
 
 
+#: How deep a log may nest. Counted, not left to the interpreter: Python 3.11's parser gave up near
+#: 1,000 levels and 3.13's reads 2,000, so the same file was refused on one and read on the other.
+MAX_DEPTH = 900
+
+
+def nested_deeper_than(value, limit: int) -> bool:
+    """True when ``value`` has dicts or lists nested more than ``limit`` levels. No recursion."""
+    stack = [(value, 0)]
+    while stack:
+        v, d = stack.pop()
+        if isinstance(v, (dict, list)):
+            if d >= limit:
+                return True
+            stack.extend((c, d + 1) for c in (v.values() if isinstance(v, dict) else v))
+    return False
+
+
 def load(text: str) -> list[dict]:
     """Runs from a ``{"runs": [...]}`` object, a single run, a list, or JSON lines."""
+    too_deep = ValueError(f"a value in the log is nested too deep to read (over {MAX_DEPTH} levels)")
     try:
-        return _load(text)
+        runs = _load(text)
     except RecursionError:   # a crash exits 1, which means "found something"
-        raise ValueError("a value in the log is nested too deep to read (about 900 levels)") from None
+        raise too_deep from None
+    if nested_deeper_than(runs, MAX_DEPTH + 1):   # +1: the list of runs is a level of its own
+        raise too_deep
+    return runs
 
 
 def _load(text: str) -> list[dict]:
