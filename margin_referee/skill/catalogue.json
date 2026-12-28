@@ -1064,6 +1064,65 @@
    ]
   },
   {
+   "id": "referee.strategy",
+   "group": "referee",
+   "name": "strategy",
+   "question": "Which model or effort level should do this job, and should a cheaper one try first?",
+   "when": "When more than one model could do a job, or money or a plan's weekly limit is tight. After you have scored each on the same cases, and again when a price or a pass rate changes.",
+   "needs": "for each model: how many of your cases it passed, out of how many, and what a try costs (or its scored run). Better: the same cases for all of them, and what a job costs when every try failed",
+   "cost": "free, no key",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "`best` is the cheapest plan once failures are counted, only when you gave --by-hand. `steady` false: the answer changes inside the range of your pass rates, so test more cases first. `first_tries` says how often the cheaper model has to pass before trying it first saves anything. Use the owner's own numbers. Never public scores or another company's results: they do not predict a job. It picks a plan; it never says a switch holds up, which is `check`.",
+   "run": "margin-referee strategy small=170/200@0.10 large=188/200@0.80 --by-hand 5 --json",
+   "example_exits": 1,
+   "exit_codes": "0 no other plan wins across the range of your pass rates · 1 one could, or --by-hand was not given · 2 it could not be worked out",
+   "what": "which model should do this job, and should a cheaper one try first? from your own pass rates and cost per try (free, no key)",
+   "options": [
+    {
+     "name": "options",
+     "required": true,
+     "help": "one model, or one model at one effort level: how many of your cases it passed and what a try costs, such as small=41/88@0.59. In place of the count, a scored run (small=monday.jsonl@0.59) or a bare share (0.47)"
+    },
+    {
+     "name": "--by-hand",
+     "required": false,
+     "help": "what a job costs you when every try failed: a person's time, or the sale. Needed to name one best plan"
+    },
+    {
+     "name": "--caught",
+     "required": false,
+     "help": "share of failures your check notices, from 0 to 1 (default 1: all of them)"
+    },
+    {
+     "name": "--unnoticed",
+     "required": false,
+     "help": "what a failure nobody notices costs"
+    },
+    {
+     "name": "--unit",
+     "required": false,
+     "help": "what the costs are in, such as \"% of the week\" (default $)"
+    },
+    {
+     "name": "--scorer",
+     "required": false,
+     "help": "the score to read in a scored run (default passed)"
+    },
+    {
+     "name": "--threshold",
+     "required": false,
+     "help": ""
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print it all as JSON"
+    }
+   ]
+  },
+  {
    "id": "referee.propose",
    "group": "referee",
    "name": "propose",

@@ -47,6 +47,7 @@ Done when each job, claim and request has a line.
 | Your tests always pass | `break` on the grader, `audit` on the cases, `controls` |
 | A rule, word list or grader decides something, and only you wrote its tests | `unseen.md`: a fresh agent that never saw it writes the cases, and you set the pass mark first |
 | An agent acts on the outside world and there is a log | `runs` on the whole log |
+| More than one model or effort level could do a job | `strategy` with your own passes, tries and cost per try: which is cheapest once failures count, and whether a cheaper one should try first |
 | Spending is unclear | `margin-meter doctor`, `margin-meter price`, `margin-cost`. Cost for each job needs an account: ask your owner |
 | A customer, insurer or auditor wants proof | tell your owner what you can show today and what needs an account or a paid check. Promise nothing |
 | A user found a mistake | add that exact case, and two or three that look like it but are fine and must stay so: a rule that catches "Don't send any more" as a no must leave "Don't send the PDF, call me" alone. See the first fail, fix it, see all of them come out right, run the rest. `leak` if the fix is in a prompt |

@@ -22,6 +22,7 @@ Unless an entry says otherwise, a command is free, sends nothing, changes nothin
 | `job` | Which mistakes would go through our whole job with nobody told? |
 | `retiring` | Is a model we run being switched off, or already answered by a different one? |
 | `forecast` | Is this comparison worth paying for, or will it end too close to call? |
+| `strategy` | Which model or effort level should do this job, and should a cheaper one try first? |
 | `propose` | Across every job that calls a model, which change is worth testing next? |
 | `facts` | Does a message say something its source does not? |
 | `feedback` | Margin was wrong, confusing, slow or missing something. Where do I put that? |
@@ -338,6 +339,22 @@ margin-referee forecast 500 --base 0.9 --changed 0.05 --json
 ```
 
 Also: `--from`, `--test-cost`, `--saves-monthly`, `--scorer`, `--threshold`, `--candidates`, `--max-drop`, `--at-least`
+
+## margin-referee strategy
+
+**Which model or effort level should do this job, and should a cheaper one try first?** When more than one model could do a job, or money or a plan's weekly limit is tight. After you have scored each on the same cases, and again when a price or a pass rate changes.
+
+Needs: for each model: how many of your cases it passed, out of how many, and what a try costs (or its scored run). Better: the same cases for all of them, and what a job costs when every try failed · Costs: free, no key
+
+Exit: 0 no other plan wins across the range of your pass rates · 1 one could, or --by-hand was not given · 2 it could not be worked out
+
+`best` is the cheapest plan once failures are counted, only when you gave --by-hand. `steady` false: the answer changes inside the range of your pass rates, so test more cases first. `first_tries` says how often the cheaper model has to pass before trying it first saves anything. Use the owner's own numbers. Never public scores or another company's results: they do not predict a job. It picks a plan; it never says a switch holds up, which is `check`.
+
+```sh
+margin-referee strategy small=170/200@0.10 large=188/200@0.80 --by-hand 5 --json
+```
+
+Also: `--caught`, `--unnoticed`, `--unit`, `--scorer`, `--threshold`
 
 ## margin-referee propose
 

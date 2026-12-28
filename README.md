@@ -298,6 +298,30 @@ one run in ten goes to its end.
 **A forecast is never a verdict.** Stopping this way always ends in too close to call, so it cannot turn
 a bad change into a pass.
 
+## Which model for this job, and should a cheaper one try first? `strategy`
+
+```
+margin-referee strategy small=170/200@0.10 large=188/200@0.80 --by-hand 5
+```
+
+Give each model, or each effort level of one model, as passes, tries and what a try costs. It works out what a
+job really costs with each one, and with the cheaper one going first and the stronger one redoing what it
+failed. **A cheaper model going first spends less than the stronger one alone when it passes more often than its cost
+as a share of the stronger one's:** at a tenth of the price, more than one job in ten.
+
+`--by-hand` is what a job costs you when every try failed, such as a person's time. Without it you get the
+figure that decides: the stronger model is worth its price once a failed job costs you more than that. Trying cheap first
+needs a check that notices failures; if yours misses some, say so with `--caught 0.8 --unnoticed 200`. On a
+plan with a weekly limit, give costs as a share of it: `--unit "% of the week"`.
+
+Give scored runs of the same cases for both (`small=monday.jsonl@0.10`) and it measures how often the stronger model
+rescues what the cheaper one failed. Counts alone cannot say that, so it uses the least they allow. It takes a try to cost
+the same on hard jobs as on easy ones; if yours do not, give the cost of the hard ones. Exit 0 when no other
+plan wins across the range of your pass rates, 1 when one could or `--by-hand` is missing.
+
+**Use your own numbers.** We tried predicting a job's change in pass rate from other customers' tests: 88 past
+model switches, 29 jobs. It missed by about 10 points, no better than guessing nothing changes.
+
 ## Which change is worth testing next? `propose`
 
 Once a month, over every job that calls a model. One line a job:

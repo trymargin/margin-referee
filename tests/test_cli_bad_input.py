@@ -49,7 +49,7 @@ WORDS = {
     "check": "also_at baseline_model baseline_provider candidate_model candidate_provider critical  candidate_scorer fail_words id_column pass_words "
              "judge_model langfuse_project scorer second_scorer",
     "controls": "scorer run_suffix", "corrections": "shop", "feedback": "about said",
-    "fit": "baseline_model critical scorer run_suffix", "forecast": "scorer",
+    "fit": "baseline_model critical scorer run_suffix", "forecast": "scorer", "strategy": "scorer unit",
     "hurdle": "baseline candidate", "job": "name only run", "judge": "scorer old_scorer new_scorer",
     "noise": "scorer run_suffix", "nokey": "grader", "ontology-sql": "critical",
     "replay": "baseline baseline_endpoint candidate candidate_endpoint candidate_system critical "
@@ -62,6 +62,7 @@ UNREAD = {
     ("replay", "cases_out"): _WRITTEN, ("replay", "receipt"): _WRITTEN,
     ("runs", "scores"): _WRITTEN, ("corrections", "out"): "it is made, not read; tests/test_corrections.py",
     ("hurdle", "receipt"): _WRITTEN, ("ontology-sql", "receipt"): _WRITTEN,
+    ("strategy", "options"): "the file sits inside NAME=FILE@COST; tests/test_strategy.py tries every bad file there",
     ("ontology-sql", "run_dir"): "only its arms' folders are opened, and those two are tried",
 }
 GOOD = "".join(json.dumps({"id": f"c{i}", "input": "q", "expected": "a", "output": "a",
