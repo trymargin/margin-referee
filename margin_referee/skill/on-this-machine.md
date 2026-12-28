@@ -49,6 +49,8 @@ Exit: 0 it printed a next step · 2 not a folder
 margin-referee start .
 ```
 
+Also: `--json`
+
 ## margin-referee suggest
 
 **Which newer models are worth trying against the one we run?** A model is being retired, or your owner asked about switching. Never on a whim: each model you try raises the number of cases a verdict needs.
@@ -63,7 +65,7 @@ A list to test. Nothing here says a model is good enough. "No dearer" assumes th
 margin-referee suggest openai/gpt-4.1
 ```
 
-Also: `--limit`, `--any-price`, `--in-out`, `--cached`
+Also: `--limit`, `--any-price`, `--in-out`, `--cached`, `--json`
 
 ## margin-referee fit
 
@@ -83,7 +85,7 @@ margin-referee fit cases.jsonl   # exits 2 on the files below
 {"id": "order-1", "input": "Which order number is in: 'where is A1042'?", "check": "contains", "expected": "A1042", "segment": "orders"}
 ```
 
-Also: `--baseline-rate`, `--candidates`, `--results`, `--scorer`, `--threshold`, `--baseline-model`, `--run-suffix`, `--critical`, `--clause`
+Also: `--baseline-rate`, `--candidates`, `--results`, `--scorer`, `--threshold`, `--baseline-model`, `--run-suffix`, `--critical`, `--clause`, `--json`
 
 ## margin-referee audit
 
@@ -103,7 +105,7 @@ margin-referee audit cases.jsonl   # exits 1 on the files below
 {"id": "b", "input": "Sort: tap drips in the kitchen", "check": "equals", "expected": "plumbing"}
 ```
 
-Also: `--results`, `--clause`, `--candidates`, `--scorer`, `--threshold`, `--run-suffix`
+Also: `--results`, `--clause`, `--candidates`, `--scorer`, `--threshold`, `--run-suffix`, `--json`
 
 ## margin-referee replay
 
@@ -119,7 +121,7 @@ Exit 3 means it refused before spending; the first line says why. Before a model
 margin-referee replay cases.jsonl --baseline openai/gpt-4.1 --candidate openai/gpt-6-luna --cap 1 --estimate
 ```
 
-Also: `--price`, `--cases-out`, `--candidate-system`, `--candidate-tools`, `--models`, `--candidate-endpoint`, `--baseline-endpoint`, `--candidate-reasoning`, `--baseline-reasoning`, `--critical`, `--repeats`, `--anyway`, `--max-tokens`, `--forced`, `--stop-below`, `--no-early-stop`, `--max-drop`, `--rules`, `--receipt`
+Also: `--price`, `--cases-out`, `--candidate-system`, `--candidate-tools`, `--models`, `--candidate-endpoint`, `--baseline-endpoint`, `--candidate-reasoning`, `--baseline-reasoning`, `--critical`, `--repeats`, `--anyway`, `--max-tokens`, `--forced`, `--stop-below`, `--no-early-stop`, `--max-drop`, `--rules`, `--receipt`, `--json`
 
 ## margin-referee draft-tool-cases
 
@@ -197,7 +199,7 @@ margin-referee judge results.jsonl --old-scorer judge_v1 --new-scorer judge_v2  
 {"input": "ticket 2", "scores": {"judge_v1": 1, "judge_v2": 0}}
 ```
 
-Also: `--scorer`, `--threshold`
+Also: `--scorer`, `--threshold`, `--json`
 
 ## margin-referee noise
 

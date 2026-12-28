@@ -21,6 +21,11 @@
      "name": "folder",
      "required": false,
      "help": "the repository (default: here)"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the JSON report on a terminal too; a program reading stdout gets it either way"
     }
    ]
   },
@@ -71,6 +76,11 @@
      "name": "--cached",
      "required": false,
      "help": "how much of your input is read from cache, 0 to 100 (default 0)"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the JSON report on a terminal too; a program reading stdout gets it either way"
     }
    ]
   },
@@ -143,6 +153,11 @@
      "name": "--clause",
      "required": false,
      "help": "the contract or questionnaire clause the result must answer: adds a line naming its concerns that no case or segment label mentions"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the JSON report on a terminal too; a program reading stdout gets it either way"
     }
    ]
   },
@@ -200,6 +215,11 @@
      "name": "--run-suffix",
      "required": false,
      "help": ""
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the JSON report on a terminal too; a program reading stdout gets it either way"
     }
    ]
   },
@@ -363,6 +383,11 @@
      "name": "--receipt",
      "required": false,
      "help": "also write the verdict as an UNSIGNED receipt (in-toto Statement in a DSSE envelope, assuranceLevel self-run)"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the JSON report on a terminal too; a program reading stdout gets it either way"
     }
    ]
   },
@@ -664,6 +689,11 @@
      "name": "--threshold",
      "required": false,
      "help": "a pass is a score >= this"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the JSON report on a terminal too; a program reading stdout gets it either way"
     }
    ]
   },

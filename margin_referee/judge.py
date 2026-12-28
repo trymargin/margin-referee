@@ -89,6 +89,22 @@ def audit(grades: dict, *, old: str, new: str, kind: str, unanswered=(), stopped
     }
 
 
+def changed(v: dict) -> str:
+    """The cases the two graders disagree on, for a person: how many each way, and the first ones."""
+    out = []
+    # the report lists at most 10 cases each way, so the counts come from its totals, never the lists
+    stricter = (v["disagreed"] + v["old_passed"] - v["new_passed"]) // 2
+    for key, label, n in (("new_fails_old_passed", "the old one passes, the new one fails", stricter),
+                          ("new_passes_old_failed", "the old one fails, the new one passes",
+                           v["disagreed"] - stricter),
+                          ("unanswered_cases", "no clear grade from one of them", v.get("unanswered"))):
+        ids = [str(x["case"] if isinstance(x, dict) else x) for x in v.get(key) or []]
+        n, shown = n or 0, [x if len(x) <= 80 else x[:77] + "..." for x in ids[:20]]
+        out.append(f"  {label}: {n}" + (": " + ", ".join(shown) if shown else "")
+                   + (f", and {n - len(shown)} more" if n > len(shown) else ""))
+    return "\n".join(out)
+
+
 def from_events(events: list, old_scorer: str, new_scorer: str, threshold: float = 1.0) -> dict:
     """Two scorers on the same events: free, nothing is called. A case only one scorer scored is
     unanswered, so the audit says not enough evidence instead of judging the rest."""

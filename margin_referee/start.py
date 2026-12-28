@@ -194,7 +194,9 @@ def _ending(found: dict) -> str:
         return ""
     named = ", ".join(f"{m['model']} ({m['files']} file{'s' * (m['files'] != 1)})"
                       for m in found["models"][:3])
-    return (f"This code names {named}. `{_me()} retiring --in .` says, from the makers' own pages, "
+    # ``models`` holds the most used names only, so this never reads as the whole list
+    many = "The models this code names most often are" if len(found["models"]) > 3 else "This code names"
+    return (f"{many} {named}. `{_me()} retiring --in .` says, from the makers' own pages, "
             "whether any model named here is being switched off or already answered by another one")
 
 
@@ -250,7 +252,8 @@ def _step(found: dict) -> str:
                 f"words (\"I told the guide\") is a claim; leave its receipt_span_id null when no step did it. Then "
                 f"`{me} runs --help` for the rest")
     if own:
-        seen = "; ".join(f"{shlex.quote(o['file'])}, {o['rows']} rows ({', '.join(o['fields'])})" for o in own[:4])
+        seen = "; ".join(f"{shlex.quote(o['file'])}, {o['rows']} rows ({', '.join(o['fields'])})" for o in own[:4]) + (
+            "; and others" if len(own) > 4 else "")
         return (f"these look like your own test cases or results: {seen}. Read them first. Results of two versions on "
                 f"the same cases can be compared for free, with no model called: score each answer with your own check, "
                 f"write one line per case for each version, like {RESULT_LINE}, and run "
@@ -295,6 +298,20 @@ def row_fields(text: str) -> list[str]:
     if not isinstance(rows, list) or len(rows := rows[:50]) < 3 or not all(isinstance(x, dict) for x in rows):
         return []
     return [k for k in rows[0] if re.fullmatch(r"[A-Za-z][A-Za-z_]{0,29}", k) and all(k in x for x in rows)][:12]
+
+
+def checklist(out: dict) -> str:
+    """``fit``'s lines for a person: what blocks, what was measured, and the names of what was not."""
+    lines = out["lines"]
+    said = [f"  {'blocks' if x['kind'] == 'blocker' else 'seen'}: {x['line']}: {x['says']}"
+            for x in sorted(lines, key=lambda x: x["kind"] != "blocker") if x["kind"] != "not_measured"]
+    for key, label in (("errored_cases", "errored"), ("missing_cases", "missing"),
+                       ("not_in_manifest_cases", "in the results, not in the cases")):
+        for x in lines:
+            if ids := x.get(key):
+                said.append(f"  {label}, the first {len(ids[:5])}: " + ", ".join(str(i)[:80] for i in ids[:5]))
+    bare = [x["line"] for x in lines if x["kind"] == "not_measured"]
+    return "\n".join(said + ([f"  not measured (--json says what each needs): {', '.join(bare)}"] if bare else []))
 
 
 def fit_plain(out: dict) -> str:

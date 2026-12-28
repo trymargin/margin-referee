@@ -126,3 +126,67 @@ def test_start_reads_a_dated_name_as_google_cloud_writes_it(tmp_path, capsys):
     (tmp_path / "app.py").write_text('M = "claude-sonnet-4-5@20250929"\n')
     assert cli.main(["start", str(tmp_path)]) == 0
     assert "claude-sonnet-4-5@20250929 (1 file)" in capsys.readouterr().err
+
+
+def _held_back(args, capsys, monkeypatch):
+    """What a person sees, after checking the program's side: same exit, whole report, --json too."""
+    piped = cli.main(args)
+    out = capsys.readouterr()
+    report = json.loads(out.out)
+    with monkeypatch.context() as m:
+        m.setattr("sys.stdout.isatty", lambda: True)
+        assert cli.main(args) == piped
+        seen = capsys.readouterr()
+        cli.main([*args, "--json"])
+        assert json.loads(capsys.readouterr().out) == report
+    assert not seen.out and "add --json" in seen.err and out.err.strip().splitlines()[-1] in seen.err
+    return report, seen.err
+
+
+def test_a_person_gets_the_plain_answer_with_nothing_essential_held_back(tmp_path, capsys, monkeypatch):
+    from margin_referee import retiring, start
+    f, clause = tmp_path / "cases.jsonl", tmp_path / "clause.txt"
+    f.write_text("\n".join(json.dumps({"id": i, "input": "q", "check": "contains", "expected": "x"}) for i in "ab"))
+    clause.write_text("Test for bias and privacy before release.")
+    _held_back(["start", str(tmp_path)], capsys, monkeypatch)
+    report, seen = _held_back(["fit", str(f), "--clause", str(clause)], capsys, monkeypatch)
+    for x in report["lines"]:
+        assert x["line"] in seen and (x["kind"] == "not_measured" or x["says"] in seen)
+    report, seen = _held_back(["audit", str(f)], capsys, monkeypatch)
+    assert report["issues"] and all(x["says"] in seen for x in report["issues"])
+    for name, bad in (("old", 3), ("new", 9)):
+        (tmp_path / name).write_text("\n".join(json.dumps(
+            {"id": f"c{i}", "scores": {"s": int(i >= bad)}}) for i in range(150 if name == "old" else 140)))
+    report, seen = _held_back(["judge", str(tmp_path / "old"), str(tmp_path / "new"), "--scorer", "s"],
+                              capsys, monkeypatch)
+    assert "the new one fails: 6: id:c3" in seen and "from one of them: 10: id:c140" in seen
+    # more than the report lists: 45 one way, 12 the other
+    for name, got in (("old", lambda i: i >= 12), ("new", lambda i: i < 105)):
+        (tmp_path / name).write_text("\n".join(json.dumps(
+            {"id": f"c{i:03}", "scores": {"s": int(got(i))}}) for i in range(150)))
+    report, seen = _held_back(["judge", str(tmp_path / "old"), str(tmp_path / "new"), "--scorer", "s"],
+                              capsys, monkeypatch)
+    assert report["disagreed"] == 57 and len(report["new_fails_old_passed"]) == 10
+    assert "the new one fails: 45: id:c105" in seen and "and 35 more" in seen
+    assert "the new one passes: 12: id:c000" in seen and "and 2 more" in seen
+    monkeypatch.setattr(start, "catalogue", lambda: [])
+    monkeypatch.setattr(start, "suggest", lambda *a, **k: {
+        "model": "m/now", "ends": None, "usd_per_mtok": 3.5, "cases_needed": 100, "basis": "made up",
+        "try": [{"model": "m/next", "usd_per_mtok": 0.2}]})
+    monkeypatch.setattr(retiring, "check", lambda names: {"models": [
+        {"status": "current", "date": None, "replacement": []}]})
+    report, seen = _held_back(["suggest", "m/now"], capsys, monkeypatch)
+    assert "m/next ($0.2), against $3.5 per million tokens now" in seen
+
+
+def test_a_short_list_never_reads_as_the_whole_one(tmp_path, capsys, monkeypatch):
+    (tmp_path / "app.py").write_text("\n".join(f'M{i} = "gpt-5.{i}"' for i in range(6)))
+    _, seen = _held_back(["start", str(tmp_path)], capsys, monkeypatch)
+    assert "The models this code names most often are " in seen and "This code names" not in seen
+    f, r = tmp_path / "cases.jsonl", tmp_path / "runs.jsonl"
+    f.write_text("\n".join(json.dumps(
+        {"id": f"k{i}", "input": f"q{i}", "check": "contains", "expected": "x"}) for i in range(9)))
+    r.write_text("\n".join(json.dumps({"id": i, "passed": True, "model": "m"}) for i in ("k0", "extra")))
+    _, seen = _held_back(["fit", str(f), "--results", str(r)], capsys, monkeypatch)
+    assert "missing, the first 5: k1, k2, k3, k4, k5\n" in seen
+    assert "in the results, not in the cases, the first 1: extra" in seen

@@ -45,7 +45,7 @@ import sys
 
 from margin_referee import __version__, cases as cases_mod
 from margin_referee import facts, feedback, forecast, leak, mistakes_cli, propose, retiring, runs_cli, strategy
-from margin_referee.start import fit_plain as _fit_plain, row_fields as _row_fields
+from margin_referee.start import checklist, fit_plain as _fit_plain, row_fields as _row_fields
 from margin_referee import decide as decide_mod
 from margin_referee import endpoints, flags, labels, marks, replay, sheet, stats
 from margin_referee import rules as rules_mod
@@ -121,6 +121,16 @@ def _verify(a) -> int:
     return 0
 
 
+def _data(a, report: dict) -> bool:
+    """The whole report, for a program. True when it was held back: a person at a terminal gets the
+    plain answer alone, so whatever only the report says has to be said there."""
+    if held := not a.json and sys.stdout.isatty():
+        print("(the whole report as JSON: add --json)", file=sys.stderr)
+    else:
+        print(json.dumps(report, indent=1))
+    return held
+
+
 def _fit(a) -> int:
     """The size fields and the check-up: what, if anything, blocks a verdict on this suite. ``ready``
     is true only when nothing does, and ``needed`` is the size at the pass rate the results show. 0 when nothing blocks, 2 when something does (a suite too small included)."""
@@ -159,7 +169,8 @@ def _fit(a) -> int:
         out["lines"].append(checkup.clause_gap(
             pathlib.Path(a.clause).read_text(), checkup.label_words(parsed.cases),
             f"the {n} cases' ids, segments, groups and tags"))
-    print(json.dumps(out, indent=1))
+    if _data(a, out):
+        print(checklist(out), file=sys.stderr)
     print(_fit_plain(out), file=sys.stderr)
     return 2 if out["blockers"] else 0
 
@@ -183,7 +194,9 @@ def _audit(a) -> int:
         return 2
     review = audit.key_review([row for t in scored for row in checkup.json_rows(t)], **read)
     v = audit.audit(parsed.cases, results, clause=clause, candidates=a.candidates, review=review)
-    print(json.dumps(v, indent=1))
+    _data(a, v)
+    for x in v["issues"]:
+        print(f"  {x['kind']}: {x['says']}", file=sys.stderr)
     print(audit.plain(v), file=sys.stderr)
     return 1 if v["issues"] else 0
 
@@ -390,7 +403,8 @@ def _judge(a) -> int:
         v = judge.audit(grades, old=files[0], new=files[1], kind="grader", unanswered=missing)
     else:
         raise SystemExit("judge takes one file with both scores, or two files graded once each")
-    print(json.dumps(v, indent=1))
+    if _data(a, v):
+        print(judge.changed(v), file=sys.stderr)
     print(f"{v['verdict'].upper()}: {v['why']}", file=sys.stderr)
     return 0 if v["comparable_across_graders"] else 1 if v["moves"] else 2
 
@@ -449,7 +463,7 @@ def _replay(a) -> int:
         except _PriceOnly:
             return 0
         _with_margin(a, v)
-        print(json.dumps(v, indent=1))
+        _data(a, v)
         _report(v)
         return code
     models = list(dict.fromkeys(m.strip() for m in a.models.split(",") if m.strip()))
@@ -740,10 +754,7 @@ def _check(a) -> int:
     if a.forced and v.get("next"):  # the forced advice does not depend on the reason
         v["next"] = decide_mod.FORCED_NEXT
     _with_margin(a, v)
-    if a.json or not sys.stdout.isatty():   # two hundred lines of JSON under the answer are for a program, not a person
-        print(json.dumps(v, indent=1))
-    else:
-        print("(the whole report as JSON: add --json)", file=sys.stderr)
+    _data(a, v)
     _report(v)
     _write_receipt(a, v, base, cand)
     return _exit(v)
@@ -1011,7 +1022,7 @@ def _start(a) -> int:
         return 2
     found = start.look(root)
     found["next"], found["tool"] = start.next_step(found), f"margin-referee {__version__}"
-    print(json.dumps(found, indent=1))
+    _data(a, found)
     print(f"NEXT: {found['next']}", file=sys.stderr)
     return 0
 
@@ -1044,12 +1055,13 @@ def _suggest(a) -> int:
     except (OSError, ValueError) as exc:
         print(f"suggest: {exc}", file=sys.stderr)
         return 2
-    print(json.dumps(s, indent=1))
+    _data(a, s)
     if now["status"] == "unknown":
         print(f"whether {s['model']} is ending is not known: {now.get('why')}", file=sys.stderr)
-    names = ", ".join(t["model"] for t in s["try"]) or "nothing newer fits these rules"
+    names = ", ".join(f"{t['model']} (${t['usd_per_mtok']:g})" for t in s["try"]) or "nothing newer fits these rules"
     ends = (f"{s['model']} is listed as ending on {s['ends']}. " if s["ends"] else "") + start.SELF * (now["status"] == "rerouted")
-    print(f"{ends}To try: {names} ({s['basis']}). Trying {len(s['try'])} takes about "
+    now_costs = f", against ${s['usd_per_mtok']:g} per million tokens now" if s["usd_per_mtok"] is not None else ""
+    print(f"{ends}To try: {names}{now_costs} ({s['basis']}). Trying {len(s['try'])} takes about "
           f"{s['cases_needed']} cases for a verdict", file=sys.stderr)
     return 0
 
@@ -1439,6 +1451,9 @@ def main(argv=None) -> int:
     key = vf.add_mutually_exclusive_group()
     key.add_argument("--key", help="the issuer's Ed25519 public key, base64")
     key.add_argument("--key-url", help="an https URL publishing it as JSON {public_key}")
+    for p in (st, sg, f, u, j, r):
+        p.add_argument("--json", action="store_true", help="print the JSON report on a terminal too; "
+                       "a program reading stdout gets it either way")
     a = ap.parse_args(argv)
     if a.cmd is None:
         print(start.BEGIN, file=sys.stderr)

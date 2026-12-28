@@ -1046,6 +1046,12 @@ stops it holding up. With no `metrics.estimated_cost` in the exports, it says wh
 held but claims no saving. Exit code 0 means it holds up (with or without a saving), 1 got worse,
 2 too close to call, 3 an input it refused.
 
+Do not leave out the cases the new model never finished. Say today's model gets 288 of 300 right (96%).
+The new one gets 274 right and never finishes 20. Leave those 20 out and it reads 98%; count them as
+failures and it reads 91%. `check` calls neither one a pass while answers are missing, and lists the
+cases (from 0.1.74). If the model itself gave up, score the case 0. If your test run broke, run the case
+again. A case run several times with one run unscored has no answer either, unless another run failed it.
+
 The same command covers a change the referee cannot make itself: a new version of your agent
 framework, harness or SDK. Run your suite once on each version, write one JSON line per case
 with the same `input` on both sides and the score under `scores`, and compare the two files:
@@ -1844,7 +1850,8 @@ margin-referee fit cases.jsonl --clause clause.txt      # plus the buyer's claus
 ```
 
 The lead line is "nothing blocks a verdict at this size" or "N things block a verdict". Exit 0
-when nothing blocks, 2 when something does. The old fields (`graded`, `needed`, `ready`,
+when nothing blocks, 2 when something does. A person at a terminal gets the checklist as text; a program
+reading the output, or `--json`, gets the JSON. The old fields (`graded`, `needed`, `ready`,
 `losses_absorbed`, ...) are still there.
 
 | line | blocks when | needs |
