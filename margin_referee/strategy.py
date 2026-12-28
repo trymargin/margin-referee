@@ -135,19 +135,32 @@ def _best(options, by_hand, unnoticed, caught, high=False) -> str:
     return min(plans(options, caught=caught, high=high), key=lambda p: (total(p, by_hand, unnoticed), p["plan"]))["plan"]
 
 
-def rivals(options, by_hand, unnoticed, caught) -> list[str]:
-    """The other plans that win somewhere in the range of your pass rates, tried at five points across each."""
+def across(options, by_hand, unnoticed, caught) -> tuple[list[str], str, float]:
+    """Tried at five points across the range of each pass rate: ``(the other plans that win somewhere, the plan that
+    loses least where it is not the best, how much that is a job)``.
+
+    Two models, 1,500 made-up situations at each size, none of them settled: at 50 cases the best guess cost 9.4% more
+    on average than the true best plan and the plan that risks least 1.6% (1 time in 20 above 42% and 11%); at 200 cases
+    3.3% and 0.3%. A pass rate outside its 95% range can make it dearer than the figure given (2026-12-28)."""
     points = [sorted({o.low + (o.high - o.low) * i / 4 for i in range(5)} | {o.rate}) if o.tried else [o.rate]
               for o in options]
-    won = {_best([o._replace(rate=r) for o, r in zip(options, rates)], by_hand, unnoticed, caught, high)
-           for rates in itertools.product(*points) for high in (False, True)}
-    return sorted(won - {_best(options, by_hand, unnoticed, caught)})
+    won, lose = set(), {}
+    for rates in itertools.product(*points):
+        at = [o._replace(rate=r) for o, r in zip(options, rates)]
+        for high in (False, True):
+            costs = {p["plan"]: total(p, by_hand, unnoticed) for p in plans(at, caught=caught, high=high)}
+            least = min(costs, key=lambda k: (costs[k], k))
+            won.add(least)
+            for k, c in costs.items():
+                lose[k] = max(lose.get(k, 0.0), c - costs[least])
+    safest = min(lose, key=lambda k: (lose[k], k))
+    return sorted(won - {_best(options, by_hand, unnoticed, caught)}), safest, lose[safest]
 
 
 def look(options: list, *, by_hand: Optional[float] = None, unnoticed: float = 0.0, caught: float = 1.0) -> dict:
     rows = sorted(plans(options, caught=caught), key=lambda p: (p["spend"], -p["finished"]))
     r = {"strategy": True, "plans": [], "first_tries": [], "break_even": [], "best": None,
-         "steady": None, "could_also_be": None}
+         "steady": None, "could_also_be": None, "safest": None, "safest_loses_at_most": None}
     for p in rows:
         r["plans"].append({
             "plan": p["plan"], "second_try": bool(p["then"]), "spend_per_job": p["spend"], "finished": p["finished"],
@@ -167,7 +180,7 @@ def look(options: list, *, by_hand: Optional[float] = None, unnoticed: float = 0
                                         "failure_costs": (b["spend"] - a["spend"]) / (a["failed"] - b["failed"])})
     else:
         r["best"] = _best(options, by_hand, unnoticed, caught)
-        r["could_also_be"] = rivals(options, by_hand, unnoticed, caught)
+        r["could_also_be"], r["safest"], r["safest_loses_at_most"] = across(options, by_hand, unnoticed, caught)
         r["steady"] = not r["could_also_be"]
     r["counted"] = all(o.tried for o in options)
     r["notes"] = [n for o in options for n in o.notes]
@@ -254,6 +267,9 @@ def main(a) -> int:
         print(f"Cheapest with failures counted: {r['best']}." + ("" if r["steady"] else
               f" Your pass rates are not known well enough to rule out {named}: "
               "test more cases before you rely on it."))
+        if not r["steady"]:
+            print(f"If you have to choose now, {r['safest']!r} risks the least: across the range of your pass rates it costs at "
+                  f"most {cost(r['safest_loses_at_most'])} a job more than the best plan.")
     else:
         print("Add --by-hand (what a job costs when every try failed) to name one plan.")
     if not r["counted"]:

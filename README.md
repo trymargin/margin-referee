@@ -2,7 +2,7 @@
 
 The verdict on an AI change, from your own eval cases: holds up, got worse, or too close to call. A
 free CLI your agent or CI can call; Margin is the hosted version with receipts, agent keys and spend
-caps.
+caps. Made by Margin: https://trymargin.io/company says who that is.
 
 **Start with one line.** Paste this into your coding agent, inside your repository:
 
@@ -322,7 +322,8 @@ plan with a weekly limit, give costs as a share of it: `--unit "% of the week"`.
 Give scored runs of the same cases for both (`small=monday.jsonl@0.10`) and it measures how often the stronger model
 rescues what the cheaper one failed. Counts alone cannot say that, so it uses the least they allow. It takes a try to cost
 the same on hard jobs as on easy ones; if yours do not, give the cost of the hard ones. Exit 0 when no other
-plan wins across the range of your pass rates, 1 when one could or `--by-hand` is missing.
+plan wins across the range of your pass rates, 1 when one could or `--by-hand` is missing. When one could, it also names
+the plan that risks the least: the one with the smallest worst case, tried across the ranges of your pass rates.
 
 **Use your own numbers.** We tried predicting a job's change in pass rate from other customers' tests: 88 past
 model switches, 29 jobs. It missed by about 10 points, no better than guessing nothing changes.
@@ -1671,7 +1672,9 @@ what a person decided to ship.
 - **A model in your own account**, with `--candidate-endpoint` or `--baseline-endpoint` and a
   JSON object: `bedrock` (region, model, a Bedrock API key), `vertex_ai` (project, region, model,
   access token), `azure_openai` (resource, deployment, key) or `openai_compatible` (base URL,
-  model, key: a fine-tune, vLLM, a self-hosted model). Your credential is used for that run only,
+  model, key: a fine-tune, vLLM, a self-hosted model). A plain Gemini or OpenAI key goes in as
+  `openai_compatible`, with `https://generativelanguage.googleapis.com/v1beta/openai` or `https://api.openai.com/v1`
+  as the base URL: the addresses their makers document for it. We have not yet made a full paid run through these two. Your credential is used for that run only,
   and you give your own per-token price, so a negotiated discount counts. OpenAI's newer models
   refuse `max_tokens` and temperature 0, and take tools in Chat Completions only with reasoning
   off: `replay` changes the setting the endpoint names. To choose the reasoning effort yourself, pass

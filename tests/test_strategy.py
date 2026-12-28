@@ -122,7 +122,7 @@ def test_when_it_says_no_other_plan_wins_none_does():
     for trial in range(400):
         o = [st.Option(n, k / 200, rng.uniform(.01, 1), *st.span(k, 200), 200)
              for n, k in zip("abc"[:2 + trial % 2], (rng.randint(80, 200) for _ in range(3)))]
-        if not st.rivals(o, 1, 0, 1):
+        if not st.across(o, 1, 0, 1)[0]:
             sure, best = sure + 1, st._best(o, 1, 0, 1)
             for _ in range(200):  # look much harder than it did
                 at = [x._replace(rate=rng.uniform(x.low, x.high)) for x in o]
@@ -141,3 +141,24 @@ def test_what_a_file_leaves_out_or_repeats_is_said(capsys, tmp_path):
     assert "too few to rely on" in out and "matched by their order" not in out
     a.write_text('{"passed": true}\n{"passed": false}\n')
     assert "a: the rows have no id" in run(capsys, f"a={a}@1")[1]
+
+
+def test_when_it_is_not_settled_the_plan_that_risks_least_is_named_with_its_worst_case(capsys):
+    assert cli.main(["strategy", "small=30/50@0.10", "large=44/50@0.80", "--by-hand", "2", "--json"]) == 1
+    r = json.loads(capsys.readouterr().out)
+    assert r["could_also_be"] and r["safest"] in {p["plan"] for p in r["plans"]} and r["safest_loses_at_most"] > 0
+    cli.main(["strategy", "small=30/50@0.10", "large=44/50@0.80", "--by-hand", "2"])
+    assert f"'{r['safest']}' risks the least" in capsys.readouterr().out
+    cli.main(["strategy", "small=5/500@0.50", "large=490/500@0.80", "--by-hand", "50", "--json"])
+    sure = json.loads(capsys.readouterr().out)   # settled: the best plan is the safe one, and nothing is lost
+    assert not sure["could_also_be"] and sure["safest"] == sure["best"] and sure["safest_loses_at_most"] == 0
+
+
+def test_no_plan_loses_less_than_the_one_named_where_it_is_not_the_best():
+    a, b = st.parse("a=30/50@0.1"), st.parse("b=44/50@0.8")
+    _, safest, most = st.across([a, b], 2.0, 0.0, 1.0)
+    for pa in (a.low, a.rate, a.high):
+        for pb in (b.low, b.rate, b.high):
+            at = [a._replace(rate=pa), b._replace(rate=pb)]
+            costs = {p["plan"]: st.total(p, 2.0, 0.0) for p in st.plans(at)}
+            assert costs[safest] - min(costs.values()) <= most + 1e-9

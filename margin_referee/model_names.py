@@ -129,9 +129,15 @@ def _read(token: str) -> tuple[str, str] | None:
     return name, ""
 
 
+#: A quoted value that starts like this is a command, however plain its words: "npm run eval gpt-4o". No word that
+#: also opens an English sentence, such as "make sure", "go back" or "node owners".
+_COMMAND = re.compile(r"\s*(?:\w+=\S+\s+)*(?:npm|npx|pnpm|yarn|uvx?|pipx?|poetry|kubectl|dotnet|cargo|bundle|gcloud"
+                      r"|(?:docker|podman) (?:run|compose|exec|build)|(?:go|bun|deno) run|(?:python3?|node|bash|sh|ruby|php) [\w.-]+\.\w+)\s")
+
+
 def _sentence(text: str) -> bool:
     """Words about a model, such as a description. In doubt it is not one: a list or a command names a call."""
-    if re.search(r"[;|=/]|(?:^|\s)-", text):
+    if re.search(r"[;|=/]|(?:^|\s)-", text) or _COMMAND.match(text):
         return False
     parts = [sum(x.strip(".!?()'").isalpha() for x in part.split()) for part in text.split(",")]
     return sum(parts) > 2 and max(parts) > 1

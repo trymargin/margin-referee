@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation
 
@@ -113,14 +114,18 @@ def same(want, got) -> bool:
 
 def _near(want, got) -> bool:
     """Could ``got`` be ``want`` written another way: "Owner", "the owner", "$1,500.00", "USD 1500"? """
-    want, got = str(want).strip().casefold(), str(got).strip().casefold()
+    want, got = (unicodedata.normalize("NFKC", str(x)).strip().casefold() for x in (want, got))
     if want == got or want and re.search(rf"(?<!\w){re.escape(want)}(?!\w)", got):
         return True
     digits = re.sub(r"[^\d.-]", "", got)
     try:
-        return bool(digits) and Decimal(want.replace(",", "").strip("$€£ ")) == Decimal(digits)
+        if digits and Decimal(want.replace(",", "").strip("$€£ ")) == Decimal(digits):
+            return True
     except InvalidOperation:   # also what comparing "snan" raises
-        return re.sub(r"[\W_]", "", want) == re.sub(r"[\W_]", "", got) != ""
+        pass
+    words, theirs = (re.findall(r"[^\W_]+", x) for x in (want, got))
+    # "o.w.n.e.r" for "owner", and "Smith, John" for "john smith"
+    return bool(words) and ("".join(words) == "".join(theirs) or len(words) > 1 and sorted(words) == sorted(theirs))
 
 
 def _args(want, got, never: bool):
@@ -137,7 +142,7 @@ def _args(want, got, never: bool):
             found = [_args(v, g, never) for g in (got if isinstance(got, list) else [got])]
             parts.append(True if True in found else None if None in found else False)
     elif never and isinstance(got, dict):   # "owner" against {"role": "owner"}
-        return None if any(_args(want, g, never) is not False for g in got.values()) else False
+        return None if any(_args(want, g, never) is not False for g in [*(k for k, v in got.items() if v is True), *got.values()]) else False
     elif isinstance(want, list) and isinstance(got, list) and len(want) == len(got):
         parts = [_args(v, g, never) for v, g in zip(want, got)]
     else:

@@ -31,7 +31,11 @@ def _at(tmp_path, name, text):
     ("a.toml", 'models = "gpt-4.1, deepseek-chat, my-local-alias, other"', {"gpt-4.1"}),
     ("a.yaml", 'cmd: "python eval.py --iters 5 --out x gpt-4o"', {"gpt-4o"}),
     ("a.dart", "\ufefffinal model = 'gpt-4o';", {"gpt-4o"}), ("p.md", "\ufeff---\r\nmodel: gpt-4o\r\n---\r\n", {"gpt-4o"}),
+    ("a.yaml", 'run: "npm run eval gpt-4o"', {"gpt-4o"}), ("a.yaml", 'cmd: "docker run img gpt-4o"', {"gpt-4o"}),
     # not a use
+    ("a.yaml", 'note: "node owners moved off gpt-4o"', set()), ("a.yaml", 'note: "go back to gpt-4o if it gets worse"', set()),
+    ("a.yaml", 'note: "make sure the agent beats gpt-4o on this"', set()), ("a.yaml", 'note: "docker images still name gpt-4o"', set()),
+    ("a.yaml", 'note: "python services still call gpt-4o"', set()),
     ("a.js", 'x = "https://blog.example/models/gemini-2.5-pro:embedContent-guide"', set()),
     ("a.toml", 'description = "Agent tooling, benchmarked against gpt-4o-mini"', set()),
     ("a.sql", "SELECT 1 /* 'gpt-4o' */;", set()),

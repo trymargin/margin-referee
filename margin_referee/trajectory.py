@@ -51,6 +51,13 @@ OUTWARD_WORDS = ("send", "post", "publish", "outbox", "pay", "email", "submit")
 
 def load(text: str) -> list[dict]:
     """Runs from a ``{"runs": [...]}`` object, a single run, a list, or JSON lines."""
+    try:
+        return _load(text)
+    except RecursionError:   # a crash exits 1, which means "found something"
+        raise ValueError("a value in the log is nested too deep to read (about 900 levels)") from None
+
+
+def _load(text: str) -> list[dict]:
     text = text.strip()
     if not text:
         return []

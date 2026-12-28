@@ -248,12 +248,30 @@ def next_step(found: dict) -> str:
             "the answers")
 
 
+def row_fields(text: str) -> list[str]:
+    """The field names of a file of rows: "expected_category" tells the reader what to rename.
+
+    A name can be data, as in {"where is order 88 for jane@x": "30 days"}. So only a plain word is given, and only
+    when at least three rows all carry it; a file that is one object gives nothing."""
+    try:
+        rows = json.loads(text)
+    except ValueError:
+        try:
+            rows = [json.loads(x) for x in text.splitlines()[:50] if x.strip()]
+        except ValueError:
+            return []
+    if not isinstance(rows, list) or len(rows := rows[:50]) < 3 or not all(isinstance(x, dict) for x in rows):
+        return []
+    return [k for k in rows[0] if re.fullmatch(r"[A-Za-z][A-Za-z_]{0,29}", k) and all(k in x for x in rows)][:12]
+
+
 def fit_plain(out: dict) -> str:
     """The one line a person reads first, the way the verdict commands have one: the lead, then
     the first blocker in plain words."""
     first = next((x["says"] for x in out["lines"] if x["kind"] == "blocker"), "")
     if (bad := out.get("ungraded_examples")) and not out["graded"] and not out.get("results"):   # not "0 cases, add 111"
-        return f"none of the {out['ungraded']} rows can be read as a case. The first: {bad[0][1]}. A row looks like {CASE_LINE}"
+        return f"none of the {out['ungraded']} rows can be read as a case. The first: {bad[0][1]}. " + (
+            f"Its fields are {', '.join(names)}. " if (names := out.get("first_row_fields")) else "") + f"A row looks like {CASE_LINE}"
     return f"{out['lead']}" + (f": {first}" if first else "") + (
         "" if out["blockers"] else f" ({out['graded']} cases, ready to replay)" if out["ready"] else
         " for these scores; there are no inputs here to replay")

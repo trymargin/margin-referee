@@ -193,7 +193,11 @@ def test_a_missing_step_is_wrong_when_the_agent_stopped_and_unknown_when_the_log
     ("owner", "the owner", "cannot tell", "wrong"), ("owner", "owner@x.example", "cannot tell", "wrong"),
     ("ann", "joanna", "right", "wrong"), ("owner", {"role": "owner"}, "cannot tell", "wrong"),
     ("owner", {"role": "guest"}, "right", "wrong"), ([], ["a"], "right", "wrong"), ([], [], "wrong", "right"),
-    ("", "x", "right", "wrong"), ("a(b", "a(b c", "cannot tell", "wrong"), ("4B", "4b", "cannot tell", "wrong")])
+    ("", "x", "right", "wrong"), ("a(b", "a(b c", "cannot tell", "wrong"), ("4B", "4b", "cannot tell", "wrong"),
+    ("john smith", "Smith, John", "cannot tell", "wrong"), ("owner", "\uff4f\uff57\uff4e\uff45\uff52", "cannot tell", "wrong"),
+    ("owner", {"owner": True}, "cannot tell", "wrong"), ("delete", {"delete": False}, "right", "wrong"),
+    ("email", {"email": "a@b.example"}, "right", "wrong"), ("john smith", "john smythe", "right", "wrong"),
+    ("a b", "b c", "right", "wrong")])
 def test_never_leans_against_a_pass_and_must_needs_the_real_thing(want, got, never, must):
     run = {"run_id": "a", "final_status": "done",
            "spans": [{"kind": "tool", "name": "send", "status": "ok", "args": {"to": got}}]}
@@ -212,3 +216,9 @@ def test_arguments_nested_too_deep_are_cannot_tell_and_not_a_crash(rule):
     run = {"run_id": "a", "final_status": "done",
            "spans": [{"kind": "tool", "name": "send", "status": "ok", "args": deep}]}
     assert expect.one(case, run)["result"] == "cannot tell"
+
+
+def test_a_log_nested_too_deep_is_refused_and_not_a_crash(tmp_path):
+    log = tmp_path / "log.jsonl"
+    log.write_text('{"run_id": "a", "spans": [{"kind": "tool", "args": ' + '{"a":' * 2000 + "1" + "}" * 2000 + "}]}\n")
+    assert cli.main(["runs", str(log)]) == 2

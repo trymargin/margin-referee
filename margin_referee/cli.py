@@ -45,7 +45,7 @@ import sys
 
 from margin_referee import __version__, cases as cases_mod
 from margin_referee import facts, feedback, forecast, leak, mistakes_cli, propose, retiring, runs_cli, strategy
-from margin_referee.start import fit_plain as _fit_plain
+from margin_referee.start import fit_plain as _fit_plain, row_fields as _row_fields
 from margin_referee import decide as decide_mod
 from margin_referee import endpoints, flags, labels, marks, replay, sheet, stats
 from margin_referee import rules as rules_mod
@@ -136,6 +136,8 @@ def _fit(a) -> int:
            "needed": stats.smallest_suite(a.baseline_rate, candidates=a.candidates),
            "losses_absorbed": stats.losses_absorbed(n, a.baseline_rate, a.candidates),
            "ungraded_examples": parsed.ungraded[:5]}
+    if not n and parsed.ungraded:
+        out["first_row_fields"] = _row_fields(text)
     read = dict(scorer=a.scorer, threshold=a.threshold, run_suffix=a.run_suffix)
     if a.results:
         # the case file is the manifest: every row in it was meant to run
@@ -192,7 +194,7 @@ def _endpoint(raw, model: str, effort: str = ""):
         return endpoints.parse({**d, "reasoning_effort": effort} if effort else d)
     key = os.environ.get("OPENROUTER_API_KEY", "")
     if not key:
-        raise SystemExit("set OPENROUTER_API_KEY, or pass an endpoint for a model in your account")
+        raise SystemExit(endpoints.no_key(model))
     return endpoints.parse({"kind": "openrouter", "model": model, "api_key": key,
                             "reasoning_effort": effort})
 

@@ -467,7 +467,7 @@ def _under(where: list[dict]) -> str:
     return ", ".join(sorted({model_names._EXAMPLE.search(w["file"])[0].strip("/") + "/" for w in where if w["example"]}))
 
 
-def _spots(where: list[dict], most: int = 4) -> str:
+def _spots(where: list[dict], most: int = 30) -> str:
     more = f" and {len(where) - most} more" if len(where) > most else ""
     said = [f"{w['file']}:{w['line']}" + (" (a default)" if w.get("default") else "") for w in where[:most]]
     where_from = ["in tests: " if w["test"] else "in examples or docs: " if w.get("example") else "" for w in where[:most]]
@@ -518,6 +518,7 @@ def folder_plain(r: dict) -> str:
                    "and settings files are read. If a document or a host's setting names them, give the names: "
                    "margin-referee retiring openai/gpt-4.1")
     out.append("Not seen: names in .env files, in your host's settings, or put together while the program runs.")
+    out.append("Nothing about your project was sent: the only calls out fetch the makers' public pages.")
     return "\n".join(out + [plain({**r, "models": []})])
 
 
@@ -535,7 +536,7 @@ def plain(r: dict) -> str:
                 "some versions": "SOME VERSIONS SWITCHED OFF, first on"}
         when = {"ended": f"{gone.get(m['past'], 'SWITCHED OFF on')} {m['date']}", "ending": f"ends {m['date']}, in {m['days']} days",
                 "rerouted": "STILL ANSWERS, BUT ANOTHER MODEL DOES THE WORK" + (
-                    f", since {m['date']}" if m["date"] else ""),
+                    f", since {m['date']}" if m["date"] else "") + ", so your results may already have changed",
                 "ending, no date yet": "ENDING, no date given yet", "unknown": "NOT KNOWN",
                 "no end announced": "no end announced" + (f" (not before {m['date']})" if m["date"] else ""),
                 "not listed": "not on the list of models that are ending"}[m["status"]]

@@ -589,3 +589,23 @@ def describe(ep: Optional[Endpoint]) -> Optional[dict]:
                                "cached_input": ep.cached_per_mtok,
                                "cache_write": ep.cache_write_per_mtok},
             "price_source": "the rate you supplied for your own account"}
+
+
+#: Whose plain API key works at an address that takes OpenAI's format.
+_OWN_KEY = (("gemini", "Google", "https://generativelanguage.googleapis.com/v1beta/openai"),
+            ("gpt-", "OpenAI", "https://api.openai.com/v1"))
+_OPEN = re.compile(r"gpt-oss")   # open weights: other hosts serve them, OpenAI does not
+
+
+def no_key(model: str) -> str:
+    """What to do without an OpenRouter key. The example does not run as it stands: a price has to be given."""
+    name = model.rpartition("/")[2] or "MODEL"
+    said = ("set OPENROUTER_API_KEY, or use a key you already have, for each side: --baseline-endpoint and "
+            "--candidate-endpoint")
+    who = next((x for x in _OWN_KEY if name.startswith(x[0]) and not _OPEN.match(name) and re.fullmatch(r"[\w.:-]+", name)), None)
+    if not who:
+        return said + ", for a model in your account"
+    example = json.dumps({"kind": "openai_compatible", "base_url": who[2], "model": name, "api_key": "YOUR KEY",
+                          "price": {"input_per_mtok": "PRICE", "output_per_mtok": "PRICE"}})
+    return (f"{said} with your own price per million tokens, such as\n  '{example}'\nThat is {who[1]}'s own address, "
+            "documented for a plain API key.")
