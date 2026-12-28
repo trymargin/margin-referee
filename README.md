@@ -207,8 +207,13 @@ under `examples/`, `docs/`, `demo/` and the like comes after it, and tests come 
   never asked for by name.
 - Another maker's model on Azure is named apart. Those dates are not read here, so a live call through one makes
   the exit code 2. So does a name no page has: it may be gone already, or misspelled.
-- In a program only a whole quoted name counts, so a comment, a sentence or a docstring is not a call.
-- What git ignores is skipped and `.env` files are never opened. Links, submodules and files over 5 MB are
+- In a program a name counts when it is a whole quoted word, one of a Ruby or Elixir word list (`%w[...]`), after `--model`, or in an address
+  that calls it (`.../models/gemini-2.5-flash:generateContent`). A comment, a sentence, a docstring or a link to a page
+  about the model is not a call.
+- From 0.1.69 more kinds of file are read (SQL, GraphQL, Dart, Lua, R, C and C++, a Rakefile, a justfile), and of a Markdown or `.prompt` file only the settings at the top
+  (`model: gpt-4o` between two `---` lines), never the text.
+- A name in capitals (`GPT-4o`) is taken for a label, since the makers' APIs want it in lowercase.
+- What git ignores is skipped and `.env` files are never opened, `.env.example` included. Links, submodules and files over 5 MB are
   not read, and the answer says how many; a submodule or a file that size makes the exit code 2.
 - Names in your host's settings, and any put together while the program runs, are not seen: ask about them
   by name.

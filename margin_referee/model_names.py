@@ -9,6 +9,7 @@ files hold secrets, so they are not opened; the answer says so. A file that name
 from __future__ import annotations
 
 import ast
+import bisect
 import collections
 import json
 import os
@@ -22,7 +23,11 @@ _SKIP = {".git", ".hg", "node_modules", "bower_components", ".venv", "venv", "si
 _KINDS = {".py", ".ipynb", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".go", ".rb",
           ".java", ".kt", ".scala", ".rs", ".php", ".cs", ".swift", ".ex", ".exs", ".sh", ".vue", ".svelte",
           ".json", ".jsonc", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".properties", ".tf",
-          ".prisma", ".bicep", ".baml", ".prompty", ".tfvars", ".mk", ".bash", ".zsh", ".ps1", ".gradle", ".http"}
+          ".prisma", ".bicep", ".baml", ".prompty", ".tfvars", ".mk", ".bash", ".zsh", ".ps1", ".gradle", ".http",
+          ".sql", ".graphql", ".gql", ".dart", ".lua", ".r", ".jl", ".groovy", ".c", ".cc", ".cpp", ".h", ".hpp",
+          ".m", ".mm", ".astro", ".hcl", ".fs"}
+#: Pages and prompt files: only the settings between the two ``---`` at the top are read, never the text.
+_PAGES = {".md", ".mdx", ".mdc", ".prompt"}
 _LOCKS = {"package-lock.json", "pnpm-lock.yaml", "npm-shrinkwrap.json", "composer.lock"}
 _BIG = 5_000_000
 LIST = 12   # this many different models in one file make it a list of models, not a program that calls them
@@ -43,10 +48,21 @@ _BEFORE = {"openai", "anthropic", "google", "openrouter", "litellm", "models", "
            "bedrock", "bedrock_converse", "converse", "amazon-bedrock", "azure-openai", "azure_openai", "gateway"}
 _SHORT = re.compile(r"o\d")
 _FILE = re.compile(r"\.(?:py|[cm]?[jt]sx?|jsonl?|ya?ml|toml|md|txt|csv|html|png|svg)$")
+_STRING = re.compile(r"""(["'`])(?:\\.|(?!\1).)*\1""")
 #: Where a name stands bare. In a program it is a whole quoted word, so a sentence about a model is not a call.
 _BARE = {".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".properties", ".sh", ".prompty", ".mk", ".bash", ".zsh"}
 _HASH = {".py", ".rb", ".sh", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".properties", ".tf", ".ex",
-         ".exs", ".baml", ".php", ".tfvars", ".mk", ".bash", ".zsh", ".ps1"}
+         ".exs", ".baml", ".php", ".tfvars", ".mk", ".bash", ".zsh", ".ps1", ".graphql", ".gql", ".r", ".jl", ".hcl"}
+_DASHES = {".sql", ".lua"}
+_SHELL = {".sh", ".bash", ".zsh", ".conf"}
+#: A list of bare words: Ruby's %w[a b], Elixir's ~w(a b).
+_WORDS = re.compile(r"[%~][wWiI](?:\[[^\]\n]{0,2000}\]|\([^)\n]{0,2000}\)|\{[^}\n]{0,2000}\}|<[^>\n]{0,2000}>|\|[^|\n]{0,2000}\|)")
+#: A name inside an address that calls it. A link to a page about the model is not a call.
+_CALLED = re.compile(r"(publishers/google/)?models/([\w.-]+)(?=:(?:stream|batch|count|raw|"
+                     r"generate|predict|embed)[A-Za-z]{0,40}(?![\w-]))")
+#: A setting with a value to fall back on, as Spring writes it: ${ai.model:gpt-4o}.
+_ELSE = re.compile(r"\$\{[\w.-]{1,80}:([\w./:@-]{1,120})\}")
+_DEPLOYED = re.compile(r"openai/deployments/([\w.-]+)/")
 _NO_COMMENT = {".json"}
 #: Only names that mean test code everywhere: ``mocks/`` and ``specs/`` hold real code in real projects.
 _TEST = re.compile(r"(?:^|/)(?:tests?|__tests__|testdata|__mocks__)/"
@@ -59,8 +75,12 @@ def _code(line: str, kind: str) -> str:
         return line
     if re.match(r"\s*(?:\*|/\*|<!--)", line):
         return ""
+    if kind == ".sql":
+        line = re.sub(r"/\*.*?\*/", " ", line)
     mark, quote, i = ("#",) if kind in _HASH else ("//",), "", 0
-    if kind in (".tf", ".php", ".baml"):
+    if kind in _DASHES:
+        mark = ("--",)
+    if kind in (".tf", ".php", ".baml", ".hcl"):
         mark = ("#", "//")
     while i < len(line):
         c = line[i]
@@ -71,7 +91,7 @@ def _code(line: str, kind: str) -> str:
                 quote = ""
         elif c in "\"'`" and not (c == "'" and i and line[i - 1].isalnum()):   # don't: no quote opens there
             quote = c
-        elif line.startswith(mark, i) and (c == "/" or not i or line[i - 1].isspace()):
+        elif line.startswith(mark, i) and (c in "/-" or not i or line[i - 1].isspace()):
             return line[:i]
         i += 1
     return line
@@ -109,6 +129,20 @@ def _read(token: str) -> tuple[str, str] | None:
     return name, ""
 
 
+def _sentence(text: str) -> bool:
+    """Words about a model, such as a description. In doubt it is not one: a list or a command names a call."""
+    if re.search(r"[;|=/]|(?:^|\s)-", text):
+        return False
+    parts = [sum(x.strip(".!?()'").isalpha() for x in part.split()) for part in text.split(",")]
+    return sum(parts) > 2 and max(parts) > 1
+
+
+def _inside(spans, at: int) -> bool:
+    """Is ``at`` in one of these spans? They stand in order, and a line can hold a hundred thousand of them."""
+    i = bisect.bisect_left(spans, (at,)) - 1 if spans else -1
+    return i >= 0 and spans[i][0] < at < spans[i][1]
+
+
 def names(line: str, kind: str) -> list[tuple[str, str]]:
     """Every model this line of a file of that kind (``.py``) calls, as :func:`_read` gives them."""
     if not _HINT.search(line):   # nearly every line, and all of most built files
@@ -116,6 +150,17 @@ def names(line: str, kind: str) -> list[tuple[str, str]]:
     line, out = _code(line, kind), []
     if kind in _BARE:
         line = line.replace(":-", ": ")   # a shell default, ${MODEL:-gpt-4o}
+    for m in _CALLED.finditer(line):
+        if got := _read(f"{m[1] or ''}models/{m[2]}"):
+            out.append(got)
+    for m in _DEPLOYED.finditer(line):
+        if got := _read(f"azure/{m[1]}"):   # a deployment may have any name: only one named for its model tells
+            out.append(got)
+    for m in _ELSE.finditer(line):
+        if _HINT.search(m[1]) and (got := _read(m[1])):
+            out.append(got)
+    words = [m.span() for m in _WORDS.finditer(line)] if kind in (".rb", ".ex", ".exs") else ()
+    said = [m.span() for m in _STRING.finditer(line) if _sentence(m[0][1:-1])] if kind in _BARE - _SHELL else ()
     for m in _TOKEN.finditer(line):
         if not _HINT.search(m[0]):
             continue
@@ -123,7 +168,9 @@ def names(line: str, kind: str) -> list[tuple[str, str]]:
         quoted = bool(left) and left in "\"'`" and left == right
         flag = re.search(r"--?m(?:odel)?[ =]\"?'?$", line[max(0, m.start() - 12):m.start()])
         bare = kind in _BARE and (not left or left in " \t=:[,\"'") and (
-            not right or right in " \t,]}\"'")
+            not right or right in " \t,]}\"'") and not _inside(said, m.start())
+        bare = bare or _inside(words, m.start()) or (
+            kind in _SHELL and (not left or left in " \t(\"'") and (not right or right in " \t;)\"'"))
         if not (quoted or flag or bare):
             continue
         got = _read(m[0])
@@ -154,12 +201,35 @@ def _files(root: pathlib.Path) -> list[str]:
 
 
 def _kind(p: pathlib.Path) -> str:
-    bare = p.name.startswith(("Dockerfile", "Containerfile", "Makefile", "Procfile"))
+    if p.name in ("Rakefile", "Gemfile", "Fastfile", "Guardfile"):
+        return ".rb"
+    if p.name == "Jenkinsfile":
+        return ".groovy"
+    bare = p.name.startswith(("Dockerfile", "Containerfile", "Makefile", "Procfile")) or p.name.lower() == "justfile"
     return ".conf" if bare else p.suffix.lower()
 
 
+def _settings(text: str) -> str:
+    """The lines at the top of a page that choose a model (``model: x``, and a list under it), the rest blank."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return ""
+    out, under, block = [""], False, None
+    for line in lines[1:400]:
+        if line.strip() in ("---", "..."):
+            return "\n".join(out)
+        deep = len(line) - len(line.lstrip())
+        if block is not None and (not line.strip() or deep > block):   # the text under ``summary: |``
+            out.append("")
+            continue
+        block = deep if re.search(r":\s*[|>][+-]?\s*$", line) else None
+        under = bool(re.match(r"\s*[\w.-]{0,60}model[\w.-]{0,60}\s*:", line, re.I)) or under and bool(re.match(r"\s*-\s", line))
+        out.append(line if under and not _sentence(_code(line, ".yaml").partition(":")[2]) else "")
+    return ""   # never closed: a page that opens with a rule, not settings
+
+
 def _text(raw: bytes) -> str:
-    return raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", "replace")
+    return raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig", "replace")
 
 
 def _cell(line: str) -> str:
@@ -196,7 +266,6 @@ _ON_AZURE = re.compile(r"""\b(?:Async)?Azure(?:Chat)?OpenAI\w*\s*\( | \bcreateAz
     | (?:["'.]|\$\{?)AZURE_OPENAI_\w+ | ^[\s\-]*(?:export\s+|ENV\s+)?["']?AZURE_OPENAI_\w+["']?\s*[=:]
     | \b(?:api_type|provider|model_provider)["']?\s*[=:]\s*["']?azure(?:_openai)?\b
     | \bazurerm_cognitive_deployment\b | \bMicrosoft\.CognitiveServices/accounts/deployments\b""", re.I | re.X)
-_STRING = re.compile(r"""(["'`])(?:\\.|(?!\1).)*\1""")
 _A_NAME = re.compile(r"""["'`][\w.:/@\-]*["'`]""")
 
 
@@ -283,12 +352,12 @@ def find(folder: str) -> dict:
         p = root / rel
         kind = _kind(p)
         if not rel.isprintable():   # a line break in a file's name could pose as our text to an agent
-            unread += kind in _KINDS
+            unread += kind in _KINDS | _PAGES
             continue
         if not kind and p.is_dir() and not p.is_symlink():   # git lists a submodule as one entry
             skipped["submodules"] += 1
             continue
-        if kind not in _KINDS or p.name.startswith(".env") or p.name in _LOCKS or _SKIP & set(rel.split("/")[:-1]):
+        if kind not in _KINDS | _PAGES or p.name.startswith(".env") or p.name in _LOCKS or _SKIP & set(rel.split("/")[:-1]):
             continue
         try:
             if p.is_symlink():
@@ -301,6 +370,10 @@ def find(folder: str) -> dict:
         except OSError:
             skipped["files that would not open"] += 1
             continue
+        if kind in _PAGES:
+            text, kind = _settings(text), ".yaml"
+            if not text:
+                continue
         read += 1
         here: dict[tuple[str, str], list[dict]] = {}
         called: set[tuple[str, str]] = set()
