@@ -22,7 +22,7 @@ import urllib.request
 from typing import Iterable, Optional
 
 from margin_referee import flags, labels as labels_mod, rules as rules_mod, scoring
-from margin_referee.decide import MIN_SEGMENT_CASES, Evidence, decide
+from margin_referee.decide import MIN_SEGMENT_CASES, OPTIONAL_NEXT, Evidence, decide
 
 API = "https://api.braintrust.dev"
 
@@ -151,8 +151,10 @@ def _score(e: dict, scorer: str) -> Optional[float]:
 
 
 def cases(events: Iterable[dict], scorer: str, threshold: float) -> tuple[dict, int]:
-    """``{case key: (passed 0/1, cost or None)}`` and how many cases had no usable score."""
-    out, unscored = {}, 0
+    """``{case key: (passed 0/1, cost or None)}`` and how many rows had no usable score. A case run
+    several times passes only if every run did: one run with no score leaves it out, unless
+    another run failed it (as :func:`combine` does)."""
+    out, unscored, half = {}, 0, set()
     roots = _roots(events)
     if (nameless := sum(_key(e) == "input:null" for e in roots)) > 1:
         raise UnmatchedRows(f"{nameless} rows have no input, no id and no dataset_record_id, so the cases "
@@ -161,6 +163,7 @@ def cases(events: Iterable[dict], scorer: str, threshold: float) -> tuple[dict, 
         s = _score(e, scorer)
         if s is None:
             unscored += 1
+            half.add(_key(e))
             continue
         metrics = e.get("metrics") if isinstance(e.get("metrics"), dict) else {}
         cost = metrics.get("estimated_cost")
@@ -174,7 +177,7 @@ def cases(events: Iterable[dict], scorer: str, threshold: float) -> tuple[dict, 
                       None if c is None or cost is None else c + cost)
         else:
             out[k] = (1.0 if s >= threshold else 0.0, cost)
-    return out, unscored
+    return {k: x for k, x in out.items() if k not in half or x[0] == 0.0}, unscored
 
 
 def combine(per: dict) -> tuple:
@@ -319,6 +322,10 @@ def judge(b: dict, c: dict, *, reasons: Optional[dict] = None, cost_missing: str
         v = labels_mod.both_ways(ev, seg_of, verdict)
     else:
         v = verdict(ev)
+    if ev.stopped and v.get("next") and not unanswered and not ev.forced:
+        v["next"] = (f"This comparison is incomplete: {ev.stopped}. Compare two complete runs "
+                     "before reading the result; it may also need more cases."
+                     + OPTIONAL_NEXT)
     if split:
         v["labels"] = split
     if questions is not None:
@@ -347,12 +354,14 @@ def compare(baseline: list[dict], candidate: list[dict], *, scorer: str, thresho
                                              if "output" in e), rules)
                                for side in (baseline, candidate)), rules=rules)
     seg_of = {**segments(baseline), **segments(candidate)}
-    # a row that is there but has no score is not "not in export". One neither side scored is left
-    # out, as before: a scorer may not apply to it (``unscored`` counts it)
-    ungraded = {s: {k: "no usable score" for e in _roots(rows)
-                    if (k := _key(e)) in other and k not in own}
-                for s, rows, own, other in (("baseline", baseline, b, c),
-                                            ("candidate", candidate, c, b))}
+    # a row that is there but has no score is not "not in export". A case nothing scored on either
+    # side is left out, as before: a scorer may not apply to it (``unscored`` counts it)
+    ungraded = {}
+    for s, rows, own, other in (("baseline", baseline, b, c), ("candidate", candidate, c, b)):
+        scored = {_key(e) for e in _roots(rows) if _score(e, scorer) is not None}
+        ungraded[s] = {k: "a repeat has no usable score" if k in scored else "no usable score"
+                       for e in _roots(rows) if (k := _key(e)) not in own
+                       and (k in scored or k in other)}
     v = judge(b, c, reasons=ungraded, candidates_tried=candidates, critical=critical,
               stopped=stopped, rules=rules, rule_fails=fails, judge_false_pass_rate=judge_false_pass_rate,
               max_drop=max_drop, flagged=flagged, labels=labels,

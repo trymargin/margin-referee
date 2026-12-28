@@ -215,3 +215,31 @@ def test_an_unfinished_case_is_named_as_ungraded_and_never_flatters_the_new_mode
     # neither run scored it: the scorer may not apply, so it is counted and does not block
     both = experiments.compare([*old[:280], *new[280:]], new, scorer="s")
     assert both["unanswered"] == 0 and both["unscored"] == {"baseline": 20, "candidate": 20}
+
+
+def test_a_repeat_with_no_score_is_not_a_pass():
+    old = [{"id": f"c{i}", "scores": {"s": 1}} for i in range(200)]
+    gap = {"id": "c0", "scores": {"s": None}}
+    assert experiments.compare(old, old, scorer="s")["decision"] == "ship"
+    for b, c in ((old, [*old, gap]), ([*old, gap], old), ([*old, gap], [gap, *old])):
+        v = experiments.compare(b, c, scorer="s")
+        assert v["decision"] == "not_enough_evidence" and v["unanswered"] == 1
+        assert v["unanswered_reasons"][0]["reason"] == "a repeat has no usable score"
+    # a repeat that failed decides the case, whatever the other did
+    new = [{"id": "c0", "scores": {"s": 0}}, {"id": "c0", "scores": {}}, *old[1:]]
+    v = experiments.compare(old, new, scorer="s")
+    assert v["unanswered"] == 0 and v["lost"] == 1
+
+
+def test_a_clear_loss_stays_a_loss_when_a_repeat_has_no_score():
+    old = [{"id": f"c{i}", "scores": {"s": 1}} for i in range(200)]
+    new = [{"id": f"c{i}", "scores": {"s": int(i < 20)}} for i in range(200)]
+    v = experiments.compare(old, [*new, {"id": "c0", "scores": {}}], scorer="s")
+    assert v["decision"] == "do_not_ship" and v["unanswered"] == 1
+
+
+def test_a_run_read_only_in_part_is_told_to_complete_it_first():
+    old = [{"id": f"c{i}", "scores": {"s": 1}} for i in range(200)]
+    v = experiments.compare(old, old, scorer="s", stopped="the export was cut short")
+    assert v["decision"] == "not_enough_evidence" and "Add about" not in v["next"]
+    assert v["next"].startswith("This comparison is incomplete: the export was cut short.")

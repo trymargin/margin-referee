@@ -140,7 +140,11 @@ def test_a_figure_too_big_to_add_is_not_a_crash_and_not_infinity(huge):
 def test_running_one_side_more_often_is_not_more_work_and_unscored_rows_do_not_count(scores):
     b, c = _rows(120, lambda i: 1000), _rows(120, lambda i: 1000)
     extra = [{**r, "scores": scores, "metrics": {"tokens": 9000}} for r in c]
-    v = experiments.compare(b, c * 3 + extra, scorer="ok", rules=rules.load(RULES))
-    assert _read(v) == "within"
+    # what an unscored run used never reaches the figure of any case
+    assert experiments.metrics_of(c * 3 + extra, "ok") == experiments.metrics_of(c * 3, "ok")
+    assert _read(experiments.compare(b, c * 3, scorer="ok", rules=rules.load(RULES))) == "within"
+    # a case with an unscored run has no answer; the figure is read on the other 110
+    v = experiments.compare(b, c * 3 + extra[:10], scorer="ok", rules=rules.load(RULES))
+    assert _read(v) == "within" and v["unanswered"] == 10
     spec = rules.load([{"type": "max_increase", "metric": "cost", "percent": 5}])
     assert _read(experiments.compare(b, c * 3, scorer="ok", rules=spec)) == "within"
