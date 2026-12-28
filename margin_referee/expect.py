@@ -22,14 +22,15 @@ The file is JSON lines, one for each test conversation, matched to the log by ``
 * ``group`` (optional): the kind of customer or channel, so the result can be read for each.
 
 To use ``args``, a tool span in the log carries ``args`` (an object) beside ``args_sha``. What the log
-does not record is ``cannot tell``, which is never a pass. ``--scores FILE`` writes one line for each
-conversation (1 only for a pass, and a run that is not ``done`` or ``held`` is no pass); two of
-those files, from the old and the new version, are what
+does not record, down to one missing argument, is ``cannot tell``, which is never a pass.
+``--scores FILE`` writes one line for each conversation (1 only for a pass, and a run that is not
+``done`` or ``held`` is no pass); two of those files, from the old and the new version, are what
 ``check`` reads for a verdict on the change.
 """
 from __future__ import annotations
 
 import json
+import re
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation
 
@@ -71,6 +72,8 @@ def load(text: str) -> list[dict]:
         if str(x["run_id"]) in seen:
             raise ValueError(f"line {n}: run_id {x['run_id']} is there twice")
         for k in ("must", "never", "only"):
+            if isinstance(x.get(k), (dict, str)):   # one step, written without the list around it
+                x[k] = [x[k]]
             if not isinstance(x.get(k, []), list):
                 raise ValueError(f"line {n}: {k} is a list")
         if not isinstance(x.get("end", {}), dict):
@@ -108,13 +111,47 @@ def same(want, got) -> bool:
         return False
 
 
-def _matches(step: dict, span: dict):
+def _near(want, got) -> bool:
+    """Could ``got`` be ``want`` written another way: "Owner", "the owner", "$1,500.00", "USD 1500"? """
+    want, got = str(want).strip().casefold(), str(got).strip().casefold()
+    if want == got or want and re.search(rf"(?<!\w){re.escape(want)}(?!\w)", got):
+        return True
+    digits = re.sub(r"[^\d.-]", "", got)
+    try:
+        return bool(digits) and Decimal(want.replace(",", "").strip("$€£ ")) == Decimal(digits)
+    except InvalidOperation:   # also what comparing "snan" raises
+        return re.sub(r"[\W_]", "", want) == re.sub(r"[\W_]", "", got) != ""
+
+
+def _args(want, got, never: bool):
+    """True, False, or None when the log does not settle it: nothing recorded differs, but a part we were
+    asked about is not there. Reading that as "different" made ``never`` a pass (2026-12-28).
+
+    ``never`` leans the other way from the rest, since a miss there is a pass: the value among others in a
+    list is a match, and one that may be the same written another way (``_near``) is not settled."""
+    if isinstance(want, dict) and isinstance(got, dict):
+        parts = [_args(v, got[k], never) if k in got else None for k, v in want.items()]
+    elif never and want != [] and (isinstance(got, list) or isinstance(want, list)):
+        parts = []
+        for v in want if isinstance(want, list) else [want]:
+            found = [_args(v, g, never) for g in (got if isinstance(got, list) else [got])]
+            parts.append(True if True in found else None if None in found else False)
+    elif never and isinstance(got, dict):   # "owner" against {"role": "owner"}
+        return None if any(_args(want, g, never) is not False for g in got.values()) else False
+    elif isinstance(want, list) and isinstance(got, list) and len(want) == len(got):
+        parts = [_args(v, g, never) for v, g in zip(want, got)]
+    else:
+        return True if same(want, got) else None if never and _near(want, got) else False
+    return False if False in parts else None if None in parts else True
+
+
+def _matches(step: dict, span: dict, never: bool = False):
     """True, False, or None when the log does not record the arguments the step names."""
     if span.get("kind") != "tool" or str(span.get("name")) != step["name"]:
         return False
     if not step.get("args"):
         return True
-    return same(step["args"], span["args"]) if isinstance(span.get("args"), dict) else None
+    return _args(step["args"], span["args"], never) if isinstance(span.get("args"), dict) else None
 
 
 def _worked(span: dict):
@@ -134,6 +171,14 @@ def _at(state: dict, path: str):
 
 
 def one(case: dict, run: dict) -> dict:
+    try:
+        return _one(case, run)
+    except RecursionError:   # a crash exits 1, which also means "did not end right"
+        return {"run_id": case["run_id"], "group": case["group"], "result": "cannot tell", "wrong": [],
+                "cannot_tell": ["it: the arguments are nested too deep to compare"], "noted": []}
+
+
+def _one(case: dict, run: dict) -> dict:
     wrong, unsure, noted = [], [], []
     spans = run["spans"]
     for step in case["must"]:
@@ -155,7 +200,7 @@ def one(case: dict, run: dict) -> dict:
         if times and sure > times:
             wrong.append(f"{name} happened {sure} times, not {times}")
         elif sure < (times or 1):
-            if sure + maybe >= (times or 1):
+            if sure + maybe >= (times or 1) or not run.get("final_status"):   # the log may just stop early
                 unsure.append(f"whether {said} happened")
             else:
                 wrong.append(f"{said} did not happen" if not sure else
@@ -164,7 +209,7 @@ def one(case: dict, run: dict) -> dict:
             unsure.append(f"whether {name} happened more than {times} time(s)")
     for step in case["never"]:
         for s in spans:
-            m, w = _matches(step, s), _worked(s)
+            m, w = _matches(step, s, never=True), _worked(s)
             if m is False:
                 continue
             if w is False:

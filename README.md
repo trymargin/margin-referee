@@ -708,8 +708,28 @@ How things are compared: a number matches the same number written as text (`41.2
 must be the same, capitals included, though spaces at the ends do not count, so write amounts as numbers. An
 object matches when the parts you named match; a list has to match whole. `true` is not `"true"`. An
 `end_state` value that is there but `null` is wrong, one that is not there is "cannot tell". `times` is exact.
-A run that did not finish is "cannot tell" unless a step already went wrong. A conversation in the log with
-no line in your file is counted, not judged.
+An argument your rule names and the log leaves out is "cannot tell", unless another one already differs. (Before
+0.1.68 it read as different, so `never` with `args` could pass on a log that did not say who was written to.)
+A conversation in the log with no line in your file is counted, not judged.
+
+What counts as a step having worked: `"status": "ok"`. With `error` or `failed` it did not happen: that is not a use of
+the step, and for `never` it is only mentioned. Any other status, such as `timeout`, may have gone through: it is "cannot
+tell" for `must`, `times` and `after`, and it breaks a `never`. Two tries of one step are two, whatever their
+`idempotency_key`; so with `"times": 1`, a try that timed out and one that worked is "cannot tell".
+
+How a run ended is its `final_status`, on the run beside `end_state`: `done` or `held` finished. Without one of those two
+it is never a pass: with every rule met it is still "cannot tell". If the agent was cut short before a `must` step, that is
+wrong, because it did not do it. If the log gives no `final_status`, the log itself may be cut, so a missing step is
+"cannot tell". Wrong wins over "cannot tell". Steps are read in the order
+they are listed. If the `after` step never happened, once is enough. An `only` rule for a step nobody used passes. `times` counts the tries that match the `args` you named.
+A part missing inside a nested argument or a list is "cannot tell" too. `$50` and `1,500` are text, not amounts. One step
+can be written without a list around it.
+
+`never` takes `args` as `must` does, and is stricter about a near miss, because there a miss is a pass. A value that is
+one of several in the log's list counts: `{"to": "owner"}` is broken by a message to `["owner", "guest"]`. One that
+may be the same thing written another way is "cannot tell": `Owner`, `the owner`, `$1,500` or `1500 USD` for `1500`, or
+`{"role": "owner"}` for `owner`. Code can't know a second name or address for the same person, or that `1.500` is 1500
+in some countries: name those in rules of their own.
 
 ## A person's edits as test cases: `corrections`
 

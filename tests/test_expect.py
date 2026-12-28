@@ -79,7 +79,7 @@ def test_a_run_cut_short_or_not_logged_is_no_pass(run):
     ('{"run_id": "c", "nevr": ["x"]}', "unknown field nevr"),
     ('{"run_id": "c"}', "nothing to check"),
     ('{"must": ["x"]}', "run_id"),
-    ('{"run_id": "c", "must": "x"}', "must is a list"),
+    ('{"run_id": "c", "must": 3}', "must is a list"),
     ('{"run_id": "c", "must": [{"name": "x", "arg": {}}]}', "not arg"),
     ('{"run_id": "c", "must": [{"name": "x", "times": 0}]}', "whole number"),
     ('{"run_id": "c", "never": [{"name": "x", "times": 1}]}', "belong to must"),
@@ -146,3 +146,69 @@ def test_things_are_compared_the_way_the_readme_says():
     assert same(" Room 4", "Room 4") and not same("Room 4", "room 4")
     assert not same(True, "true") and not same(True, 1) and not same(True, None)
     assert same({"a": {"b": 1}}, {"a": {"b": 1, "c": 2}}) and not same([1, 2], [1, 2, 3])
+
+
+@pytest.mark.parametrize("args", [{}, {"body": "hi"}, {"to": None, "body": "hi"}, {"to": {"id": 4}}])
+def test_an_argument_the_log_leaves_out_never_makes_a_pass(args):
+    """`never` text the owner passed when the log showed a text and not to whom (outside tester, 2026-12-28)."""
+    case = expect.load(json.dumps({"run_id": "a", "never": {"name": "send", "args": {"to": {"role": "owner"}}}}))[0]
+    run = {"run_id": "a", "final_status": "done",
+           "spans": [{"kind": "tool", "name": "send", "status": "ok", "args": args}]}
+    want = "right" if args.get("to", 0) is None else "cannot tell"   # sent to nobody is not sent to the owner
+    assert expect.one(case, run)["result"] == want
+    run["spans"][0]["args"] = {"to": {"role": "guest"}}
+    assert expect.one(case, run)["result"] == "right"
+    run["spans"][0]["args"] = {"to": {"role": "owner"}, "body": "hi"}
+    assert expect.one(case, run)["result"] == "wrong"
+
+
+def test_one_argument_that_differs_settles_it_whatever_else_is_missing():
+    case = expect.load(json.dumps({"run_id": "a", "must": {"name": "order", "args": {"item": "tea", "count": 2}}}))[0]
+    run = {"run_id": "a", "final_status": "done",
+           "spans": [{"kind": "tool", "name": "order", "status": "ok", "args": {"item": "salt"}}]}
+    assert expect.one(case, run)["result"] == "wrong"
+    run["spans"][0]["args"] = {"item": "tea"}
+    assert expect.one(case, run)["result"] == "cannot tell"
+
+
+def test_a_missing_step_is_wrong_when_the_agent_stopped_and_unknown_when_the_log_may_have():
+    case = expect.load('{"run_id": "a", "must": "book"}')[0]
+    run = {"run_id": "a", "spans": [{"kind": "tool", "name": "look", "status": "ok"}]}
+    assert expect.one(case, run)["result"] == "cannot tell"
+    assert expect.one(case, {**run, "final_status": "timeout"})["result"] == "wrong"
+
+
+@pytest.mark.parametrize("want, got, never, must", [
+    ([{"role": "owner"}], [{"name": "x"}], "cannot tell", "cannot tell"),       # a list hides the same gap
+    ([{"role": "owner"}], [{"role": "guest"}], "right", "wrong"),
+    ([{"role": "owner"}], [{"role": "owner"}, {"role": "guest"}], "wrong", "wrong"),
+    ("owner", ["guest", "owner"], "wrong", "wrong"),                            # one of several people
+    ("owner", ["guest", "helper"], "right", "wrong"), (["owner"], "owner", "wrong", "wrong"),
+    ("owner", [], "right", "wrong"), (["a", "b"], ["b", "a", "c"], "wrong", "wrong"),
+    (1500, "$1,500.00", "cannot tell", "wrong"), ("owner", " Owner", "cannot tell", "wrong"),
+    (1500, "1500.0", "wrong", "right"), (1500, 1501, "right", "wrong"), (True, "true", "cannot tell", "wrong"),
+    ([["a", {"b": 1}]], [["a", {}]], "cannot tell", "cannot tell"), (None, None, "wrong", "right"),
+    ("snan", " SNAN", "cannot tell", "wrong"), ("nan", "owner", "right", "wrong"),
+    (1500, "USD 1,500", "cannot tell", "wrong"), (1500, "1500 USD", "cannot tell", "wrong"), (1500, "15000", "right", "wrong"),
+    ("owner", "the owner", "cannot tell", "wrong"), ("owner", "owner@x.example", "cannot tell", "wrong"),
+    ("ann", "joanna", "right", "wrong"), ("owner", {"role": "owner"}, "cannot tell", "wrong"),
+    ("owner", {"role": "guest"}, "right", "wrong"), ([], ["a"], "right", "wrong"), ([], [], "wrong", "right"),
+    ("", "x", "right", "wrong"), ("a(b", "a(b c", "cannot tell", "wrong"), ("4B", "4b", "cannot tell", "wrong")])
+def test_never_leans_against_a_pass_and_must_needs_the_real_thing(want, got, never, must):
+    run = {"run_id": "a", "final_status": "done",
+           "spans": [{"kind": "tool", "name": "send", "status": "ok", "args": {"to": got}}]}
+    for rule, result in (("never", never), ("must", must)):
+        case = expect.load(json.dumps({"run_id": "a", rule: {"name": "send", "args": {"to": want}}}))[0]
+        assert expect.one(case, run)["result"] == result, rule
+
+
+@pytest.mark.parametrize("rule", ["must", "never", "only"])
+def test_arguments_nested_too_deep_are_cannot_tell_and_not_a_crash(rule):
+    deep = 1
+    for _ in range(700):
+        deep = {"a": deep}
+    case = {"run_id": "a", "group": None, "must": [], "never": [], "only": [], "end": {}}
+    case[rule] = [{"name": "send", "args": deep}]
+    run = {"run_id": "a", "final_status": "done",
+           "spans": [{"kind": "tool", "name": "send", "status": "ok", "args": deep}]}
+    assert expect.one(case, run)["result"] == "cannot tell"
