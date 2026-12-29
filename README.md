@@ -635,7 +635,8 @@ git diff main -- prompts/ | margin-referee leak - --cases cases.jsonl
 ```
 
 Exit 0 none found, 1 case values in the change, 2 nothing to check. Pair it with a held-out
-case set the fix never saw: `leak` catches the literal, the held-out cases catch the rest.
+case set the fix never saw: `leak` catches the literal, the held-out cases catch the rest. When
+you `check` the fix, mark the cases the agent did see `"tuned": true`; `leak` itself does not read it.
 
 ## Did the run do what it says it did? `runs`
 
@@ -861,6 +862,30 @@ the referee never infers which cases are critical. A critical case both sides fa
 because the change did not cause it. `replay --cases-out` keeps the marking in
 `metadata.critical`, so `check` on that file gives the same answer. This is separate from
 `--critical SEGMENT`, which asks a whole segment to be proven to hold.
+
+### Cases the change was tuned on
+
+Adjust a prompt against the same cases for a week and its score on them climbs, whether or not the
+prompt got better. Mark those cases with `"tuned": true` on the row (or `metadata.tuned: true`):
+
+```
+{"id": "refund-2", "input": "Can I return shoes after 40 days?", "check": "icontains", "expected": "no", "tuned": true}
+```
+
+They are still run and reported, and only the cases the change never saw can say it holds up:
+
+```
+On the 200 case(s) it was tuned on: +15 points. On the 40 case(s) it never saw: +0 points. Decided by the cases it never saw.
+```
+
+A loss still counts wherever it is. The referee decides twice, on the unseen cases and on every case,
+and gives the stricter answer, so marking a case can never turn a no into a yes. The unseen cases have
+to be enough by themselves: `fit` and `replay` count only those. The cost per case is over the unseen
+cases when each case has its own cost, and over every case otherwise; the answer says which. A mark in
+either of two compared files counts, and a receipt records how many cases were set aside.
+The mark is read in a case file, in a promptfoo results file used as cases, and, for `check`, in
+the metadata of Braintrust, LangSmith and Langfuse rows; the other formats do not carry it yet. Only
+the literal `true` counts, and nothing can tell a tuned case you did not mark.
 
 `examples/cases.example.jsonl` has one case for each check above (eight, so you can copy the line
 you need). `margin-referee fit examples/cases.example.jsonl` runs on it.

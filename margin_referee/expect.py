@@ -106,6 +106,8 @@ def same(want, got) -> bool:
         return isinstance(got, dict) and all(k in got and same(v, got[k]) for k, v in want.items())
     if isinstance(want, list):
         return isinstance(got, list) and len(want) == len(got) and all(map(same, want, got))
+    if isinstance(got, (dict, list)):   # a plain value is never a structure, and str(got) would recurse
+        return False
     if isinstance(want, bool) or isinstance(got, bool):
         return want is got
     if isinstance(want, str) and isinstance(got, str):
@@ -250,6 +252,8 @@ def _one(case: dict, run: dict) -> dict:
         there, got = _at(state, path) if isinstance(state, dict) else (False, None)
         if not there:
             unsure.append(f"{path} at the end: the log does not record it")
+        elif nested_deeper_than(want, ARG_DEPTH):   # ``same`` recurses as deep as ``want`` goes
+            unsure.append(f"{path} at the end: what it should be is nested too deep to compare")
         elif not same(want, got):
             wrong.append(f"{path} is not what it should be at the end")
     return {"run_id": case["run_id"], "group": case["group"],

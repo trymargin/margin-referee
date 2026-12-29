@@ -1,6 +1,11 @@
 """Lines of the report a person reads that only repeat what the verdict already holds."""
 
 
+def tuned_line(v: dict) -> str:
+    """How the change did on the cases it was tuned on, beside the ones it never saw."""
+    return v["tuned_on"]["line"] + "\n" if v.get("tuned_on") else ""
+
+
 def segments_line(v: dict) -> str:
     """Each labelled part of the cases, for a person. It was only in the JSON, and somebody with a "Topic" column asked
     twice for it and was told nothing (2026-12-27)."""
@@ -34,3 +39,19 @@ def cost_line(v: dict) -> str:
     if v.get("baseline_passed") and v.get("candidate_passed"):
         line += f"; per right answer: ${b * n / v['baseline_passed']:.4g} -> ${c * n / v['candidate_passed']:.4g}"
     return line + "\n"
+
+
+def size_line(v: dict) -> str:
+    """Why a too-close answer is too close, when the reason is the suite's size at this bar: how
+    many cases at these rates would read holds up. Empty for any other reason."""
+    plan, settle = v.get("plan") or {}, v.get("settle") or {}
+    if v.get("decision") != "not_enough_evidence" or v.get("unanswered") or \
+            (settle.get("gap_vs_noise") or {}).get("gap_smaller_than_noise"):
+        return ""
+    n, hold = v.get("cases"), plan.get("cases_to_hold")
+    if not n or hold is None or hold <= n:
+        return ""
+    if plan.get("groups_needed"):
+        return f"Why too close to call: {plan['summary'].split(': ', 1)[1]}\n"
+    return (f"Why too close to call: {n} cases are too few for this bar. At the rates seen here, "
+            f"about {hold} cases would read holds up ({hold - n} more)\n")

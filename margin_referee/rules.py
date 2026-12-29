@@ -468,13 +468,14 @@ def increase(rule: Rule, ids: list, measures: dict, group_of: dict, z: float) ->
 
 def terms(rules: Rules, pairs: list, fails: Optional[dict],
           group_of: Optional[dict] = None, measures: Optional[dict] = None,
-          candidates: int = 1) -> dict:
+          candidates: int = 1, also: tuple = ()) -> dict:
     """The rules' reading of the paired cases. ``fails`` is ``{case id: {side: [rule names]}}``
     from the source (None when it checked no output). A case vetoes on a rule when the candidate
     broke it and the baseline did not; for ``must_pass``, when the candidate failed the case and
     the baseline passed it. A must-pass case that names a group (``group_of``) fails on a side
     when any case in the group failed there. ``measures`` is ``{case id: {side: {metric:
-    number}}}``, what ``max_increase`` reads (:func:`increase`)."""
+    number}}}``, what ``max_increase`` reads (:func:`increase`). ``also`` is the ids answered on both sides
+    that ``pairs`` leaves out on purpose (the tuned cases): a must-pass case there is not missing."""
     fails = fails or {}
     group_of = group_of or {}
     score = {cid: (b, c) for cid, b, c in pairs}
@@ -494,7 +495,8 @@ def terms(rules: Rules, pairs: list, fails: Optional[dict],
             named = {c: _named(c, score, group_of) for c in r.cases}
             base = {c for c, ks in named.items() if any(score[k][0] < 1 for k in ks)}
             cand = {c for c, ks in named.items() if any(score[k][1] < 1 for k in ks)}
-            missing += [c for c, ks in named.items() if not ks]
+            missing += [c for c, ks in named.items()
+                        if not ks and not _named(c, dict.fromkeys(also), group_of)]
         else:
             base = {c for c in score if r.name in (fails.get(c) or {}).get("baseline", ())}
             cand = {c for c in score if r.name in (fails.get(c) or {}).get("candidate", ())}

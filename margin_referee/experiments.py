@@ -135,8 +135,13 @@ def groups(events: Iterable[dict]) -> dict:
 
 def critical_keys(events: Iterable[dict]) -> tuple:
     """The case keys whose root span says ``metadata.critical`` is ``true`` (MAR-1778)."""
+    return marked_keys(events, "critical")
+
+
+def marked_keys(events: Iterable[dict], name: str) -> tuple:
+    """The case keys whose root span says ``metadata.<name>`` is ``true``."""
     return tuple(sorted({_key(e) for e in _roots(events) if isinstance(e.get("metadata"), dict)
-                         and e["metadata"].get("critical") is True}))
+                         and e["metadata"].get(name) is True}))
 
 
 def segments(events: Iterable[dict]) -> dict:
@@ -374,7 +379,8 @@ def compare(baseline: list[dict], candidate: list[dict], *, scorer: str, thresho
               seg_of=seg_of,
               group_of={**groups(baseline), **groups(candidate)},
               critical_cases=tuple(sorted({*critical_keys(baseline),
-                                           *critical_keys(candidate)})))
+                                           *critical_keys(candidate)})),
+              tuned_on=marked_keys([*baseline, *candidate], "tuned"))
     v.update(scorer=scorer, threshold=threshold, unscored={"baseline": b_unscored,
              "candidate": c_unscored}, spend_usd=0.0)
     if labels is None and seg_of and (bare := sum(k not in seg_of for k in b.keys() & c.keys())):

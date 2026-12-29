@@ -57,6 +57,9 @@ class Case:
     #: MAR-1778): a candidate that fails it where the baseline passed is refused whatever its
     #: pass rate. Only the literal ``true`` counts; a severity is never inferred.
     critical: bool = False
+    #: The change was tuned on this case (``"tuned": true`` or ``metadata.tuned``): it is run and
+    #: reported, and only the other cases can say holds up (``decide.Evidence.tuned_on``).
+    tuned: bool = False
 
 
 @dataclass
@@ -209,10 +212,15 @@ def _weight(row) -> Optional[float]:
 
 def _critical(row) -> bool:
     """True only when the row or its metadata says ``"critical": true`` (MAR-1778)."""
+    return _marked(row, "critical")
+
+
+def _marked(row, name: str) -> bool:
+    """True only when the row or its metadata carries the literal ``true`` under ``name``."""
     if not isinstance(row, dict):
         return False
     meta = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
-    return row.get("critical") is True or meta.get("critical") is True
+    return row.get(name) is True or meta.get(name) is True
 
 
 def _row(i: int, row: dict, out: Parsed) -> None:
@@ -253,6 +261,7 @@ def _row(i: int, row: dict, out: Parsed) -> None:
                               row.get("response_format"), row.get("max_tokens"),
                               segment=_segment(row), weight=_weight(row), group=_group(row),
                               tags=_tags(row), critical=_critical(row),
+                              tuned=_marked(row, "tuned"),
                               **call))
         return
     keys = ("expected", "expectedOutput", "expected_output", "outputs", "output")
@@ -264,6 +273,7 @@ def _row(i: int, row: dict, out: Parsed) -> None:
                               row.get("response_format"), row.get("max_tokens"),
                               segment=_segment(row), weight=_weight(row), group=_group(row),
                               tags=_tags(row), critical=_critical(row),
+                              tuned=_marked(row, "tuned"),
                               **call))
         return
     label = _label(expected)
@@ -272,7 +282,7 @@ def _row(i: int, row: dict, out: Parsed) -> None:
         return
     out.cases.append(Case(cid, msgs, "equals", label, segment=_segment(row),
                           weight=_weight(row), group=_group(row), tags=_tags(row),
-                          critical=_critical(row), **call))
+                          critical=_critical(row), tuned=_marked(row, "tuned"), **call))
 
 
 def _promptfoo(doc: dict, out: Parsed) -> None:
@@ -312,7 +322,8 @@ def _promptfoo(doc: dict, out: Parsed) -> None:
                                   weight=_weight({"metadata": tc.get("metadata")}),
                                   group=_group({"metadata": tc.get("metadata")}),
                                   tags=_tags({"metadata": tc.get("metadata")}),
-                                  critical=_critical({"metadata": tc.get("metadata")})))
+                                  critical=_critical({"metadata": tc.get("metadata")}),
+                                  tuned=_marked({"metadata": tc.get("metadata")}, "tuned")))
 
 
 def _bad_regex(pattern: str) -> bool:
@@ -653,6 +664,11 @@ def units(cases) -> int:
     return len({("group", c.group) if c.group else ("case", c.id) for c in cases})
 
 
+def fresh(cases) -> list:
+    """The cases the change was not tuned on: the ones that can say it holds up."""
+    return [c for c in cases if not c.tuned]
+
+
 def stop_reason(unanswered: list, done: int, total: int, floor: Optional[int],
                 max_tokens: int, cases: Optional[list] = None) -> str:
     """Why a replay should stop spending after ``done`` of ``total`` cases ('' to go on).
@@ -668,11 +684,11 @@ def stop_reason(unanswered: list, done: int, total: int, floor: Optional[int],
     credit = next((str(u[-1]) for u in unanswered if error_kind(u[-1]) == "credit"), "")
     if credit:
         return f"{GAVE_UP}{done} of {total} cases: {OUT_OF_CREDIT} ({credit[:120]})"
-    if cases is not None and any(c.group for c in cases):
+    if cases is not None and any(c.group or c.tuned for c in cases):
         retry = {u[0] for u, _ in retries(unanswered, max_tokens)}
         dead = {u[0] for u in unanswered} - retry
-        can = units([c for c in cases if c.id not in dead])
-        noun = "group(s) of cases"
+        can = units([c for c in fresh(cases) if c.id not in dead])
+        noun = "group(s) of cases" if any(c.group for c in cases) else "unseen case(s)"
     else:
         can = done - len(unanswered) + len(retries(unanswered, max_tokens)) + total - done
         noun = ""
@@ -757,12 +773,16 @@ def checked_run(run: Callable, cases: list, *, cap_usd: float, floor: int,
             pf[stage], res.refused = "refused", why
         pf["max_tokens"], res.preflight = max(max_tokens, res.max_tokens), pf
         return res
-    small = size_refusal(n, floor, units(cases), candidates, max_drop)
+    judged = fresh(cases)
+    small = size_refusal(len(judged), floor, units(judged), candidates, max_drop)
+    if small and len(judged) < n:
+        small += (f". {n - len(judged)} more case(s) are marked as tuned on, and those cannot say "
+                  "a change holds up")
     if small and not anyway:
         return done(run([], cap_usd=cap_usd, max_tokens=max_tokens), "size", small)
     if small:
         pf["size"] = "overridden"
-        pf["note"] = (f"{n} case(s) are fewer than the {floor} the gate needs: this run can "
+        pf["note"] = (f"{len(judged)} case(s) are fewer than the {floor} the gate needs: this run can "
                       "only find a loss, it can never say ship")
     smoke = run(cases[:SMOKE_CASES], cap_usd=cap_usd, max_tokens=max_tokens)
     spent = f"; {_usd(smoke.spend_usd)} spent"

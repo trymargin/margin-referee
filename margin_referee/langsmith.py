@@ -279,6 +279,10 @@ def _critical(e: dict) -> str:
     return "critical" if e["metadata"].get("critical") is True else ""
 
 
+def _tuned(e: dict) -> str:
+    return "tuned" if e["metadata"].get("tuned") is True else ""
+
+
 def _labels(data: dict, of: Callable[[dict], str], splits: bool = False) -> dict:
     split = {}
     if splits:
@@ -387,7 +391,8 @@ def compare(baseline: dict, candidate: dict, *, key: str, threshold: float = 1.0
                   **_labels(candidate, experiments.group_of)},
         # MAR-1778: a run whose metadata says ``"critical": true``
         critical_cases=tuple(sorted({*_labels(baseline, _critical),
-                                     *_labels(candidate, _critical)})))
+                                     *_labels(candidate, _critical)})),
+        tuned_on=tuple(sorted({*_labels(baseline, _tuned), *_labels(candidate, _tuned)})))
     if edited is not None:
         v["questions"]["edited_since_the_earlier_run"] = len(edited)
     links = case_links(candidate, v.get("worse_cases") or [], candidate.get("ui"))

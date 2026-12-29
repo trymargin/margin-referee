@@ -9,7 +9,7 @@ import pathlib
 
 import pytest
 
-from margin_referee import cli, experiments, replay, stats
+from margin_referee import cli, experiments, replay, said, stats
 from margin_referee.decide import Evidence, decide
 
 from test_preflight import Fake, _cases
@@ -145,9 +145,9 @@ def test_too_close_on_size_says_how_many_cases_would_read_holds_up(capsys):
 def test_no_size_line_when_the_reason_is_not_size(capsys):
     v = {"decision": "not_enough_evidence", "unanswered": 2, "cases": 100,
          "plan": {"cases_to_hold": 200}, "settle": {}}
-    assert cli._size_line(v) == ""
-    assert cli._size_line({**v, "unanswered": 0, "decision": "ship"}) == ""
-    assert cli._size_line({**v, "unanswered": 0}).startswith("Why too close to call: 100")
+    assert said.size_line(v) == ""
+    assert said.size_line({**v, "unanswered": 0, "decision": "ship"}) == ""
+    assert said.size_line({**v, "unanswered": 0}).startswith("Why too close to call: 100")
 
 
 def test_replay_takes_max_drop_for_its_size_refusal_and_its_verdict(tmp_path, monkeypatch,

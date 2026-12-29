@@ -15,7 +15,7 @@ down. ``promoted`` (the switch the router may make on its own) is a ``ship`` tha
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import NamedTuple, Optional
 
 from margin_referee import rules as rules_mod
@@ -73,6 +73,11 @@ class Evidence:
     #: the candidate fails where the baseline passed is ``do_not_ship`` whatever the pass rate.
     #: Not ``critical`` above, which names release-critical segments. Empty: no such rule.
     critical_cases: tuple = ()
+    #: Case ids the change was tuned on (a case row's ``"tuned": true``). See :func:`_fresh_decides`.
+    tuned_on: tuple = ()
+    #: Ids answered on both sides and left out of ``pairs`` on purpose, so a rule that names one
+    #: does not read it as missing. Set only by :func:`_fresh_decides`.
+    set_aside: tuple = ()
     weight_of: Optional[dict] = None
     #: What the weights cover, in words, when that is not all of the team's traffic.
     weight_covers: str = "your traffic"
@@ -454,7 +459,18 @@ def plan_terms(ev: Evidence, v: dict, k: int, units: int) -> dict:
                   discordant_rate=round((lost + won) / n, 4), lost=lost, won=won)
     r = stats.reach(n, bp, lost, won, candidates=k, limit=PLAN_LIMIT, max_drop=ev.max_drop)
     out["cases_to_hold"], out["cases_to_show_worse"] = r.settles_at, r.worse_at
-    if r.holds:
+    # the gate counts groups, so more cases in the same groups cannot reach it
+    # (only where some size would hold: with none, the plan says so and no number is made up)
+    short = units < min(n, floor) and r.settles_at is not None
+    if short:
+        out["groups_now"], out["groups_needed"] = units, floor
+        for key in ("cases_to_hold", "cases_to_show_worse"):
+            if out[key] is not None:
+                out[key] = max(out[key], -(-floor * n // units))
+    if short:
+        said = (f"the gate counts groups, and these {n} cases come from {units}: it needs cases from "
+                f"at least {floor} groups ({floor - units} more)")
+    elif r.holds:
         said = (f"at the observed rates the {n} cases are enough to show it holds at the bar"
                 + ("" if v["decision"] in ("ship", "ship_if_worth_the_cost") else
                    "; the size is not what is missing (see why)"))
@@ -530,7 +546,8 @@ def explain_terms(ev: Evidence, v: dict) -> dict:
                       "re-run with a higher --max-tokens")
     if v["decision"] == "not_enough_evidence":
         plan = v["plan"]
-        settle = {k: plan[k] for k in ("cases_now", "cases_to_hold", "cases_to_show_worse")}
+        settle = {k: plan[k] for k in ("cases_now", "cases_to_hold", "cases_to_show_worse",
+                                       "groups_now", "groups_needed") if k in plan}
         if plan["cases_to_hold"] is None and plan["cases_to_show_worse"] is None:
             settle["note"] = "no suite size settles it at the observed rates"
         rel, n = v.get("reliability"), len(ev.pairs)
@@ -624,7 +641,10 @@ def next_step(ev: Evidence, v: dict) -> str:
         st = v["settle"]
         need = next((x for x in (st["cases_to_hold"], st["cases_to_show_worse"]) if x), None)
         reason = (f"Add about {max(need - st['cases_now'], 1)} more cases, then run it again. "
-                  "Until then, there is no evidence either way." if need else
+                  "Until then, there is no evidence either way." if need and "groups_needed" not in st else
+                  f"Add cases from at least {st['groups_needed'] - st['groups_now']} more groups, then run it "
+                  f"again: these {st['cases_now']} cases come from {st['groups_now']}, and cases from one "
+                  "group count once. Until then, there is no evidence either way." if need else
                   "More cases like these will not settle it: the gap is too close to what the "
                   "bar allows. Add cases that tell the two models apart, then run it again.")
         k = max(1, int(ev.candidates_tried))
@@ -750,8 +770,62 @@ def apply_judge(v: dict, terms: Optional[dict]) -> dict:
     return v
 
 
+#: Worst first: the order :func:`_fresh_decides` keeps the stricter answer by.
+_STRICT = ("do_not_ship", "not_enough_evidence", "ship_if_worth_the_cost", "ship")
+
+
+def _score(pairs: list) -> dict:
+    n = len(pairs)
+    b, c = int(sum(x for _, x, _ in pairs)), int(sum(x for _, _, x in pairs))
+    return {"cases": n, "baseline_passed": b, "candidate_passed": c,
+            "change_points": round(100 * (c - b) / n, 1) if n else None}
+
+
+def _fresh_decides(ev: Evidence) -> dict:
+    """The verdict when some cases are the ones the change was tuned on. A score climbs on those
+    whether or not the change is any better, so they cannot say it holds up; a loss on them is
+    still a loss. The answer is the stricter of two: the cases it never saw, and every case. So
+    marking a case can never turn a no into a yes."""
+    tuned = {str(c) for c in ev.tuned_on}
+    seen = [p for p in ev.pairs if str(p[0]) in tuned]
+    new = [p for p in ev.pairs if str(p[0]) not in tuned]
+    whole = decide(replace(ev, tuned_on=()))
+    if whole["decision"] not in _STRICT or not (
+            seen or any(str(u[0]) in tuned for u in ev.unanswered)):
+        return whole  # refused before spend, or the marked cases are not in this comparison
+    cost, own = ev.cost, [(ev.measures or {}).get(p[0]) or {} for p in new]
+    if cost and new and all("cost" in m.get(s, {}) for m in own for s in cost):
+        cost = {s: sum(m[s]["cost"] for m in own) / len(own) for s in cost}
+        spent = ""
+    else:  # the source gave a total, not a cost per case
+        spent = " Cost per case is over every case." if cost else ""
+    v = decide(replace(ev, tuned_on=(), pairs=new, cost=cost, set_aside=tuple(p[0] for p in seen),
+                       runs={c: r for c, r in ev.runs.items() if str(c) not in tuned},
+                       unanswered=[u for u in ev.unanswered if str(u[0]) not in tuned]))
+    a, b = _score(seen), _score(new)
+    line = " ".join(f"{who} {s['cases']} case(s) it {did}: {s['change_points']:+g} points."
+                    for who, did, s in (("On the", "was tuned on", a), ("On the", "never saw", b))
+                    if s["cases"])
+    # ``promoted`` ranks too: it is the one yes that acts without a person
+    if (_STRICT.index(whole["decision"]), whole["promoted"]) < (_STRICT.index(v["decision"]), v["promoted"]):
+        v, by, spent = whole, "every case", ""
+        v["why"] = f"over every case, tuned on or not: {v['why']}"
+    else:
+        by = "the cases it never saw"
+        v["why"] = (f"judged on the {len(new)} case(s) the change was not tuned on: {v['why']}"
+                    if new else "every case here is marked as tuned on, so none is left that can "
+                    "say the change holds up")
+        if v["decision"] == "not_enough_evidence" and v.get("next"):
+            v["next"] += " Any case you add must be one the change was not tuned on."
+    v["tuned_on"] = {**a, "never_saw": b, "decided_by": by,
+                     "line": f"{line} Decided by {by}.{spent}"}
+    return v
+
+
 def decide(ev: Evidence) -> dict:
     """The verdict on ``ev``. Pure: it reads nothing else and nothing edits its answer."""
+    if ev.tuned_on:
+        return _fresh_decides(ev)
     n = len(ev.pairs)
     k = max(1, int(ev.candidates_tried))
     early = ev.stopped_early
@@ -816,7 +890,7 @@ def decide(ev: Evidence) -> dict:
                      weighted_terms(ev.pairs, ev.weight_of or {}, ev.weight_covers))
     if ev.rules is not None:
         v = rules_mod.apply(v, rules_mod.terms(ev.rules, ev.pairs, ev.rule_fails,
-                                               ev.group_of, ev.measures, k))
+                                               ev.group_of, ev.measures, k, ev.set_aside))
     v = apply_critical(v, critical_terms(ev.pairs, ev.critical_cases))
     v = apply_preflight(v, ev.preflight, ev.refused)
     from margin_referee import scoring

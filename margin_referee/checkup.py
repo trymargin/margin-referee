@@ -26,7 +26,7 @@ from statistics import median
 from typing import Optional
 
 from margin_referee import stats
-from margin_referee.cases import RUNS_NEEDED_Z, _segment, flip_rate, runs_needed
+from margin_referee.cases import RUNS_NEEDED_Z, _segment, flip_rate, fresh, runs_needed
 
 #: The failure rate the "would go unseen" sentence is stated for.
 UNSEEN_RATE = 0.10
@@ -588,8 +588,9 @@ def checkup(cases: list, results: list, *, expected: Optional[list] = None,
     if base_cases:
         rate = sum(base_cases.values()) / len(base_cases)
         rate_from = "measured on " + (base or "the results")
-    units = len({c.group or f"case:{c.id}" for c in cases}) if cases else len(base_cases)
-    n = len(cases) if cases else len(base_cases)
+    judged = fresh(cases)  # a case the change was tuned on cannot say it holds up
+    units = len({c.group or f"case:{c.id}" for c in judged}) if cases else len(base_cases)
+    n = len(judged) if cases else len(base_cases)
     floor = stats.gate_floor(max(1, candidates))
     # a scores-only run has no case file: the segments are the ones its rows carry
     seg_of = ({c.id: c.segment for c in cases} if cases else
@@ -605,6 +606,9 @@ def checkup(cases: list, results: list, *, expected: Optional[list] = None,
              judge_agreement(results),
              segment_coverage(seg_of, tuple(critical), candidates),
              flakiness(results)]
+    if cases and len(judged) < len(cases):
+        lines[1]["says"] += (f". {len(cases) - len(judged)} more case(s) are marked as tuned on; "
+                             "those cannot say a change holds up, so they are not counted here")
     blocks = sum(1 for x in lines if x["kind"] == "blocker")
     lead = ("nothing blocks a verdict at this size" if not blocks else
             f"{blocks} thing{'s' if blocks > 1 else ''} block{'' if blocks > 1 else 's'} a verdict")

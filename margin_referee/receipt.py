@@ -227,6 +227,10 @@ def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_
             **({"scoring": bill} if bill else {}),
             "segments": v.get("segments") or [],
             "worseCases": v.get("worse_cases") or [],
+            # Present only when some cases were marked as tuned on: ``paired`` may then leave them out.
+            **({"tunedOn": {"cases": t["cases"], "changePoints": t["change_points"],
+                            "neverSawCases": t["never_saw"]["cases"],
+                            "decidedBy": t["decided_by"]}} if (t := v.get("tuned_on")) else {}),
             "releaseRules": release_rules(v),
             "casesDigest": cases_digest,
             "refereeVersion": __version__,

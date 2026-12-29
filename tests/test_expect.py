@@ -231,6 +231,29 @@ def test_arguments_just_under_the_bound_still_get_a_verdict(rule, answer):
     assert expect.one(case, run)["result"] == answer
 
 
+@pytest.mark.parametrize("depth,answer", [(700, "cannot tell"), (expect.ARG_DEPTH - 1, "right")])
+def test_an_end_state_is_bounded_by_the_same_count(depth, answer):
+    # Before, ``end`` went straight to ``same``: 3.11 ran out of stack near 500 levels and 3.13
+    # did not, so one log got two answers. The bound is counted, as for arguments.
+    deep = 1
+    for _ in range(depth):
+        deep = {"a": deep}
+    case = {"run_id": "a", "group": None, "must": [], "never": [], "only": [], "end": {"booking": deep}}
+    run = {"run_id": "a", "final_status": "done", "spans": [], "end_state": {"booking": deep}}
+    got = expect.one(case, run)
+    assert got["result"] == answer
+    if answer == "cannot tell":
+        assert got["cannot_tell"] == ["booking at the end: what it should be is nested too deep to compare"]
+
+
+def test_a_plain_value_against_a_deep_structure_is_wrong_without_reading_it():
+    deep = 1
+    for _ in range(100_000):   # str() of this overflows the stack on 3.11, 3.12 and 3.13
+        deep = {"a": deep}
+    assert expect.same(5, deep) is False
+    assert expect.same("x", [deep]) is False
+
+
 def test_a_log_just_under_the_depth_bound_is_read(tmp_path):
     from margin_referee import trajectory
     n = trajectory.MAX_DEPTH - 3   # the run, its spans list and the span are three levels

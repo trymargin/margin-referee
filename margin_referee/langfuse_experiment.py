@@ -253,8 +253,12 @@ def _critical(e: dict) -> bool:
     """Langfuse keeps metadata values as strings: a dataset item created with ``{"critical": True}``
     comes back from ``/api/public/experiment-items`` as ``{"critical": "true"}`` (measured on a
     self-hosted Langfuse v4, 2026-12-24). Reading only ``True`` dropped every critical segment."""
+    return _marked(e, "critical")
+
+
+def _marked(e: dict, name: str) -> bool:
     m = e["metadata"]
-    return isinstance(m, dict) and (m.get("critical") is True or m.get("critical") == "true")
+    return isinstance(m, dict) and (m.get(name) is True or m.get(name) == "true")
 
 
 def outputs(items: list) -> list:
@@ -307,6 +311,7 @@ def compare(baseline: list, candidate: list, *, scorer: str, threshold: float = 
         seg_of=_labels([*baseline, *candidate], experiments.segment_of),
         group_of=_labels([*baseline, *candidate], experiments.group_of),
         critical_cases=tuple(sorted(_labels([*baseline, *candidate], _critical))),
+        tuned_on=tuple(sorted(_labels([*baseline, *candidate], lambda e: _marked(e, "tuned")))),
         cost_missing="not_recorded", cost_missing_why="Langfuse experiment items carry no cost")
     links = project and case_links(candidate, v.get("worse_cases") or [], project, scorer,
                                    threshold)

@@ -68,6 +68,12 @@
         },
         "segments": {"type": "array"},
         "worseCases": {"type": "array"},
+        "tunedOn": {
+          "type": "object",
+          "description": "present only when the team marked cases the change was tuned on: how many, how the pass rate moved on them, how many cases the change never saw, and which set decided",
+          "properties": {"cases": {"type": "integer"}, "changePoints": {"type": ["number", "null"]},
+                         "neverSawCases": {"type": "integer"}, "decidedBy": {"type": "string"}}
+        },
         "releaseRules": {"type": ["object", "null"],
                          "description": "the release rules declared before the comparison, by SHA-256 of their canonical JSON; null when none were declared",
                          "properties": {"sha256": {"type": "string"}, "declared": {"type": "array"},

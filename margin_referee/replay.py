@@ -359,12 +359,13 @@ def verdict(res: Result, candidates: int = 1, seg_of: Optional[dict] = None,
             critical: tuple = (), weight_of: Optional[dict] = None,
             group_of: Optional[dict] = None,
             rules: Optional[rules_mod.Rules] = None, forced: bool = False,
-            max_drop: Optional[float] = None, critical_cases: tuple = ()) -> dict:
+            max_drop: Optional[float] = None, critical_cases: tuple = (),
+            tuned_on: tuple = ()) -> dict:
     """The verdict on a replay: :func:`margin_referee.decide.decide` on what the run gathered.
     ``rules`` are the release rules the run checked its answers against; ``critical_cases`` the
-    case ids the file marked critical (MAR-1778)."""
+    case ids the file marked critical (MAR-1778), ``tuned_on`` the ones the change was tuned on."""
     return decide(evidence_of(res, candidates, seg_of=seg_of, critical=critical,
-                              critical_cases=critical_cases,
+                              critical_cases=critical_cases, tuned_on=tuned_on,
                               weight_of=weight_of, group_of=group_of, rules=rules,
                               rule_fails=dict(res.rule_fails) if rules is not None else None,
                               forced=forced, max_drop=max_drop))
@@ -396,13 +397,15 @@ def case_rows(res: Result, cases: list, baseline: str, candidate: str,
     A case a side could not answer is a row with ``passed: null`` and an ``error``."""
     seg = {c.id: c.segment for c in cases}
     crit = {c.id for c in cases if c.critical}  # MAR-1778: carried so ``check`` honours it
+    tuned = {c.id for c in cases if c.tuned}
     label = {"baseline": baseline, "candidate": candidate}
 
     def row(case, side, run, passed, cost, **more):
         return {"id": case, "dataset_record_id": case, "segment": seg.get(case, ""),
                 "side": side, "model": label[side], "run": run, "passed": passed, "cost": cost,
                 "metadata": {"segment": seg.get(case, ""),
-                             **({"critical": True} if case in crit else {})}, **more}
+                             **({"critical": True} if case in crit else {}),
+                             **({"tuned": True} if case in tuned else {})}, **more}
     def said(case, side, run):
         kept = (answers or {}).get((case, side)) or []
         got = kept[run - 1] if len(kept) >= run else {}

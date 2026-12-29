@@ -306,20 +306,6 @@ def _bar(v: dict, max_drop) -> dict:
     return v
 
 
-def _size_line(v: dict) -> str:
-    """Why a too-close answer is too close, when the reason is the suite's size at this bar: how
-    many cases at these rates would read holds up. Empty for any other reason."""
-    plan, settle = v.get("plan") or {}, v.get("settle") or {}
-    if v.get("decision") != "not_enough_evidence" or v.get("unanswered") or \
-            (settle.get("gap_vs_noise") or {}).get("gap_smaller_than_noise"):
-        return ""
-    n, hold = v.get("cases"), plan.get("cases_to_hold")
-    if not n or hold is None or hold <= n:
-        return ""
-    return (f"Why too close to call: {n} cases are too few for this bar. At the rates seen here, "
-            f"about {hold} cases would read holds up ({hold - n} more)\n")
-
-
 def _next_block(v: dict) -> str:
     """What to do about a too-close answer, and the cases that changed. Printed before the answer
     line, so the answer stays the last line."""
@@ -379,7 +365,7 @@ def _report(v: dict) -> None:
                     f"{w['baseline_pass_rate']:.1%} -> {w['candidate_pass_rate']:.1%}"
                     + (f" ({w['unweighted_cases']} case(s) with no label or no traffic left out)"
                        if w["unweighted_cases"] else "") if w else "") + "\n")
-    print(_next_block(v) + _size_line(v) + said.segments_line(v) + said.cost_line(v) + bar_line + margin_line + sent + _scoring_line(v)
+    print(_next_block(v) + said.size_line(v) + said.segments_line(v) + said.tuned_line(v) + said.cost_line(v) + bar_line + margin_line + sent + _scoring_line(v)
           + _plain(v),
           file=sys.stderr)
 
@@ -510,12 +496,12 @@ def _replay_one(a, parsed, base, cand, change: str, tools, cap: float, others: i
     tried = replay.record_and_count(parsed.cases, base.label, label, record=False) + others
     md = a.max_drop_frac
     floor = stats.gate_floor(tried, stats.bar_threshold(md))
-    recorded = False
+    recorded, judged = False, cases_mod.fresh(parsed.cases)
     if not a.estimate and (a.anyway or not cases_mod.size_refusal(
-            len(parsed.cases), floor, cases_mod.units(parsed.cases), tried, md)):
+            len(judged), floor, cases_mod.units(judged), tried, md)):
         # counted before the run: an early stop is corrected for every candidate tried
         replay.record_and_count(parsed.cases, base.label, label,
-                                could_pass=cases_mod.units(parsed.cases) >= floor)
+                                could_pass=cases_mod.units(judged) >= floor)
         recorded = True
     base_chat, cand_chat = endpoints.chat_for(base), endpoints.chat_for(cand)
     answers = {} if cases_out else None
@@ -536,7 +522,7 @@ def _replay_one(a, parsed, base, cand, change: str, tools, cap: float, others: i
                        tuple(a.critical or ()), {c.id: c.weight for c in parsed.cases},
                        {c.id: c.group for c in parsed.cases if c.group}, rules=a.rules_obj,
                        forced=a.forced, max_drop=md,
-                       critical_cases=tuple(c.id for c in parsed.cases if c.critical))
+                       critical_cases=tuple(c.id for c in parsed.cases if c.critical), tuned_on=tuple(c.id for c in parsed.cases if c.tuned))
     replay.remember(res, parsed.cases, tried, md, stop_at)
     v.update(answer=ANSWER.get(v["decision"], v["decision"]))
     _bar(v, md)

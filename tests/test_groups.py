@@ -266,3 +266,28 @@ def test_the_receipt_says_the_bound_was_taken_over_groups():
     assert basis(replay.verdict(res, group_of=group_of)) == "bound over 95 groups (190 cases)"
     assert basis(replay.verdict(res)) == "bound over 190 cases"
     assert basis({}) is None  # a figure the verdict does not carry is null, never a default
+
+
+def test_the_advice_counts_groups_when_the_gate_does():
+    """2026-12-29: 108 cases in 18 groups read "18 groups ... needs about 100" and, one line on,
+    "Add about 54 more cases". More cases in the same 18 groups could never settle it."""
+    from margin_referee.said import size_line
+    from margin_referee.decide import Evidence, decide
+    ps = [(f"c{i}", float(i >= 14), float(i >= 12)) for i in range(108)]
+    v = decide(Evidence(pairs=ps, group_of={f"c{i}": f"g{i % 18}" for i in range(108)}))
+    assert v["decision"] == "not_enough_evidence"
+    assert v["settle"]["groups_now"] == 18 and v["settle"]["groups_needed"] == 100
+    assert "at least 82 more groups" in v["next"] and "more cases, then" not in v["next"]
+    assert v["plan"]["cases_to_hold"] == 600 and "(82 more)" in size_line(v)
+    alone = decide(Evidence(pairs=ps[:80]))  # no groups: the words and fields are as before
+    assert "groups_needed" not in alone["settle"] and "more cases, then" in alone["next"]
+
+
+def test_no_size_is_made_up_when_none_would_settle_it():
+    from margin_referee.decide import Evidence, decide
+    for n, lost, won in ((60, 6, 4), (150, 12, 6), (60, 3, 1)):
+        ps = [(f"c{i}", float(not lost <= i < lost + won), float(i >= lost)) for i in range(n)]
+        plain = decide(Evidence(pairs=ps))["plan"]
+        v = decide(Evidence(pairs=ps, group_of={f"c{i}": f"g{i % 18}" for i in range(n)}))
+        assert plain["cases_to_hold"] is None and v["plan"]["cases_to_hold"] is None, (n, lost)
+        assert "groups_needed" not in v["plan"] and "more groups" not in v["next"]

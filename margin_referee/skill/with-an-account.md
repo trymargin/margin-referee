@@ -296,6 +296,7 @@ Servers: `https://trymargin.io/api/mcp` (your project's key; add `?tools=core` f
 
 ## In the short list
 
+- `margin_help`: **What does Margin cost, what would a run cost us, and which tool do I call?** You are unsure, or before you ask your owner to approve model spend. Works with no key.
 - `margin_jobs`: **Which job spends the money?** The bill grew, or before deciding which job deserves a test. Needs calls to be measured first.
 - `margin_optimize`: **What could we try next to spend less or do better?** Calls are measured and your owner asked about cost. Every line says measured, detected, prior or untested; only `measured` has a verdict.
 - `margin_faceoff_status`: **What did the test say, and is a merged change still holding?** After a queued test, and weekly while a merged change is being watched.

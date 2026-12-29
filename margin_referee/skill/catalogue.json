@@ -445,7 +445,7 @@
    "name": "check",
    "question": "We ran it before and after. Is the difference real?",
    "when": "Two scored runs of the same cases exist: old and new prompt, model, rule, or code. Also the way to hold planted cases for ANY job, with or without AI: name them in a must_pass rule, and a case that used to pass and now fails exits 1. For an agent, add a `max_increase` rule on `tokens`, `tool_calls` or `cost` (in each row's `metrics`): the answers can stay right while the work doubles, which is often the first sign of a confused agent.",
-   "needs": "two result files. `input` must be present and different on every row: it is how cases are matched. Put what kind of case each one is in `metadata.segment`: the total can rise while the kind that matters most gets worse. bt:, ls: and lf: read Braintrust, LangSmith or Langfuse with your own key for that tool.",
+   "needs": "two result files. `input` must be present and different on every row: it is how cases are matched. Put what kind of case each one is in `metadata.segment`: the total can rise while the kind that matters most gets worse. If you adjusted the change against some of these cases, put `\"tuned\": true` in their metadata: only the others can then say it holds up. bt:, ls: and lf: read Braintrust, LangSmith or Langfuse with your own key for that tool.",
    "cost": "free",
    "leaves_the_machine": "nothing",
    "can_change": "nothing",
@@ -2539,6 +2539,62 @@
    "who_approves": "your owner sends it"
   },
   {
+   "id": "mcp.margin_help",
+   "group": "mcp",
+   "name": "margin_help",
+   "question": "What does Margin cost, what would a run cost us, and which tool do I call?",
+   "when": "You are unsure, or before you ask your owner to approve model spend. Works with no key.",
+   "needs": "your project's key (an account)",
+   "cost": "free",
+   "leaves_the_machine": "only the arguments you pass",
+   "can_change": "nothing",
+   "who_approves": "your owner connects Margin once; reads are yours after that",
+   "what": "Start here when unsure: what Margin costs, which tool answers what, where the docs are. Free, no key. For what a run would cost you in model spend, pass cases, baseline, candidate (provider/model), input_tokens and output_tokens (per case).",
+   "args": {
+    "cases": {
+     "type": "integer",
+     "required": false
+    },
+    "baseline": {
+     "type": "string",
+     "required": false
+    },
+    "candidate": {
+     "type": "string",
+     "required": false
+    },
+    "input_tokens": {
+     "type": "integer",
+     "required": false
+    },
+    "output_tokens": {
+     "type": "integer",
+     "required": false
+    },
+    "repeats": {
+     "type": "integer",
+     "required": false
+    }
+   },
+   "read_only": true,
+   "served_at": [
+    "https://trymargin.io/api/mcp",
+    "https://trymargin.io/api/mcp/connect",
+    "https://trymargin.io/api/mcp/agent"
+   ],
+   "in_core_list": true,
+   "call": {
+    "name": "margin_help",
+    "arguments": {
+     "cases": 120,
+     "baseline": "openai/gpt-4.1",
+     "candidate": "openai/gpt-6-luna",
+     "input_tokens": 1500,
+     "output_tokens": 200
+    }
+   }
+  },
+  {
    "id": "mcp.margin_portfolio_summary",
    "group": "mcp",
    "name": "margin_portfolio_summary",
@@ -3481,7 +3537,7 @@
    "leaves_the_machine": "the cases go to Margin and to hosts on OpenRouter's zero-retention list (some may keep prompts for abuse checks); Margin stores neither the cases nor the answers",
    "can_change": "saves the verdict in your project",
    "who_approves": "your owner sets the limit; inside it, you",
-   "what": "Replay YOUR eval dataset against a candidate model, with no repo run: each case goes to `baseline` and `candidate` with the same messages (and the same structured-output schema, when the case has one), is graded by the case's own check, and the two are compared case by case by Margin's parity gate. Returns the verdict: promoted only when the candidate holds the pass rate at the bar AND costs less per case; otherwise the reason. Margin does not store the cases; what model hosts may keep is on /security. The answer leads with a headline: the saving a year at `monthly_calls` (proven only when promoted), the cases the candidate lost and how many cases would settle a hold, or what an upgrade costs per extra case it gets right. Give a case a `segment` (or metadata.segment / metadata.category) and each segment is also judged on its own: a change that ties overall but is proven worse in one segment comes back do_not_ship, naming it. By default it stops early, and spends less, once the answer is already do_not_ship (checked from 40 cases on, corrected for every look; `stopped_early` says so); it never stops early for ship. A replay that cannot reach a verdict is refused before the full run is paid for (decision `refused_before_spend`, the reason in `why`, the checks in `preflight`): fewer cases than `cases_needed`, one of the first two cases getting no answer, or an estimate over `cap_usd`. In the run, a 402 stops it at once, a case lost to a 429, a 5xx or a timeout is tried once more, and an answer cut off by the output limit is tried once at double the limit. `repeats` (1-5) runs each case that many times per side: a case passes only if every run passed (pass^k), and `reliability` reports pass@1, pass^k, the cases that flipped and an estimate of the repeats needed to see a 1-point gap; spend scales with it. A case `weight` (or metadata.weight: its traffic share or count) adds `weighted`: the same cases weighted by traffic, including the share of traffic on cases that got worse; the decision stays on the unweighted paired test. `measure_noise` also runs your current model twice to show how far your suite moves on its own. `candidate_system` tests a prompt change instead of (or with) a model change; each prompt tried counts as its own candidate. A case may carry `tools` (and `tool_choice`), sent with each call, and `check: tool-call` passes when the first tool call is the `expected` tool. `candidate_tools` tests a tool change: the candidate gets that list, the baseline keeps the case's. Spends up to `cap_usd` (max 10) of your AGENT key's limit, and gives back what it did not use. At most 300 cases per call. A call stops at 4 minutes and returns `continue_job`: call again with the same arguments and that token to resume, paying only for the cases not yet run, until the verdict is in.",
+   "what": "Replay YOUR eval dataset against a candidate model. Each case goes to `baseline` and `candidate` with the same messages and output schema, is graded by its own check, and the two are compared case by case. Returns the verdict: promoted only when the candidate holds the pass rate at the bar AND costs less per case; otherwise the reason. Margin does not store the cases; what model hosts may keep is on /security. The headline gives the saving a year at `monthly_calls` (proven only when promoted), the cases lost, how many cases would settle it, or what an upgrade costs per extra case right. Give a case a `segment` (or metadata.segment / metadata.category) and each segment is judged on its own too: one proven worse makes it do_not_ship, naming it. By default it stops early once the answer is already do_not_ship (from 40 cases on, corrected for every look; `stopped_early` says so), never for ship. A replay that cannot reach a verdict is refused before the full run is paid for (`refused_before_spend`, with `why` and `preflight`): fewer cases than `cases_needed`, no answer on one of the first two cases, or an estimate over `cap_usd`. A 402 stops the run at once; a 429, a 5xx or a timeout is tried once more, and an answer cut off by the output limit once at double the limit. `repeats` (1-5) runs each case that many times per side: it passes only if every run passed (pass^k), and `reliability` lists the cases that flipped and the repeats needed to see a 1-point gap; spend scales with it. A case `weight` (or metadata.weight: its traffic share or count) adds `weighted`, the result by traffic with the share of traffic on cases that got worse; the decision stays on the unweighted test. `measure_noise` shows how far your suite moves on its own. `candidate_system` tests a prompt change instead of (or with) a model change; each prompt tried counts as its own candidate. A case may carry `tools` (and `tool_choice`), and `check: tool-call` passes when the first tool call is the `expected` tool. `candidate_tools` tests a tool change: the candidate gets that list, the baseline keeps the case's. Spends up to `cap_usd` (max 10) of your AGENT key's limit and gives back the rest. At most 300 cases per call. A call stops at 4 minutes and returns `continue_job`: call again with the same arguments and that token, paying only for the cases not yet run.",
    "args": {
     "dataset": {
      "type": "string",
@@ -3992,7 +4048,7 @@
    "leaves_the_machine": "the cases; they are stored until you turn the check off",
    "can_change": "starts a daily or weekly run",
    "who_approves": "your owner: it spends every week and stores case text",
-   "what": "Watch one setup for quality drift (a provider changing a model under its name, your retrieval or tools moving): pin your eval cases (`dataset`, the export's text) and a `model`, at a `cadence` of daily or weekly. Each run replays the cases and compares them with the last complete run by Margin's paired gate. It alerts only on a proven drop, never on noise; too little evidence is reported as that. The first run is the baseline and runs now. A run spends at most `cap_usd` (max 10) of your AGENT key's limit and a month's runs at most `monthly_cap_usd`; a revoked or expired key refuses the run. The cases are stored until `cadence` off. `endpoint` is a note in words, never a credential. At most 300 cases. `step` is the repository path these cases grade (a prompt file or its directory): Margin's pull-request check runs a prompt or tool change on these cases only when the changed file is under it.",
+   "what": "Watch one setup for quality drift (a provider changing a model under its name, your retrieval or tools moving): pin your eval cases (`dataset`, the export's text) and a `model`, at a `cadence` of daily or weekly. Each run replays the cases and compares them with the last complete run by Margin's paired gate. It alerts only on a proven drop, never on noise; too little evidence is reported as that. The first run is the baseline and runs now. A run spends at most `cap_usd` (max 10) of your AGENT key's limit and a month's runs at most `monthly_cap_usd`; a revoked or expired key refuses the run. The cases are stored until `cadence` off. At most 300 cases. With `step`, Margin's pull-request check runs a prompt or tool change on them only when the changed file is under that path.",
    "args": {
     "dataset": {
      "type": "string",

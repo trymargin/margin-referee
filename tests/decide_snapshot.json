@@ -522,7 +522,7 @@
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 1,
-  "next": "Add about 1 more cases, then run it again. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
+  "next": "Add cases from at least 50 more groups, then run it again: these 250 cases come from 50, and cases from one group count once. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -544,12 +544,14 @@
     "z": 1.645
    },
    "cases_now": 250,
-   "cases_to_hold": 250,
+   "cases_to_hold": 500,
    "cases_to_show_worse": null,
    "estimate": true,
+   "groups_needed": 100,
+   "groups_now": 50,
    "repeats": null,
    "repeats_note": "one run per case: run-to-run noise was not measured, so no repeat count is estimated",
-   "summary": "estimated under stated assumptions: at the observed rates the 250 cases are enough to show it holds at the bar; the size is not what is missing (see why)"
+   "summary": "estimated under stated assumptions: the gate counts groups, and these 250 cases come from 50: it needs cases from at least 100 groups (50 more)"
   },
   "preflight": null,
   "promoted": false,
@@ -576,8 +578,10 @@
   "segments": [],
   "settle": {
    "cases_now": 250,
-   "cases_to_hold": 250,
-   "cases_to_show_worse": null
+   "cases_to_hold": 500,
+   "cases_to_show_worse": null,
+   "groups_needed": 100,
+   "groups_now": 50
   },
   "spend_usd": 0.0,
   "stopped": "",
@@ -1608,12 +1612,14 @@
     "z": 1.645
    },
    "cases_now": 95,
-   "cases_to_hold": 100,
+   "cases_to_hold": 500,
    "cases_to_show_worse": null,
    "estimate": true,
+   "groups_needed": 100,
+   "groups_now": 19,
    "repeats": null,
    "repeats_note": "one run per case: run-to-run noise was not measured, so no repeat count is estimated",
-   "summary": "estimated under stated assumptions: about 100 cases at the observed rates would show it holds at the bar (5 more than the 95 run)"
+   "summary": "estimated under stated assumptions: the gate counts groups, and these 95 cases come from 19: it needs cases from at least 100 groups (81 more)"
   },
   "preflight": null,
   "promoted": false,
@@ -1640,8 +1646,10 @@
   "segments": [],
   "settle": {
    "cases_now": 95,
-   "cases_to_hold": 100,
-   "cases_to_show_worse": null
+   "cases_to_hold": 500,
+   "cases_to_show_worse": null,
+   "groups_needed": 100,
+   "groups_now": 19
   },
   "spend_usd": 0.0,
   "stopped": "",
@@ -2053,7 +2061,7 @@
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 0,
-  "next": "Add about 1 more cases, then run it again. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
+  "next": "Add cases from at least 76 more groups, then run it again: these 120 cases come from 24, and cases from one group count once. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -2075,12 +2083,14 @@
     "z": 1.645
    },
    "cases_now": 120,
-   "cases_to_hold": 120,
+   "cases_to_hold": 500,
    "cases_to_show_worse": null,
    "estimate": true,
+   "groups_needed": 100,
+   "groups_now": 24,
    "repeats": null,
    "repeats_note": "one run per case: run-to-run noise was not measured, so no repeat count is estimated",
-   "summary": "estimated under stated assumptions: at the observed rates the 120 cases are enough to show it holds at the bar; the size is not what is missing (see why)"
+   "summary": "estimated under stated assumptions: the gate counts groups, and these 120 cases come from 24: it needs cases from at least 100 groups (76 more)"
   },
   "preflight": null,
   "promoted": false,
@@ -2124,8 +2134,10 @@
   ],
   "settle": {
    "cases_now": 120,
-   "cases_to_hold": 120,
-   "cases_to_show_worse": null
+   "cases_to_hold": 500,
+   "cases_to_show_worse": null,
+   "groups_needed": 100,
+   "groups_now": 24
   },
   "spend_usd": 0.0,
   "stopped": "",
@@ -2596,12 +2608,14 @@
     "z": 2.128
    },
    "cases_now": 120,
-   "cases_to_hold": 157,
+   "cases_to_hold": 735,
    "cases_to_show_worse": null,
    "estimate": true,
+   "groups_needed": 147,
+   "groups_now": 24,
    "repeats": null,
    "repeats_note": "one run per case: run-to-run noise was not measured, so no repeat count is estimated",
-   "summary": "estimated under stated assumptions: about 157 cases at the observed rates would show it holds at the bar (37 more than the 120 run)"
+   "summary": "estimated under stated assumptions: the gate counts groups, and these 120 cases come from 24: it needs cases from at least 147 groups (123 more)"
   },
   "preflight": null,
   "promoted": false,
@@ -2628,8 +2642,10 @@
   "segments": [],
   "settle": {
    "cases_now": 120,
-   "cases_to_hold": 157,
-   "cases_to_show_worse": null
+   "cases_to_hold": 735,
+   "cases_to_show_worse": null,
+   "groups_needed": 147,
+   "groups_now": 24
   },
   "spend_usd": 0.0,
   "stopped": "",
@@ -3102,7 +3118,7 @@
   "decision": "not_enough_evidence",
   "judge_false_pass_rate": 0.0,
   "lost": 0,
-  "next": "Add about 1 more cases, then run it again. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
+  "next": "Add cases from at least 67 more groups, then run it again: these 400 cases come from 80, and cases from one group count once. Until then, there is no evidence either way. Nothing here shows the change is better or worse. If the switch is optional, keeping what you use today is the safe default.",
   "plan": {
    "assumptions": {
     "bar": "the candidate keeps at least 97% of the baseline's pass rate",
@@ -3124,12 +3140,14 @@
     "z": 2.128
    },
    "cases_now": 400,
-   "cases_to_hold": 400,
+   "cases_to_hold": 735,
    "cases_to_show_worse": null,
    "estimate": true,
+   "groups_needed": 147,
+   "groups_now": 80,
    "repeats": null,
    "repeats_note": "one run per case: run-to-run noise was not measured, so no repeat count is estimated",
-   "summary": "estimated under stated assumptions: at the observed rates the 400 cases are enough to show it holds at the bar; the size is not what is missing (see why)"
+   "summary": "estimated under stated assumptions: the gate counts groups, and these 400 cases come from 80: it needs cases from at least 147 groups (67 more)"
   },
   "preflight": null,
   "promoted": false,
@@ -3156,8 +3174,10 @@
   "segments": [],
   "settle": {
    "cases_now": 400,
-   "cases_to_hold": 400,
-   "cases_to_show_worse": null
+   "cases_to_hold": 735,
+   "cases_to_show_worse": null,
+   "groups_needed": 147,
+   "groups_now": 80
   },
   "spend_usd": 0.0,
   "stopped": "",
