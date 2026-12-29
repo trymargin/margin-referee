@@ -34,6 +34,12 @@ what leaves the machine, and what the agent must ask its owner.
 | Did our agent do what it claims it did? | Did the run do what it says it did? |
 | I need proof to show somebody | A receipt for the verdict |
 
+A call that failed is not a wrong answer. When failing cases look like calls that never answered, `check`
+says so before its answer (from 0.1.81): no answer in the row, and an error recorded, no tokens back, or
+answers saved for the other rows. It never changes the answer, because a timeout can be your network or
+a model you should not switch to. It reads JSONL, spreadsheets and Braintrust exports; the readers for other
+tools do not give this warning.
+
 A new model, prompt or tool can pass your evals and still break a customer, and two scores side by
 side cannot tell a real change from noise. Eval platforms now label their own compares better or
 worse; this is a second opinion from a tool that sells no model and no eval platform, with its method
@@ -1207,6 +1213,9 @@ Or one file per run:
 ```
 margin-referee check before.json after.json --source promptfoo
 ```
+
+From 0.1.81 you can leave `--source` out when both files are promptfoo, Inspect or DeepEval results, or both
+are Harbor job folders: `check` recognizes them by their shape and says which one it read.
 
 A provider is named by its label, else its id. A file holding several providers needs the side's
 provider named; the error lists the ones in the file. `--scorer` and `--rules` are refused here:

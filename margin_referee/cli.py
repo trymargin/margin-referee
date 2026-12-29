@@ -367,7 +367,7 @@ def _report(v: dict) -> None:
                     f"{w['baseline_pass_rate']:.1%} -> {w['candidate_pass_rate']:.1%}"
                     + (f" ({w['unweighted_cases']} case(s) with no label or no traffic left out)"
                        if w["unweighted_cases"] else "") if w else "") + "\n")
-    print(_next_block(v) + said.size_line(v) + said.segments_line(v) + said.tuned_line(v) + said.cost_line(v) + bar_line + margin_line + sent + _scoring_line(v)
+    print(_next_block(v) + said.failed_line(v) + said.size_line(v) + said.segments_line(v) + said.tuned_line(v) + said.cost_line(v) + bar_line + margin_line + sent + _scoring_line(v)
           + _plain(v),
           file=sys.stderr)
 
@@ -641,6 +641,12 @@ def _second_judge(a, kw: dict, md, pf: bool, v: dict) -> dict:
 
 def _check(a) -> int:
     md = _max_drop(a)
+    from margin_referee import experiments
+    if not a.source and (found := experiments.written_by(a.baseline)) \
+            and found == experiments.written_by(a.candidate or a.baseline):
+        a.source = found
+        print(f"Reading {'both files' if a.candidate else 'the file'} as {found} results (--source {found})", file=sys.stderr)
+    a.source = a.source or "braintrust"
     pf = a.source == "promptfoo"
     if pf and (a.scorer or a.rules):
         raise SystemExit("--source promptfoo reads pass or fail from promptfoo's own success "
@@ -650,7 +656,7 @@ def _check(a) -> int:
         raise SystemExit("--baseline-provider and --candidate-provider pick rows from promptfoo "
                          "results: use them with --source promptfoo")
     if not pf and a.source != "deepeval" and not a.scorer:
-        raise SystemExit("check needs --scorer: the score that decides pass or fail")
+        raise SystemExit("check needs --scorer: the score that decides pass or fail (promptfoo results: --source promptfoo instead)")
     given, a.threshold = a.threshold, 1.0 if a.threshold is None else a.threshold
     a.sheets = a.read_as = None
     a.marked = given is not None
@@ -1211,7 +1217,7 @@ def main(argv=None) -> int:
     c.add_argument("--source", choices=("braintrust", "langsmith", "inspect", "mlflow",
                                         "promptfoo", "deepeval", "datadog", "langfuse",
                                         "harbor", "openai-evals", "benchrouter"),
-                   default="braintrust",
+                   default="",  # recognized from the files, else braintrust
                    help="what an exported FILE holds (ls:, bt: and lf: say so themselves): inspect "
                         "is an Inspect .eval or .json log; mlflow is a results table "
                         "(mlflow.genai.evaluate result_df or search_traces as JSON, or "

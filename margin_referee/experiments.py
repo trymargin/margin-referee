@@ -16,9 +16,12 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import os
+import pathlib
 import urllib.parse
 import urllib.request
+import zipfile
 from typing import Iterable, Optional
 
 from margin_referee import flags, labels as labels_mod, rules as rules_mod, scoring
@@ -369,7 +372,65 @@ def judge(b: dict, c: dict, *, reasons: Optional[dict] = None, cost_missing: str
     return v
 
 
-def compare(baseline: list[dict], candidate: list[dict], *, scorer: str, threshold: float = 1.0,
+#: Where exports keep the model's answer, and text that is a provider's error and not an answer.
+_ANSWER_KEYS = ("output", "response", "completion", "text", "answer", "content", "result", "generated_text",
+                "messages", "tool_calls")
+_ERROR_TEXT = re.compile(r"\s*(error:|exception:|traceback \(|http(error)?[ :]*[45]\d\d\b"
+                         r"|(429|50[0234])[ :-]+(too many|internal|bad gateway|service|gateway)"
+                         r"|(request |read |connection )?time(d )?out[.!]?\s*$|rate.?limit(ed)?\b.{0,40}$)", re.I)
+
+
+def call_failed(e: dict, saved: bool = False) -> str:
+    """Why a scored row looks like a call that never answered, or "". A row that holds an answer is
+    never one, whatever else it records; an empty answer the model spent tokens on is an answer.
+    ``saved``: the other rows of this run keep their answers, so a missing one says something."""
+    m = e.get("metrics") if isinstance(e.get("metrics"), dict) else {}
+    spent = m.get("completion_tokens")
+    none_back = isinstance(spent, (int, float)) and not isinstance(spent, bool) and spent == 0
+    answer = [e[k] for k in _ANSWER_KEYS if e.get(k) not in (None, "", [], {})]
+    if answer:
+        return ("no tokens came back" if none_back and len(answer) == 1 and isinstance(answer[0], str)
+                and _ERROR_TEXT.match(answer[0]) else "")
+    err = e.get("error")
+    if (isinstance(err, str) and err.strip().lower() not in ("", "none", "null", "false", "nan")
+            or isinstance(err, dict) and err):
+        return "the row records an error"
+    if none_back:
+        return "no tokens came back"
+    return "no answer was saved" if saved and not spent else ""
+
+
+def failed_calls(sides: dict, scorer: str, threshold: float) -> dict:
+    """``{side: {case key: why}}`` for the cases that failed their check only on calls that seem never
+    to have answered. We published 47 of these as wrong answers ourselves (2026-12-29)."""
+    out: dict = {}
+    for side, rows in sides.items():
+        rows = _roots(rows)
+        saved = sum(any(e.get(k) not in (None, "", [], {}) for k in _ANSWER_KEYS) for e in rows) * 2 > len(rows)
+        fails: dict = {}
+        for e in rows:
+            s = _score(e, scorer)
+            if s is not None and s < threshold:
+                fails.setdefault(_key(e), []).append(call_failed(e, saved))
+        if found := {k: whys[0] for k, whys in fails.items() if all(whys)}:  # one real wrong answer keeps it
+            out[side] = found
+    return out
+
+
+def compare(baseline: list[dict], candidate: list[dict], **kw) -> dict:
+    """:func:`_compare`, plus ``failed_calls`` when some failing cases look like calls that never
+    answered. Said, never acted on: such a failure can be ours or the model's, and only a person knows."""
+    v = _compare(baseline, candidate, **kw)
+    found = failed_calls({"baseline": baseline, "candidate": candidate}, kw["scorer"], kw.get("threshold", 1.0))
+    if found and not v.get("nothing_scored"):
+        scored = {"baseline": baseline, "candidate": candidate}
+        v["failed_calls"] = {side: {"cases": len(x), "of": sum(
+            p == 0.0 for p, _ in cases(scored[side], kw["scorer"], kw.get("threshold", 1.0))[0].values()), "why": sorted(set(x.values())), "first": sorted(x)[:10]}
+                             for side, x in found.items()}
+    return v
+
+
+def _compare(baseline: list[dict], candidate: list[dict], *, scorer: str, threshold: float = 1.0,
             candidates: int = 1, critical: tuple = (), stopped: str = "",
             rules=None, judge_false_pass_rate: float = 0.0,
             max_drop=None, flagged=None, labels=None) -> dict:
@@ -429,6 +490,36 @@ def load(source: str, api_key: Optional[str] = None) -> list[dict]:
         return fetch(source[3:], key)
     with open(source) as f:
         return parse_events(f.read())
+
+
+def written_by(path: Optional[str]) -> str:
+    """The ``--source`` a results file names by its own shape, or "" when it could be anything.
+    Only shapes no other reader shares: a wrong guess would be worse than none."""
+    if not path or path.startswith(("bt:", "ls:", "lf:")):
+        return ""
+    if os.path.isdir(path):
+        return "harbor" if any(f.name == "result.json" for f in pathlib.Path(path).glob("*/result.json")) else ""
+    if not os.path.isfile(path):  # a pipe can be read once, and the reader needs it
+        return ""
+    if zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path) as z:
+            return "inspect" if {"header.json", "_journal/start.json"} & set(z.namelist()) else ""
+    try:
+        with open(path) as f:
+            if f.read(64).lstrip()[:1] != "{":
+                return ""  # a list of rows is any tool's: no second read of a large file
+            f.seek(0)
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(doc, dict) or "events" in doc or "scores" in doc:
+        return ""
+    if isinstance(doc.get("results"), dict) and isinstance(doc["results"].get("results"), list):
+        return "promptfoo"
+    if isinstance(doc.get("eval"), dict) and isinstance(doc.get("samples"), list):
+        return "inspect"
+    run = doc["testRunData"] if isinstance(doc.get("testRunData"), dict) else doc
+    return "deepeval" if isinstance(run.get("testCases"), list) else ""
 
 
 def promptfoo_side(text: str, provider: Optional[str], name: str) -> tuple:

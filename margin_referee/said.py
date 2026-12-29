@@ -55,3 +55,15 @@ def size_line(v: dict) -> str:
         return f"Why too close to call: {plan['summary'].split(': ', 1)[1]}\n"
     return (f"Why too close to call: {n} cases are too few for this bar. At the rates seen here, "
             f"about {hold} cases would read holds up ({hold - n} more)\n")
+
+
+def failed_line(v: dict) -> str:
+    """Before the answer: some failing cases look like calls that never answered."""
+    out = ""
+    for side, f in (v.get("failed_calls") or {}).items():
+        n, one = f["cases"], f["cases"] == 1
+        out += (f"Check first: {n} of the {f['of']} cases the {side} failed look{'s' if one else ''} like a call that never answered "
+                f"({'; '.join(f['why'])}): {', '.join(f['first'][:3])}{' and more' if n > 3 else ''}. If that was your "
+                f"key, network or limit, run {'it' if one else 'them'} again: the result below counts {'it as a wrong answer' if one else 'them as wrong answers'}. "
+                "If the model or its host fails like that, it is a real reason not to use it.\n")
+    return out

@@ -247,9 +247,14 @@ def test_promptfoo_refuses_what_it_cannot_read_honestly(tmp_path):
     for argv, says in (
             (["check", str(f), "--source", "promptfoo"], "name each side's provider"),
             (["check", str(f), "--source", "promptfoo", "--scorer", "x"], "drop --scorer"),
-            (["check", str(f), str(f), "--baseline-provider", "a"], "--source promptfoo"),
-            (["check", str(f)], "--scorer"),
-            (["check", str(f), "--scorer", "x"], "two experiments")):
+            # recognized as promptfoo without --source, and refused for the reason that applies
+            (["check", str(f), str(f), "--baseline-provider", "a"], "name each side's provider"),
+            (["check", str(f)], "name each side's provider"),
+            (["check", str(f), "--scorer", "x"], "drop --scorer"),
+            # and named as another tool, it is read as that tool
+            (["check", str(f), str(f), "--baseline-provider", "a", "--source", "braintrust"], "--source promptfoo"),
+            (["check", str(f), "--source", "braintrust"], "--scorer"),
+            (["check", str(f), "--scorer", "x", "--source", "braintrust"], "two experiments")):
         with pytest.raises(SystemExit) as e:
             cli.main(argv)
         assert says in str(e.value), argv
