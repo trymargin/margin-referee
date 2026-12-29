@@ -34,10 +34,9 @@ from __future__ import annotations
 
 import json
 import math
-import pathlib
 from typing import Optional
 
-from margin_referee import experiments, scoring
+from margin_referee import experiments, files, scoring
 
 
 def _get(d: dict, camel: str, snake: str):
@@ -72,7 +71,7 @@ def parse(text: str, name: str = "the file") -> list:
 
 
 def load(path: str) -> list:
-    return parse(pathlib.Path(path).read_text(), path)
+    return parse(files.text(path), path)
 
 
 def metrics(case: dict, name: str) -> dict:

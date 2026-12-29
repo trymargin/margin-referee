@@ -30,7 +30,7 @@ import math
 import pathlib
 from typing import Optional
 
-from margin_referee import scoring
+from margin_referee import files, scoring
 from margin_referee.decide import Evidence, decide
 
 _COST_KEYS = ("costUsd", "cost_usd", "totalCostUsd", "agentCostUsd")
@@ -46,7 +46,7 @@ def load_runs(root: str) -> list[dict]:
         if not revs:
             continue
         try:
-            rec = json.loads(revs[-1].read_text())
+            rec = json.loads(files.text(revs[-1]))
         except (OSError, ValueError):
             continue
         if (isinstance(rec, dict) and rec.get("state") == "complete"

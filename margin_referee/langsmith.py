@@ -62,7 +62,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable, Optional
 
-from margin_referee import experiments, scoring
+from margin_referee import experiments, files, scoring
 
 API = "https://api.smith.langchain.com"
 PAGE = 100  # the most GET /api/v1/feedback and /api/v1/examples return per page
@@ -417,8 +417,7 @@ def load(source: str, api_key: Optional[str] = None) -> dict:
             return fetch(source[3:], _http(base, api_key), ui=ui_host(base))
         except ValueError as exc:
             raise SystemExit(str(exc))
-    with open(source) as f:
-        return parse(f.read())
+    return parse(files.text(source))
 
 
 def _demo() -> None:

@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import pathlib
 import re
 import shlex
 import time
@@ -36,7 +35,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from typing import Any, Iterator
 
-from margin_referee import breaks
+from margin_referee import breaks, files
 
 #: What a person would see. The first three tell them something; the last two do not.
 TOLD = ("warned", "stopped", "left out")
@@ -493,7 +492,7 @@ def one(spec: dict, *, last: str | None = None, only: str | None = None, generat
         raise ValueError("it has no command to run")
     name, command = spec["name"], spec["run"]
     def read(k):
-        return pathlib.Path(spec[k]).read_text()
+        return files.text(spec[k])
     def again(file):
         # never the command itself: it may hold a key, and this line is printed and saved
         return (shlex.join(["margin-referee", "job", name, file]) + " "

@@ -3,10 +3,9 @@ from __future__ import annotations
 
 import argparse
 import json
-import pathlib
 import sys
 
-from margin_referee import breaks, job
+from margin_referee import breaks, files, job
 
 #: The smallest command `job --run` can use, for a job that takes a list of rows.
 RUNNER = '''
@@ -38,12 +37,12 @@ def break_(a) -> int:
     file or the grader could not be used, no saved answer passes as it is, or some broken answers
     came back without a verdict and none slipped past."""
     try:
-        rows = breaks.load(pathlib.Path(a.answers).read_text())
+        rows = breaks.load(files.text(a.answers))
         r = breaks.report(rows, a.grader,
                           plant=a.plant, ignore=a.ignore, timeout=a.timeout)
         if a.accepted:
             r["against_accepted"] = breaks.against(r, rows, [
-                x.strip() for x in pathlib.Path(a.accepted).read_text(encoding="utf-8-sig").splitlines()
+                x.strip() for x in files.text(a.accepted).splitlines()
                 if x.strip() and not x.startswith("#")])
     except (OSError, ValueError) as e:
         print(f"break: {e}", file=sys.stderr)
@@ -65,13 +64,13 @@ def job_(a) -> int:
             raise ValueError("--timeout must be more than 0 seconds and less than a day")
         if a.only is not None and (a.against or a.accepted or a.proposed):
             raise ValueError("--only replays one case; it takes no --against, --accepted or --proposed")
-        last = pathlib.Path(a.against).read_text() if a.against else None
+        last = files.text(a.against) if a.against else None
         spec = dict(name=a.name, cases=a.cases, run=a.run, accepted=a.accepted, proposed=a.proposed)
         if a.jobs:
             # a replay may name the file, so that a proposed case can be replayed too
             if a.cases and a.only is None or a.run or a.accepted or a.proposed:
                 raise ValueError("with --jobs, the files and the command come from the jobs file")
-            listed = job.jobs(pathlib.Path(a.jobs).read_text())
+            listed = job.jobs(files.text(a.jobs))
             if a.name is None:
                 if a.only is not None:
                     raise ValueError("--only needs the job's name")

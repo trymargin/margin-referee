@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import json
 
-from margin_referee import experiments, scoring
+from margin_referee import experiments, files, scoring
 
 OUTCOME, SCORE = "outcome", "score"
 _FAIL = {"assertion_failure", "fail", "failed", "false"}
@@ -55,8 +55,7 @@ def parse(text: str) -> dict:
 
 
 def load(path: str) -> dict:
-    with open(path, encoding="utf-8") as f:
-        return parse(f.read())
+    return parse(files.text(path))
 
 
 def _outcome(row: dict, scorer: str, threshold: float):

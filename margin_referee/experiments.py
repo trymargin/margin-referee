@@ -24,7 +24,7 @@ import urllib.request
 import zipfile
 from typing import Iterable, Optional
 
-from margin_referee import flags, labels as labels_mod, rules as rules_mod, scoring
+from margin_referee import files, flags, labels as labels_mod, rules as rules_mod, scoring
 from margin_referee.decide import MIN_SEGMENT_CASES, OPTIONAL_NEXT, Evidence, decide
 
 API = "https://api.braintrust.dev"
@@ -488,8 +488,11 @@ def load(source: str, api_key: Optional[str] = None) -> list[dict]:
         if not key:
             raise SystemExit("set BRAINTRUST_API_KEY (a read-only key) to read bt:<experiment id>")
         return fetch(source[3:], key)
-    with open(source) as f:
-        return parse_events(f.read())
+    rows = parse_events(files.text(source))
+    if not rows and (found := written_by(source)):  # not "no case ran on both models"
+        raise ValueError(f"{source} holds {found} results, not rows of named scores"
+                         f": `check` reads it with --source {found}")
+    return rows
 
 
 def written_by(path: Optional[str]) -> str:
@@ -505,11 +508,10 @@ def written_by(path: Optional[str]) -> str:
         with zipfile.ZipFile(path) as z:
             return "inspect" if {"header.json", "_journal/start.json"} & set(z.namelist()) else ""
     try:
-        with open(path) as f:
-            if f.read(64).lstrip()[:1] != "{":
+        with open(path, "rb") as f:
+            if f.read(200).lstrip(b"\xef\xbb\xbf\xff\xfe\x00 \t\r\n")[:1] != b"{":
                 return ""  # a list of rows is any tool's: no second read of a large file
-            f.seek(0)
-            doc = json.load(f)
+        doc = json.loads(files.text(path))
     except (OSError, ValueError):
         return ""
     if not isinstance(doc, dict) or "events" in doc or "scores" in doc:

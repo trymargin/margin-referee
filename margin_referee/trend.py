@@ -19,9 +19,12 @@ the pass rate the dashboard shows.
 from __future__ import annotations
 
 import csv
+import io
 import json
 import math
 from collections import defaultdict
+
+from margin_referee import files
 
 ALPHA = 0.05
 DATE_KEYS = ("date", "day", "ts", "timestamp", "created_at")
@@ -72,16 +75,15 @@ def read(path: str, threshold: float = 1.0, source: str = "results", scorer: str
     """{day: [passes, runs]}; rows with no day or no result are skipped, and rows labelled with
     an ``abstain_values`` label are counted in ``.abstained`` instead. ``source="langfuse"``
     reads a scores export (a JSON list, ``{"data": [...]}`` pages, or JSONL)."""
-    with open(path, newline="") as fh:
-        if path.endswith(".csv"):
-            rows = list(csv.DictReader(fh))
-        else:
-            text = fh.read()
-            try:
-                doc = json.loads(text)
-                rows = (doc.get("data", [doc]) if isinstance(doc, dict) else doc)
-            except json.JSONDecodeError:
-                rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+    text = files.text(path)
+    if path.endswith(".csv"):
+        rows = list(csv.DictReader(io.StringIO(text, newline="")))
+    else:
+        try:
+            doc = json.loads(text)
+            rows = (doc.get("data", [doc]) if isinstance(doc, dict) else doc)
+        except json.JSONDecodeError:
+            rows = [json.loads(line) for line in text.splitlines() if line.strip()]
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
         raise ValueError(f"{path} holds no rows: expected a list of objects, one per result")
     if source == "langfuse":

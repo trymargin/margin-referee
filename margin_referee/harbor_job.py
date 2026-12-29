@@ -38,7 +38,7 @@ import math
 import pathlib
 from typing import Optional
 
-from margin_referee import experiments, scoring
+from margin_referee import experiments, files as files_mod, scoring
 from margin_referee.mlflow_eval import value
 
 #: The one exception after which the verifier's reward still says something about the agent.
@@ -60,18 +60,18 @@ def load(path: str) -> list:
             raise ValueError(f"{len(missing)} trial directories have no result.json (first: "
                              f"{missing[0]}): finish or remove them before judging the job")
         done = p / "result.json"  # the job's own record: how many trials it set out to run
-        total = (json.loads(done.read_text()) or {}).get("n_total_trials") if done.is_file() else 0
+        total = (json.loads(files_mod.text(done)) or {}).get("n_total_trials") if done.is_file() else 0
         if isinstance(total, int) and total > len(files):
             # Stopped early on both sides, the tasks that ran still pair and could read as a pass.
             raise ValueError(f"{p} ran {len(files)} of {total} planned trials: finish it "
                              f"(harbor job resume -p {p}) before judging the job")
-        trials = [json.loads(f.read_text()) for f in files]
+        trials = [json.loads(files_mod.text(f)) for f in files]
         for f, t in zip(files, trials):  # the skill digests Harbor resolved (lock.json)
             lock = f.parent / "lock.json"
             if lock.is_file() and isinstance(t, dict):
-                t["_lock_skills"] = (json.loads(lock.read_text()) or {}).get("skills") or []
+                t["_lock_skills"] = (json.loads(files_mod.text(lock)) or {}).get("skills") or []
     else:
-        doc = json.loads(p.read_text())
+        doc = json.loads(files_mod.text(p))
         trials = doc if isinstance(doc, list) else [doc]
     if not all(isinstance(t, dict) and "task_name" in t for t in trials):
         raise ValueError("not Harbor trial results: each needs task_name")

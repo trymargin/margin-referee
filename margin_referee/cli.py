@@ -44,7 +44,7 @@ import pathlib
 import sys
 
 from margin_referee import __version__, cases as cases_mod
-from margin_referee import facts, feedback, forecast, leak, mistakes_cli, propose, retiring, runs_cli, strategy
+from margin_referee import facts, feedback, files, forecast, leak, mistakes_cli, propose, retiring, runs_cli, strategy
 from margin_referee.start import checklist, fit_plain as _fit_plain, row_fields as _row_fields
 from margin_referee import decide as decide_mod
 from margin_referee import endpoints, flags, labels, marks, replay, sheet, stats
@@ -89,7 +89,7 @@ def _verify(a) -> int:
     be checked."""
     from margin_referee import receipt
     try:
-        doc = json.loads(pathlib.Path(a.file).read_text())
+        doc = json.loads(files.text(a.file))
         if not receipt.is_signed(doc):
             print(json.dumps({"verified": False, "signed": False,
                               "reason": "UNSIGNED: nobody signed this receipt; it is its "
@@ -141,7 +141,7 @@ def _fit(a) -> int:
     if not path.is_file():
         print(f"fit needs a cases file (JSONL), and {a.file!r} is not one", file=sys.stderr)
         return 2
-    text = path.read_text()
+    text = files.text(path)
     parsed = cases_mod.parse(text)
     n = len(parsed.cases)
     out = {"graded": n, "ungraded": len(parsed.ungraded),
@@ -155,7 +155,7 @@ def _fit(a) -> int:
         # the case file is the manifest: every row in it was meant to run
         expected = [c.id for c in parsed.cases] + [u[0] for u in parsed.ungraded]
         results = [r for f in a.results
-                   for r in checkup.read_results(pathlib.Path(f).read_text(), **read)]
+                   for r in checkup.read_results(files.text(f), **read)]
     else:
         expected, results = None, checkup.read_results(text, **read)
     out.update(checkup.checkup(parsed.cases, results, expected=expected,
@@ -169,7 +169,7 @@ def _fit(a) -> int:
                        "replay of it, which cannot run; for these scores read lead and lines")
     if a.clause:  # a line of its own: it never blocks, and without --clause nothing changes
         out["lines"].append(checkup.clause_gap(
-            pathlib.Path(a.clause).read_text(), checkup.label_words(parsed.cases),
+            files.text(a.clause), checkup.label_words(parsed.cases),
             f"the {n} cases' ids, segments, groups and tags"))
     if _data(a, out):
         print(checklist(out), file=sys.stderr)
@@ -182,11 +182,11 @@ def _audit(a) -> int:
     0 nothing found, 1 issues found, 2 a file could not be read."""
     from margin_referee import audit, checkup
     try:
-        text = pathlib.Path(a.file).read_text()
+        text = files.text(a.file)
         read = dict(scorer=a.scorer, threshold=a.threshold, run_suffix=a.run_suffix)
-        scored = [pathlib.Path(f).read_text() for f in a.results or []] or [text]
+        scored = [files.text(f) for f in a.results or []] or [text]
         results = [r for t in scored for r in checkup.read_results(t, **read)]
-        clause = pathlib.Path(a.clause).read_text() if a.clause else None
+        clause = files.text(a.clause) if a.clause else None
     except (OSError, UnicodeDecodeError) as e:
         print(f"audit could not read a file: {e}", file=sys.stderr)
         return 2
@@ -422,7 +422,7 @@ def _replay(a) -> int:
         raise SystemExit(f"--rules: {', '.join(a.rules_obj.measured)} (max_increase) is read by check, not by "
                          "replay: save this run with --cases-out, then check the two sides with these rules")
     a.max_drop_frac = _max_drop(a)
-    text = pathlib.Path(a.file).read_text()
+    text = files.text(a.file)
     parsed = cases_mod.parse(text)
     if not parsed.cases:
         print(json.dumps({"error": "no case can be graded", "ungraded": parsed.ungraded[:5]}))
@@ -436,7 +436,7 @@ def _replay(a) -> int:
     tools = None
     if a.candidate_tools:
         try:
-            tools = cases_mod.tools_from(json.loads(pathlib.Path(a.candidate_tools).read_text()))
+            tools = cases_mod.tools_from(json.loads(files.text(a.candidate_tools)))
         except ValueError as exc:
             raise SystemExit(f"--candidate-tools: {exc}")
         change += "+tools:" + hashlib.sha256(
@@ -562,12 +562,12 @@ def _draft_tool_cases(a) -> int:
     floor, 2 when they do not yet."""
     from margin_referee import draft
     try:
-        tools = cases_mod.tools_from(json.loads(pathlib.Path(a.tools).read_text()))
+        tools = cases_mod.tools_from(json.loads(files.text(a.tools)))
     except ValueError as exc:
         raise SystemExit(f"--tools: {exc}")
     if not tools:
         raise SystemExit("--tools is empty: a tool-call case needs the tools callers are offered")
-    d = draft.draft(tools, pathlib.Path(a.file).read_text())
+    d = draft.draft(tools, files.text(a.file))
     out, review = pathlib.Path(a.out), pathlib.Path(a.needs_review)
     out.write_text("".join(json.dumps(c) + "\n" for c in d["cases"]))
     review.write_text("".join(json.dumps(c) + "\n" for c in d["review"]))
@@ -689,12 +689,12 @@ def _check(a) -> int:
               judge_false_pass_rate=a.judge_false_pass_rate, max_drop=md)
     if a.flagged:
         try:
-            kw["flagged"] = flags.read(pathlib.Path(a.flagged).read_text())
+            kw["flagged"] = flags.read(files.text(a.flagged))
         except (OSError, ValueError) as exc:
             raise SystemExit(f"--flagged: {exc}")
     if a.labels:
         try:
-            kw["labels"] = labels.Labels(labels.read(pathlib.Path(a.labels).read_text()))
+            kw["labels"] = labels.Labels(labels.read(files.text(a.labels)))
         except (OSError, ValueError) as exc:
             raise SystemExit(f"--labels: {exc}")
     if a.traffic:
@@ -702,7 +702,7 @@ def _check(a) -> int:
             raise SystemExit("--traffic needs --labels: it says how often each label happens")
         try:
             kw["labels"] = kw["labels"]._replace(
-                traffic=labels.read_traffic(pathlib.Path(a.traffic).read_text()))
+                traffic=labels.read_traffic(files.text(a.traffic)))
         except (OSError, ValueError) as exc:
             raise SystemExit(f"--traffic: {exc}")
     others = marks.read(a.also_at, a.threshold, a.source, pf)
@@ -764,7 +764,7 @@ def _verdict(a, kw: dict, md, pf: bool) -> dict:
     if pf:
         try:
             v = experiments.promptfoo_compare(
-                pathlib.Path(a.baseline).read_text(), pathlib.Path(a.candidate).read_text(),
+                files.text(a.baseline), files.text(a.candidate),
                 baseline_provider=a.baseline_provider, candidate_provider=a.candidate_provider,
                 candidates=a.candidates, critical=kw["critical"], flagged=kw.get("flagged"),
                 labels=kw.get("labels"),
@@ -845,7 +845,7 @@ def _nokey(a) -> int:
     no answer key moves its verdicts, 2 too few answers or the grader could not be used."""
     from margin_referee import breaks, nokey
     try:
-        r = nokey.report(breaks.load(pathlib.Path(a.answers).read_text()), a.grader,
+        r = nokey.report(breaks.load(files.text(a.answers)), a.grader,
                          timeout=a.timeout)
     except (OSError, ValueError) as e:
         print(f"nokey: {e}", file=sys.stderr)
@@ -861,10 +861,10 @@ def _controls(a) -> int:
     read = dict(scorer=a.scorer, threshold=a.threshold, run_suffix=a.run_suffix)
     try:
         good = [r for f in a.must_pass or []
-                for r in checkup.read_results(pathlib.Path(f).read_text(), **read)]
+                for r in checkup.read_results(files.text(f), **read)]
         bad = [r for f in a.must_fail or []
-               for r in checkup.read_results(pathlib.Path(f).read_text(), **read)]
-        ids = ([c.id for c in cases_mod.parse(pathlib.Path(a.cases).read_text()).cases]
+               for r in checkup.read_results(files.text(f), **read)]
+        ids = ([c.id for c in cases_mod.parse(files.text(a.cases)).cases]
                if a.cases else None)
     except (OSError, UnicodeDecodeError) as e:
         print(f"controls could not read a file: {e}", file=sys.stderr)
@@ -921,7 +921,7 @@ def _noise(a) -> int:
             runs[f] = noise._strict(per)
         else:
             runs.update(noise.from_results(checkup.read_results(
-                replay.only_side(pathlib.Path(f).read_text(), a.side),
+                replay.only_side(files.text(f), a.side),
                 scorer=a.scorer, threshold=a.threshold,
                 run_suffix=a.run_suffix), f))
     try:

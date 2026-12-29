@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import pathlib
 import re
 import sys
 import unicodedata
+
+from margin_referee import files
 
 LINE = '{"id": "m1", "output": "what went out", "source": "what it was written from"}'
 ANSWER = '{"id": "m1-3f2a9c", "ok": false, "figure": "$78.60", "sum": "36 x 2.10 = 75.60"}'
@@ -139,7 +140,7 @@ def copied(output: str, source) -> tuple[list[dict], list[str]]:
 
 def _rows(path: str, line: str, good) -> list[dict]:
     out = []
-    for n, text in enumerate(pathlib.Path(path).read_text(encoding="utf-8").splitlines(), 1):
+    for n, text in enumerate(files.text(path).splitlines(), 1):
         if not text.strip():
             continue
         try:

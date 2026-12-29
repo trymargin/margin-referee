@@ -5,15 +5,15 @@ import argparse
 import json
 import sys
 
-from margin_referee import corrections, expect, trajectory
+from margin_referee import corrections, expect, files as files_mod, trajectory
 
 
 def runs(a) -> int:
     try:
         runs = trajectory.load(sys.stdin.read() if a.file == "-" else
-                               open(a.file, encoding="utf-8").read())
-        policy = trajectory.policy(json.load(open(a.policy, encoding="utf-8"))) if a.policy else None
-        cases = expect.load(open(a.expect, encoding="utf-8").read()) if a.expect else None
+                               files_mod.text(a.file))
+        policy = trajectory.policy(json.loads(files_mod.text(a.policy))) if a.policy else None
+        cases = expect.load(files_mod.text(a.expect)) if a.expect else None
     except (OSError, ValueError) as exc:
         print(f"could not read the input: {exc}")
         return 2
@@ -63,8 +63,7 @@ def runs(a) -> int:
 def corrections_(a) -> int:
     today = corrections.today_utc()
     try:
-        with open(a.file, encoding="utf-8") as fh:
-            text = fh.read()
+        text = files_mod.text(a.file)
         rows = corrections.load(text, a.shop)
         if not 1 <= a.keep_days <= 3650:
             raise ValueError("--keep-days is from 1 to 3650")

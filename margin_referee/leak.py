@@ -24,6 +24,7 @@ import sys
 from collections import defaultdict
 
 from margin_referee import cases as _cases
+from margin_referee import files
 
 _ID_TOKEN = re.compile(r"[A-Za-z0-9][\w.\-/]*\d[\w.\-/]*|\d[\w.\-/]*")
 _QUOTED = re.compile(r"[\"“']([^\"”']{4,60})[\"”']")
@@ -125,8 +126,8 @@ def report(diff: str, case_text: str) -> dict:
 
 def main(a) -> int:
     try:
-        diff = sys.stdin.read() if a.diff == "-" else open(a.diff, encoding="utf-8").read()
-        r = report(diff, open(a.cases, encoding="utf-8").read())
+        diff = sys.stdin.read() if a.diff == "-" else files.text(a.diff)
+        r = report(diff, files.text(a.cases))
     except (OSError, ValueError) as exc:
         print(f"could not read the input: {exc}")
         return 2

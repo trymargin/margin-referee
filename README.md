@@ -1217,6 +1217,8 @@ margin-referee check before.json after.json --source promptfoo
 From 0.1.81 you can leave `--source` out when both files are promptfoo, Inspect or DeepEval results, or both
 are Harbor job folders: `check` recognizes them by their shape and says which one it read.
 
+Files may be UTF-8 or the UTF-16 that Windows PowerShell's `>` writes (from 0.1.82).
+
 A provider is named by its label, else its id. A file holding several providers needs the side's
 provider named; the error lists the ones in the file. `--scorer` and `--rules` are refused here:
 the pass comes from promptfoo's own assertions, and release rules are not read from promptfoo

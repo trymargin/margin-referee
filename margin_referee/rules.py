@@ -64,7 +64,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from margin_referee import stats
+from margin_referee import files, stats
 
 TYPES = ("empty_output", "json_schema", "refusal", "malformed_tool_call", "must_pass",
          "same_shape", "max_increase", "shorter_output")
@@ -249,8 +249,7 @@ def defaults() -> Rules:
 
 
 def read(path: str) -> Rules:
-    with open(path) as f:
-        return load(f.read())
+    return load(files.text(path))
 
 
 def _norm(s: str) -> str:

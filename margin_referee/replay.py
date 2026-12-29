@@ -435,6 +435,11 @@ def case_rows(res: Result, cases: list, baseline: str, candidate: str,
 def only_side(text: str, side: Optional[str] = None) -> str:
     """The rows of a ``--cases-out`` file (or any JSONL) for one side. A file whose rows carry no
     ``side`` is returned as it is; one that does is cut to ``side`` (default: the baseline)."""
+    try:
+        if "side" not in json.loads(text):
+            return text  # one JSON document (promptfoo writes its results over many lines)
+    except (ValueError, TypeError):
+        pass
     rows = [(ln, json.loads(ln)) for ln in text.splitlines() if ln.strip().startswith("{")]
     if not any(isinstance(r, dict) and "side" in r for _, r in rows):
         return text

@@ -16,7 +16,7 @@ import re
 import sys
 from typing import NamedTuple, Optional
 
-from margin_referee import checkup
+from margin_referee import checkup, files
 
 Z = 1.96  # a 95% range on a counted pass rate
 FEW = 20  # fewer failed cases than this say little about a rescue rate
@@ -60,8 +60,7 @@ def parse(text: str, scorer: str = "passed", threshold: float = 1.0) -> Option:
         try:
             rate = float(what)
         except ValueError:
-            with open(what, encoding="utf-8") as f:
-                text_in = f.read()
+            text_in = files.text(what)
             rows = checkup.read_results(text_in, scorer=scorer, threshold=threshold)
             if len(models := {r.model for r in rows}) > 1:
                 raise ValueError(f"{what} holds {len(models)} models; give each its own file") from None

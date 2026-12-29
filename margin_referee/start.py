@@ -19,7 +19,7 @@ import urllib.request
 from collections import Counter
 from typing import Optional
 
-from margin_referee import cases, stats, trajectory
+from margin_referee import cases, files, stats, trajectory
 
 #: What the bare command prints, and the top of ``--help``: the first command for each way in.
 BEGIN = """margin-referee: can you ship this AI change? Ask your own eval cases.
@@ -155,7 +155,7 @@ def look(root: pathlib.Path) -> dict:
         if suffix not in (".jsonl", ".csv") and suffix not in CODE:
             continue
         try:
-            text = path.read_text(encoding="utf-8")
+            text = files.text(path)
         except (OSError, UnicodeDecodeError):
             continue
         if suffix in (".jsonl", ".csv"):

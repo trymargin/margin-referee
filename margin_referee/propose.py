@@ -14,7 +14,7 @@ import shlex
 import sys
 from datetime import date
 
-from margin_referee import cases, forecast, retiring, start
+from margin_referee import cases, files, forecast, retiring, start
 
 #: A maker's word that makes a move necessary, whatever it saves.
 MOVES = ("ending", "ending, no date yet", "ended", "rerouted")
@@ -50,7 +50,7 @@ def jobs(text: str, root: pathlib.Path) -> list[dict]:
         names.add(j["job"])
         if not (root / j["cases"]).is_file():
             raise ValueError(f"line {n}: no case file at {root / j['cases']} (a path is read from the jobs file's own folder)")
-        out.append({**j, "graded": len(cases.parse((root / j["cases"]).read_text(encoding="utf-8")).cases)})
+        out.append({**j, "graded": len(cases.parse(files.text(root / j["cases"])).cases)})
     if not out:
         raise ValueError(f"no job in the file. One line a job, like {LINE}")
     return out
@@ -169,7 +169,7 @@ def add_command(sub) -> None:
 def main(a) -> int:
     path = pathlib.Path(a.jobs)
     try:
-        listed = jobs(path.read_text(encoding="utf-8"), path.parent)
+        listed = jobs(files.text(path), path.parent)
         memory = pathlib.Path(a.remember) if a.remember else None
         try:
             seen = json.loads(memory.read_text()) if memory and memory.exists() else {}

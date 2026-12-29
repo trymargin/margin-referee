@@ -38,7 +38,7 @@ import math
 import zipfile
 from typing import Optional
 
-from margin_referee import decide, endpoints, experiments, scoring
+from margin_referee import decide, endpoints, experiments, files, scoring
 
 _WORDS = {"c": 1.0, "p": 0.5, "i": 0.0, "n": 0.0, "yes": 1.0, "true": 1.0, "no": 0.0,
           "false": 0.0}
@@ -79,8 +79,7 @@ def load(path: str) -> dict:
     """An ``.eval`` (zip) or ``.json`` Inspect log from disk."""
     if zipfile.is_zipfile(path):
         return _read_zip(path)
-    with open(path) as f:
-        return parse(f.read())
+    return parse(files.text(path))
 
 
 def value(v) -> Optional[float]:

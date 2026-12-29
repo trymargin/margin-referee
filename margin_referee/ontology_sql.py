@@ -59,6 +59,7 @@ import math
 import pathlib
 from typing import Optional
 
+from margin_referee import files as files_mod
 from margin_referee.decide import Evidence, decide
 from margin_referee.replay import cache_of
 
@@ -81,7 +82,7 @@ def _key(row: dict) -> str:
 
 def _jsonl(path: pathlib.Path) -> list[dict]:
     out = []
-    for line in path.read_text().splitlines():
+    for line in files_mod.text(path).splitlines():
         try:
             row = json.loads(line) if line.strip() else None
         except ValueError:

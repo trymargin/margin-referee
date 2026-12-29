@@ -17,7 +17,7 @@ from functools import lru_cache
 from typing import Optional
 
 from margin_referee import cases as cases_mod
-from margin_referee import experiments, stats
+from margin_referee import experiments, files, stats
 
 DRAWS = 2000
 #: What the cases left to run are allowed to look like before there is any data: one case's worth
@@ -323,8 +323,7 @@ def main(a) -> int:
         if a.cases.isdigit():
             n = int(a.cases)
         else:
-            with open(a.cases, encoding="utf-8") as f:
-                text = f.read()
+            text = files.text(a.cases)
             graded = cases_mod.parse(text).cases
             # the reader names a repeated id "c1#2": here that is a second run of c1, not another case
             named = {r.case for r in checkup.read_results(text, scorer=a.scorer, threshold=a.threshold)}

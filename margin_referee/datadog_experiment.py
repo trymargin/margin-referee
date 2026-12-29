@@ -36,7 +36,7 @@ from __future__ import annotations
 import json
 from typing import Optional
 
-from margin_referee import experiments, scoring
+from margin_referee import experiments, files, scoring
 from margin_referee.mlflow_eval import value
 
 
@@ -62,8 +62,7 @@ def parse(text: str) -> list:
 
 
 def load(path: str) -> list:
-    with open(path) as f:
-        return parse(f.read())
+    return parse(files.text(path))
 
 
 def _expected(row: dict):

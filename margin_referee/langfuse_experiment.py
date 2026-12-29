@@ -44,7 +44,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable, Optional
 
-from margin_referee import experiments, scoring
+from margin_referee import experiments, files, scoring
 from margin_referee.mlflow_eval import value
 
 
@@ -167,8 +167,7 @@ def load(path: str, get=None) -> list:
     ``LANGFUSE_SECRET_KEY`` from ``LANGFUSE_HOST`` (default Langfuse Cloud). ``get`` is the
     transport (tests)."""
     if not path.startswith("lf:"):
-        with open(path) as f:
-            return parse(f.read())
+        return parse(files.text(path))
     if path not in _LIVE:
         host = (os.environ.get("LANGFUSE_HOST") or os.environ.get("LANGFUSE_BASE_URL")
                 or CLOUD).strip().rstrip("/")

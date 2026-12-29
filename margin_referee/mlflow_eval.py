@@ -39,7 +39,7 @@ import json
 import math
 from typing import Optional
 
-from margin_referee import experiments, scoring
+from margin_referee import experiments, files, scoring
 
 REQUEST_ID = "mlflow.eval.requestId"
 _WORDS = {"yes": 1.0, "true": 1.0, "no": 0.0, "false": 0.0}
@@ -66,8 +66,7 @@ def parse(text: str) -> list:
 
 
 def load(path: str) -> list:
-    with open(path) as f:
-        return parse(f.read())
+    return parse(files.text(path))
 
 
 def _json(v):
