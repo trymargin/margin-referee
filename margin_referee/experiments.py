@@ -155,6 +155,33 @@ def _score(e: dict, scorer: str) -> Optional[float]:
     return float(s) if isinstance(s, (int, float)) and 0.0 <= s <= 1.0 else None
 
 
+def nothing_scored(sides: dict, scorer: str) -> Optional[tuple]:
+    """``(why, next)`` when a side has rows and none of them carries the named score, else None.
+    2026-12-29: 240 rows with the score outside "scores" were told that the gap was too close and
+    to write other cases, though not one score had been read."""
+    bare = {s: rows for s, rows in sides.items()
+            if rows and not any(_score(e, scorer) is not None for e in rows)}
+    if not bare:
+        return None
+    rows = [e for r in bare.values() for e in r]
+    names = sorted({str(n) for e in rows if isinstance(e.get("scores"), dict)
+                    for n in e["scores"] if _score(e, n) is not None})
+    why = f"no row in the {' or the '.join(bare)} has a score named {scorer!r} between 0 and 1"
+    odd = next((e["scores"][scorer] for e in rows
+                if isinstance(e.get("scores"), dict) and e["scores"].get(scorer) is not None), None)
+    if odd is not None:
+        fix = f"{scorer!r} is there with values such as {repr(odd)[:40]}. Write each one as a number from 0 to 1"
+    elif names:
+        fix = f"The scores there are: {', '.join(names[:8])}. Name one of them"
+    elif any(scorer in e for e in rows):
+        fix = f'{scorer!r} is on the row itself. Put it inside "scores": {{"scores": {{"{scorer}": 1}}}}'
+    else:
+        fix = f'Give each row its score like this: {{"scores": {{"{scorer}": 1}}}}'
+    zero = (" If the model itself never finished a case, score that case 0." if len(bare) < 2 else "")
+    return why, (f"{fix}, then run it again.{zero} No comparison was made, so this says nothing "
+                 "about the change.")
+
+
 def cases(events: Iterable[dict], scorer: str, threshold: float) -> tuple[dict, int]:
     """``{case key: (passed 0/1, cost or None)}`` and how many rows had no usable score. A case run
     several times passes only if every run did: one run with no score leaves it out, unless
@@ -383,6 +410,11 @@ def compare(baseline: list[dict], candidate: list[dict], *, scorer: str, thresho
               tuned_on=marked_keys([*baseline, *candidate], "tuned"))
     v.update(scorer=scorer, threshold=threshold, unscored={"baseline": b_unscored,
              "candidate": c_unscored}, spend_usd=0.0)
+    said = None if stopped else nothing_scored(  # a cut-short read keeps its own reason
+        {"baseline": _roots(baseline), "candidate": _roots(candidate)}, scorer)
+    if said:
+        v["why"], v["next"] = said
+        v["nothing_scored"] = True
     if labels is None and seg_of and (bare := sum(k not in seg_of for k in b.keys() & c.keys())):
         v["unlabelled"] = bare
     return v

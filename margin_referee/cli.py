@@ -737,7 +737,8 @@ def _check(a) -> int:
     v.update(baseline=base, candidate=cand,
              answer=_answer(v))
     _bar(v, md)
-    if a.forced and v.get("next"):  # the forced advice does not depend on the reason
+    # the forced advice does not depend on the reason, but it needs a comparison
+    if a.forced and v.get("next") and not v.get("nothing_scored"):
         v["next"] = decide_mod.FORCED_NEXT
     _with_margin(a, v)
     _data(a, v)

@@ -4,13 +4,22 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "margin-referee"
-version = "0.1.76"
-description = "Can you ship this AI change? A verdict on a model, prompt, tool or host change from your own eval cases, with a receipt anyone can verify."
+version = "0.1.77"
+description = "LLM regression testing from your own eval cases: did a new model, prompt or tool make your AI worse, or did the score just move? Compares two runs case by case: holds up, got worse, or too close to call."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Margin" }]
-keywords = ["llm", "evals", "model-selection", "agents", "promptfoo", "langfuse", "braintrust"]
+keywords = ["llm", "evals", "llm-evaluation", "regression-testing", "llm-testing", "model-migration",
+            "prompt-testing", "statistics", "ci", "agents", "mcp", "promptfoo", "braintrust", "langsmith", "langfuse"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Testing",
+]
 # Zero runtime dependencies on purpose: it runs anywhere Python does.
 dependencies = []
 

@@ -1,8 +1,9 @@
 # margin-referee
 
-The verdict on an AI change, from your own eval cases: holds up, got worse, or too close to call. A
-free CLI your agent or CI can call; Margin is the hosted version with receipts, agent keys and spend
-caps. Made by Margin: https://trymargin.io/company says who that is.
+Open-source LLM regression testing on your own eval cases. Did a new model, prompt or tool make your
+AI worse, or did the score just move? It compares the two runs case by case and answers holds up, got
+worse, or too close to call. A free CLI your agent or CI can call; Margin is the hosted version with
+receipts, agent keys and spend caps. Made by Margin: https://trymargin.io/company says who that is.
 
 **Start with one line.** Paste this into your coding agent, inside your repository:
 
@@ -1752,7 +1753,7 @@ raise `--cap` on its own. For an agent that should call a hosted verdict over MC
 signed receipts and a spend limit a person sets, add Margin's server:
 
 ```
-claude mcp add --transport http margin https://trymargin.io/api/mcp \
+claude mcp add --transport http margin 'https://trymargin.io/api/mcp?tools=core' \
     --header 'Authorization: Bearer ${MARGIN_INGEST_KEY}'
 ```
 
