@@ -62,13 +62,15 @@ def _save(path, text: str) -> bool:
 
 
 def _write_receipt(a, v: dict, baseline: str, candidate: str, cases_digest=None,
-                   path=None) -> None:
+                   path=None, inputs: bool = False) -> None:
     """``--receipt``: this verdict as an UNSIGNED receipt. Nobody signed it and it says so."""
     path = path or getattr(a, "receipt", None)
     if not path:
         return
     from datetime import datetime, timezone
     from margin_referee import receipt
+    if inputs:  # the two names are what was given on the command line, not model labels
+        baseline, candidate = receipt.file_names(baseline, candidate)
     st = receipt.statement(v, baseline=baseline, candidate=candidate, issuer="self",
                            assurance_level="self-run", cases_digest=cases_digest,
                            created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
@@ -743,7 +745,7 @@ def _check(a) -> int:
     _with_margin(a, v)
     _data(a, v)
     _report(v)
-    _write_receipt(a, v, base, cand)
+    _write_receipt(a, v, base, cand, inputs=True)
     return _exit(v)
 
 

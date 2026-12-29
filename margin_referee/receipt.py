@@ -17,6 +17,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import pathlib
 from typing import Optional
 
 from margin_referee import __version__
@@ -168,6 +169,24 @@ def supplied(v: dict) -> Optional[str]:
 def _independence(v: dict, level: str) -> Optional[dict]:
     base, said = INDEPENDENCE.get(level), supplied(v)
     return {**base, "casesAndGraderFrom": said} if base and said else base
+
+
+def file_names(baseline: str, candidate: str) -> list:
+    """The two inputs of a comparison, fit to send: a results file or folder by its own name,
+    because a full path carries the user's name and folders into a receipt made for somebody
+    else. What is not on this disk (``bt:<id>``) stays. One name twice is told apart by side."""
+    short = [_input_name(baseline), _input_name(candidate)]
+    if short[0] == short[1] and baseline != candidate:
+        short = [f"{short[0]} (baseline)", f"{short[1]} (candidate)"]
+    return short
+
+
+def _input_name(name: str) -> str:
+    # the whole string first: a file's own name may hold a "#"; then "results.json#provider"
+    head, _, provider = name.rpartition("#")
+    if pathlib.Path(name).exists():
+        return pathlib.Path(name).resolve().name if name.endswith(("/", ".")) else pathlib.Path(name).name
+    return f"{pathlib.Path(head).name}#{provider}" if head and pathlib.Path(head).exists() else name
 
 
 def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_level: str,
