@@ -153,3 +153,40 @@ def test_bar_as_a_percent_on_the_command_line(tmp_path, capsys):
     f.write_text("".join(json.dumps(r) + "\n" for r in rows))
     assert cli.main(["noise", str(f), "--bar", "90", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["bar"]["bar"] == 0.9
+
+
+def test_the_cases_that_moved_are_named_and_a_failed_call_is_not_one_of_them():
+    from margin_referee import noise
+    runs = {"a": {"x": 1.0, "y": 1.0, "z": 0.0, "w": 1.0, "only": 1.0},
+            "b": {"x": 0.0, "y": 1.0, "z": 0.0, "w": "timeout"},
+            "c": {"x": 1.0, "y": 1.0, "z": 0.0, "w": 1.0}}
+    c = noise.by_case(runs)
+    assert c["changed"] == [{"case": "x", "passed": 2, "of": 3}] and c["steady"] == 3
+    assert c["no_answer"] == [{"case": "w", "no_answer": 1, "of": 3, "why": "timeout"}]
+    assert c["absent"] == [{"case": "only", "absent": 2, "of": 3}]
+    failed, moved, absent = noise.case_lines(c)
+    assert "w (no score in 1 of 3)" in failed and "only" not in failed
+    assert "Of the 4 cases scored in two or more runs, 1 changed" in moved
+    assert "x (passed 2 of 3)" in moved
+    assert "do not hold the same cases: only (missing from 2 of 3)" in absent
+    assert noise.report(runs)["by_case"] == c
+
+
+def test_files_over_different_cases_never_speak_of_a_failed_call():
+    from margin_referee import noise
+    runs = {"a": {f"c{i}": 1.0 for i in range(6)}, "b": {f"c{i}": 0.0 for i in range(3, 9)}}
+    text = " ".join(noise.case_lines(noise.by_case(runs)))
+    assert "failed" not in text and "6 cases had no row in some run" in text
+    assert "Of the 3 cases scored in two or more runs, 3 changed" in text
+
+
+def test_a_steady_suite_a_long_list_and_a_long_name_read_plainly():
+    from margin_referee import noise
+    same = {"a": {"x": 1.0}, "b": {"x": 1.0}}
+    assert noise.case_lines(noise.by_case(same)) == [
+        "No case changed: 1 case gave the same result every time."]
+    many = {r: {f"{i:02d}" + "n" * 300: v for i in range(30)} for r, v in (("a", 1.0), ("b", 0.0))}
+    line = noise.case_lines(noise.by_case(many))[0]
+    assert "and 20 more" in line and line.count("(passed") == 10 and len(line) < 1200
+    even = {"a": {"m": 1.0, "k": 0.0}, "b": {"m": 1.0, "k": 0.0}, "c": {"m": 0.0, "k": 1.0}}
+    assert [x["case"] for x in noise.by_case(even)["changed"]] == ["k", "m"]

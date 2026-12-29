@@ -937,7 +937,8 @@ def _noise(a) -> int:
     elif r["mode"] == "split":
         print(r["summary"])
     else:
-        print("\n".join([r["summary"], *(_noise_line(p) for p in r["pairs"])]))
+        print("\n".join([r["summary"], *(_noise_line(p) for p in r["pairs"]),
+                         *noise.case_lines(r["by_case"])]))
     return 0
 
 

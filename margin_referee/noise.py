@@ -104,7 +104,7 @@ def report(runs: dict, points: float = 3.0, scored_by: str = scoring.CODE_CHECK,
            "referee": {"false_alarms": loss, "rate": round(loss / n, 4) if n else None,
                        "bound_above_zero": above,
                        "decisions": dict(decisions)},
-           "pairs": pairs}
+           "pairs": pairs, "by_case": by_case(runs)}
     if bar is not None:
         out["bar"] = {"bar": bar, "flipped": flips, "failed_for_nothing": failed,
                       "rate": round(flips / n, 4) if n else None}
@@ -137,6 +137,58 @@ def split(run: dict, seed: int, splits: int = 20, points: float = 3.0) -> dict:
                       "halvings. This is the noise of which cases were drawn only; run the "
                       "system again on the same cases to measure run-to-run noise.")
     return out
+
+
+def by_case(runs: dict) -> dict:
+    """What each case did across the runs: ``changed`` passed in some and failed in others (most
+    evenly split first), ``steady`` did not, ``no_answer`` was there without a score in some run,
+    and ``absent`` had no row in some run, which says nothing about a call."""
+    changed, missing, absent, steady = [], [], [], 0
+    for k in sorted(set().union(*runs.values()) if runs else ()):
+        seen = [r[k] for r in runs.values() if k in r]
+        got = [x for x in seen if not isinstance(x, str)]
+        if len(seen) < len(runs):
+            absent.append({"case": k, "absent": len(runs) - len(seen), "of": len(runs)})
+        if len(got) < len(seen):
+            missing.append({"case": k, "no_answer": len(seen) - len(got), "of": len(seen),
+                            "why": next(x for x in seen if isinstance(x, str))[:120]})
+        if len(got) > 1:
+            if len(set(got)) > 1:
+                changed.append({"case": k, "passed": int(sum(got)), "of": len(got)})
+            else:
+                steady += 1
+    changed.sort(key=lambda c: (-min(c["passed"], c["of"] - c["passed"]) / c["of"], c["case"]))
+    return {"changed": changed, "steady": steady, "no_answer": missing, "absent": absent}
+
+
+def case_lines(c: dict, show: int = 10) -> list:
+    """The plain lines under the report: the cases to open first."""
+    out, both = [], len(c["changed"]) + c["steady"]
+    if c["no_answer"]:
+        out.append(f"{_cases(len(c['no_answer']))} had no score in some run. Look here first: a call that "
+                   "failed is not a wrong answer. " + _some([
+                       (x["case"], f"no score in {x['no_answer']} of {x['of']}") for x in c["no_answer"]], show))
+    if c["changed"]:
+        out.append(f"Of the {_cases(both)} scored in two or more runs, {len(c['changed'])} changed and "
+                   f"{c['steady']} gave the same result every time. Changed: " + _some([
+                       (x["case"], f"passed {x['passed']} of {x['of']}") for x in c["changed"]], show))
+    elif both:
+        out.append(f"No case changed: {_cases(both)} gave the same result every time.")
+    if c["absent"]:
+        out.append(f"{_cases(len(c['absent']))} had no row in some run, so the files do not hold the same "
+                   "cases: " + _some([(x["case"], f"missing from {x['absent']} of {x['of']}")
+                                      for x in c["absent"]], show))
+    return out
+
+
+def _cases(n: int) -> str:
+    return f"{n} case" + ("" if n == 1 else "s")
+
+
+def _some(named: list, show: int) -> str:
+    more = len(named) - show
+    return ", ".join(f"{k if len(k) <= 80 else k[:77] + '...'} ({what})" for k, what in named[:show]) + (
+        f" and {more} more (--json lists them all)" if more > 0 else "")
 
 
 def summary(r: dict) -> str:

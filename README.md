@@ -1975,6 +1975,12 @@ Every pair of runs is one comparison of identical systems. For each, it reports:
   second run is worse, and that is what is counted. A pair whose bound happens to clear zero is
   shown as it is ("the referee says ship (not worse); it does not claim better"), with the bound.
 
+Under the pairs it names the cases that changed, the most evenly split first, so you know which to
+open. A case with no score in some run is listed apart, because a call that failed is not a wrong
+answer, and so is a case that has no row in some run, because the files then hold different cases. A
+case repeated inside one run counts once, and a fail there beats a pass. `--json` has it all under
+`by_case`.
+
 Runs can be separate files, one file whose rows carry `run`, `trial` or `repeat` (or
 `--run-suffix '#'` for ids like `t0#1`), Inspect epochs (`--source inspect`) or MLflow results
 tables (`--source mlflow`, one file per run). A case errored in one run is left out of that pair's
@@ -1998,22 +2004,28 @@ $ margin-referee noise humanevalplus_gpt-4o-mini_3_runs.jsonl
   humanevalplus_gpt-4o-mini_3_runs.jsonl#0 vs humanevalplus_gpt-4o-mini_3_runs.jsonl#1: 164 cases, +3.66 points, naive rule FIRES, referee ship
   humanevalplus_gpt-4o-mini_3_runs.jsonl#0 vs humanevalplus_gpt-4o-mini_3_runs.jsonl#2: 164 cases, +1.22 points, naive rule quiet, referee not_enough_evidence
   humanevalplus_gpt-4o-mini_3_runs.jsonl#1 vs humanevalplus_gpt-4o-mini_3_runs.jsonl#2: 164 cases, -2.44 points, naive rule quiet, referee not_enough_evidence
+Of the 164 cases scored in two or more runs, 19 changed and 145 gave the same result every time. Changed: humanevalplus-10 (passed 2 of 3), humanevalplus-100 (passed 2 of 3), humanevalplus-108 (passed 1 of 3), humanevalplus-119 (passed 1 of 3), humanevalplus-127 (passed 1 of 3), humanevalplus-133 (passed 2 of 3), humanevalplus-137 (passed 2 of 3), humanevalplus-140 (passed 2 of 3), humanevalplus-142 (passed 1 of 3), humanevalplus-151 (passed 2 of 3) and 9 more (--json lists them all)
 $ margin-referee noise humanevalplus_gpt-4.1-nano_3_runs.jsonl
 3 runs of the same system, 3 comparisons. A 3-point rule fired on 0 of 3 (0%); 0 of those would have blocked the change. The referee said got worse (do_not_ship), the only false alarm it can raise here, on 0 of 3 (0%). Its answers: too close to call 3 (holds up means not worse at the bar; it never claims better).
   humanevalplus_gpt-4.1-nano_3_runs.jsonl#0 vs humanevalplus_gpt-4.1-nano_3_runs.jsonl#1: 163 cases, +0.61 points, naive rule quiet, referee not_enough_evidence
   humanevalplus_gpt-4.1-nano_3_runs.jsonl#0 vs humanevalplus_gpt-4.1-nano_3_runs.jsonl#2: 163 cases, -1.84 points, naive rule quiet, referee not_enough_evidence
   humanevalplus_gpt-4.1-nano_3_runs.jsonl#1 vs humanevalplus_gpt-4.1-nano_3_runs.jsonl#2: 164 cases, -2.44 points, naive rule quiet, referee not_enough_evidence
+Of the 164 cases scored in two or more runs, 18 changed and 146 gave the same result every time. Changed: humanevalplus-101 (passed 1 of 3), humanevalplus-102 (passed 1 of 3), humanevalplus-106 (passed 2 of 3), humanevalplus-108 (passed 1 of 3), humanevalplus-113 (passed 2 of 3), humanevalplus-119 (passed 2 of 3), humanevalplus-121 (passed 2 of 3), humanevalplus-137 (passed 2 of 3), humanevalplus-141 (passed 2 of 3), humanevalplus-160 (passed 2 of 3) and 8 more (--json lists them all)
+1 case had no row in some run, so the files do not hold the same cases: humanevalplus-118 (missing from 1 of 3)
 $ margin-referee noise humanevalplus_deepseek-v4-flash_2_runs.jsonl
 2 runs of the same system, 1 comparisons. A 3-point rule fired on 0 of 1 (0%); 0 of those would have blocked the change. The referee said got worse (do_not_ship), the only false alarm it can raise here, on 0 of 1 (0%). Its answers: too close to call 1 (holds up means not worse at the bar; it never claims better).
   humanevalplus_deepseek-v4-flash_2_runs.jsonl#0 vs humanevalplus_deepseek-v4-flash_2_runs.jsonl#1: 164 cases, +0.00 points, naive rule quiet, referee not_enough_evidence
+Of the 164 cases scored in two or more runs, 8 changed and 156 gave the same result every time. Changed: humanevalplus-108 (passed 1 of 2), humanevalplus-124 (passed 1 of 2), humanevalplus-140 (passed 1 of 2), humanevalplus-141 (passed 1 of 2), humanevalplus-151 (passed 1 of 2), humanevalplus-163 (passed 1 of 2), humanevalplus-22 (passed 1 of 2), humanevalplus-94 (passed 1 of 2)
 $ margin-referee noise aider-polyglot-python_gpt-4o_2_runs.jsonl
 2 runs of the same system, 1 comparisons. A 3-point rule fired on 1 of 1 (100%); 1 of those would have blocked the change. The referee said got worse (do_not_ship), the only false alarm it can raise here, on 0 of 1 (0%). Its answers: too close to call 1 (holds up means not worse at the bar; it never claims better).
   aider-polyglot-python_gpt-4o_2_runs.jsonl#0 vs aider-polyglot-python_gpt-4o_2_runs.jsonl#1: 34 cases, -5.88 points, naive rule FIRES, would block, referee not_enough_evidence
+Of the 34 cases scored in two or more runs, 4 changed and 30 gave the same result every time. Changed: pig-latin (passed 1 of 2), robot-name (passed 1 of 2), simple-linked-list (passed 1 of 2), variable-length-quantity (passed 1 of 2)
 $ margin-referee noise aider-polyglot-python_gpt-4o-mini_3_runs.jsonl
 3 runs of the same system, 3 comparisons. A 3-point rule fired on 0 of 3 (0%); 0 of those would have blocked the change. The referee said got worse (do_not_ship), the only false alarm it can raise here, on 0 of 3 (0%). Its answers: too close to call 3 (holds up means not worse at the bar; it never claims better).
   aider-polyglot-python_gpt-4o-mini_3_runs.jsonl#0 vs aider-polyglot-python_gpt-4o-mini_3_runs.jsonl#1: 34 cases, +0.00 points, naive rule quiet, referee not_enough_evidence
   aider-polyglot-python_gpt-4o-mini_3_runs.jsonl#0 vs aider-polyglot-python_gpt-4o-mini_3_runs.jsonl#2: 34 cases, +2.94 points, naive rule quiet, referee not_enough_evidence
   aider-polyglot-python_gpt-4o-mini_3_runs.jsonl#1 vs aider-polyglot-python_gpt-4o-mini_3_runs.jsonl#2: 34 cases, +2.94 points, naive rule quiet, referee not_enough_evidence
+Of the 34 cases scored in two or more runs, 3 changed and 31 gave the same result every time. Changed: list-ops (passed 1 of 3), robot-name (passed 2 of 3), tree-building (passed 1 of 3)
 ```
 
 Across the five sets that is 11 comparisons of identical systems. The 3-point rule fired on 2 of
