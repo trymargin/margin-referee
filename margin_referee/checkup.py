@@ -106,7 +106,10 @@ def _meta(row: dict) -> dict:
 
 
 def _score(row: dict, scorer: Optional[str], threshold: float):
-    """``(passed, why not)`` from a row's outcome fields; ``(None, "")`` when it has none."""
+    """``(passed, why not)`` from a row's outcome fields; ``(None, "")`` when it has none. A named
+    ``scorer`` kept on the row itself is read when nothing else on the row is a result."""
+    if scorer and not row.get("scores") and not {"pass", "passed", "success"} & row.keys() and row.get(scorer) is not None:
+        row = {"scores": {scorer: row[scorer]}}
     for k in ("pass", "passed", "success"):
         if k in row:
             b = _bool(row[k])

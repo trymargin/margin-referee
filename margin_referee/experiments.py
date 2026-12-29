@@ -153,8 +153,10 @@ def segments(events: Iterable[dict]) -> dict:
 
 
 def _score(e: dict, scorer: str) -> Optional[float]:
-    """A row's score between 0 and 1, or None. The one test of whether a row is scored."""
-    s = e["scores"].get(scorer) if isinstance(e.get("scores"), dict) else None
+    """A row's score between 0 and 1, or None. The one test of whether a row is scored. A score kept on
+    the row itself (``{"id": "c1", "correct": true}``) is read when "scores" does not have that name."""
+    held = e["scores"] if isinstance(e.get("scores"), dict) else {}
+    s = held[scorer] if scorer in held else e.get(scorer)
     return float(s) if isinstance(s, (int, float)) and 0.0 <= s <= 1.0 else None
 
 
@@ -170,16 +172,17 @@ def nothing_scored(sides: dict, scorer: str) -> Optional[tuple]:
     names = sorted({str(n) for e in rows if isinstance(e.get("scores"), dict)
                     for n in e["scores"] if _score(e, n) is not None})
     why = f"no row in the {' or the '.join(bare)} has a score named {scorer!r} between 0 and 1"
-    odd = next((e["scores"][scorer] for e in rows
-                if isinstance(e.get("scores"), dict) and e["scores"].get(scorer) is not None), None)
+    odd = next((x for e in rows for x in ((e.get("scores") if isinstance(e.get("scores"), dict) else {}).get(scorer),
+                                          e.get(scorer)) if x is not None), None)
     if odd is not None:
         fix = f"{scorer!r} is there with values such as {repr(odd)[:40]}. Write each one as a number from 0 to 1"
     elif names:
         fix = f"The scores there are: {', '.join(names[:8])}. Name one of them"
-    elif any(scorer in e for e in rows):
-        fix = f'{scorer!r} is on the row itself. Put it inside "scores": {{"scores": {{"{scorer}": 1}}}}'
+    elif named := sorted({k for e in rows for k in ("pass", "passed", "success", "correct", "score")
+                          if _score(e, k) is not None}):
+        fix = f"The rows have {', '.join(named)}. Name one of them"
     else:
-        fix = f'Give each row its score like this: {{"scores": {{"{scorer}": 1}}}}'
+        fix = f'Give each row its score like this: {{"{scorer}": 1}}'
     zero = (" If the model itself never finished a case, score that case 0." if len(bare) < 2 else "")
     return why, (f"{fix}, then run it again.{zero} No comparison was made, so this says nothing "
                  "about the change.")

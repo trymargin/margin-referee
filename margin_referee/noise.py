@@ -30,6 +30,7 @@ measures only the noise of which cases were drawn, and the referee has nothing t
 from __future__ import annotations
 
 import random
+import re
 from collections import Counter
 from itertools import combinations
 
@@ -38,6 +39,22 @@ from margin_referee import experiments, scoring
 
 class NeedsSecondRun(ValueError):
     """Fewer than two runs: nothing to compare."""
+
+
+#: Numbers from 0 to 1 that rows often carry and that are not a result.
+_NOT_A_RESULT = re.compile(r"^id$|cost|price|usd|latency|duration|seconds|temperature|top_p|confidence|weight|token|index", re.I)
+
+
+def unread(name: str, text: str, side: str = "") -> str:
+    """What to do about a file in which no row's result was found."""
+    if not text.strip():
+        return f"noise: {name} has no rows" + (f" for --side {side}" if side else ", or none for the baseline (see --side)")
+    rows = [e for e in experiments.parse_events(text) if isinstance(e, dict)]
+    names = sorted({str(k) for e in rows for k in (*e, *(e["scores"] if isinstance(e.get("scores"), dict) else ()))
+                    if not _NOT_A_RESULT.search(str(k)) and experiments._score(e, k) is not None})
+    return (f"noise: no row in {name} has a result it can read. "
+            + (f"Name yours with --scorer; it could be {', '.join(n[:40] for n in names[:8])}" if names else
+               'Give each row an id and a result: {"id": "case-1", "pass": true}'))
 
 
 _SAY = {"ship": "holds up", "do_not_ship": "got worse", "not_enough_evidence": "too close to call",

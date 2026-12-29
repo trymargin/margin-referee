@@ -819,6 +819,10 @@ in the OpenAI shape) and a deterministic check. `segment`, `group`, `weight` and
 optional. A case with free-text expected output and no check is left out and counted as ungraded,
 because a string compare cannot grade it.
 
+A dataset's own names are read too (from 0.1.83): `question`, `prompt` or `query` for the input, and `ideal` or
+`ground_truth` for a short right answer. Beside those, `answer`, `output`, `completion` and `response` are not
+taken as right, because in a log they are what a model said: if yours is the right answer, call it `expected`.
+
 ```
 {"id": "t1", "input": "Is claim 4471 covered, denied or needs_review? One word.", "check": "equals", "expected": "covered", "segment": "triage"}
 {"id": "t2", "input": "Extract claim 4471 as JSON with claim_id, status, peril. No code fences.", "expected": {"claim_id": "4471", "status": "covered", "peril": "burst pipe"}, "segment": "extraction"}
@@ -1218,6 +1222,9 @@ From 0.1.81 you can leave `--source` out when both files are promptfoo, Inspect 
 are Harbor job folders: `check` recognizes them by their shape and says which one it read.
 
 Files may be UTF-8 or the UTF-16 that Windows PowerShell's `>` writes (from 0.1.82).
+
+For `check`, the score `--scorer` names may sit inside `"scores"` or on the row itself, as in
+`{"id": "case-1", "correct": true}` (from 0.1.83). `noise` reads a row's own `pass` first.
 
 A provider is named by its label, else its id. A file holding several providers needs the side's
 provider named; the error lists the ones in the file. `--scorer` and `--rules` are refused here:

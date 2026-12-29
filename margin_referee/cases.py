@@ -225,7 +225,8 @@ def _marked(row, name: str) -> bool:
 
 def _row(i: int, row: dict, out: Parsed) -> None:
     cid = str(row.get("id") or row.get("case_id") or f"case-{i}")
-    msgs = _messages(row.get("messages") or row.get("input") or row.get("inputs"))
+    ours = row.get("messages") or row.get("input") or row.get("inputs")
+    msgs = _messages(ours or {k: row[k] for k in ("question", "prompt", "query") if row.get(k)})
     if msgs is None:
         out.ungraded.append((cid, "no input: a case needs \"input\" (text) or \"messages\""))
         return
@@ -264,7 +265,9 @@ def _row(i: int, row: dict, out: Parsed) -> None:
                               tuned=_marked(row, "tuned"),
                               **call))
         return
-    keys = ("expected", "expectedOutput", "expected_output", "outputs", "output")
+    # beside a "question" or "prompt", an "output" or "answer" is as often what a model said in a log
+    # as what is right, and grading a new model against an old one's answers must not happen unseen
+    keys = ("expected", "expectedOutput", "expected_output", *(("outputs", "output") if ours else ()), "ideal", "ground_truth")
     expected = next((row[k] for k in keys if row.get(k) is not None), None)
     if isinstance(expected, dict) and len(expected) > 1 and all(
             isinstance(v, (str, int, float, bool)) for v in expected.values()):
@@ -277,6 +280,11 @@ def _row(i: int, row: dict, out: Parsed) -> None:
                               **call))
         return
     label = _label(expected)
+    said = [k for k in ("answer", "output", "completion", "response") if row.get(k) is not None]
+    if expected is None and said:
+        out.ungraded.append((cid, f'no right answer: if "{said[0]}" is the right answer, and not what a model said, '
+                                  'call it "expected"'))
+        return
     if label is None:
         out.ungraded.append((cid, "expected answer is free text, which needs a judge"))
         return

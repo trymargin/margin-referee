@@ -920,10 +920,11 @@ def _noise(a) -> int:
             per, _ = mlflow_eval.per_row(mlflow_eval.load(f), a.scorer, a.threshold)
             runs[f] = noise._strict(per)
         else:
-            runs.update(noise.from_results(checkup.read_results(
-                replay.only_side(files.text(f), a.side),
-                scorer=a.scorer, threshold=a.threshold,
-                run_suffix=a.run_suffix), f))
+            held = replay.only_side(files.text(f), a.side)
+            got = noise.from_results(checkup.read_results(held, scorer=a.scorer, threshold=a.threshold, run_suffix=a.run_suffix), f)
+            if not got:  # not "a second run is needed"
+                raise SystemExit(noise.unread(f, held, a.side or ""))
+            runs.update(got)
     try:
         if a.split_seed is not None:
             if len(runs) != 1:

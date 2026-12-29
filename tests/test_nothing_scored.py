@@ -20,7 +20,8 @@ def run(tmp_path, capsys, a, b, *extra):
 
 
 @pytest.mark.parametrize("make, says", [
-    (lambda i: {"ok": 1}, "on the row itself"),
+    (lambda i: {"ok": 85}, "a number from 0 to 1"),
+    (lambda i: {"pass": True}, "The rows have pass. Name one of them"),
     (lambda i: {"scores": {"accuracy": 1, "tone": 0.5}}, "accuracy, tone"),
     (lambda i: {"output": "x"}, "Give each row its score"),
     (lambda i: {"scores": {"ok": 85}}, "a number from 0 to 1"),
@@ -60,3 +61,56 @@ def test_a_long_value_is_cut_and_a_stopped_read_keeps_its_reason():
     assert len(experiments.compare(rows_, rows_, scorer="ok")["next"]) < 300
     v = experiments.compare(rows_, rows_, scorer="ok", stopped="the export was cut short")
     assert "nothing_scored" not in v and v["stopped"] == "the export was cut short"
+
+
+@pytest.mark.parametrize("one, none", [(True, False), (1, 0)])
+def test_a_score_on_the_row_itself_is_the_same_as_one_inside_scores(tmp_path, capsys, one, none):
+    """Our own page shows rows like {"id": "case-1", "pass": true}; `check` read no score in them."""
+    flat = [rows(120, lambda i, b=b: {"ok": none if i < b else one}) for b in (0, 47)]
+    held = [rows(120, lambda i, b=b: {"scores": {"ok": none if i < b else one}}) for b in (0, 47)]
+    got, want = run(tmp_path, capsys, *flat), run(tmp_path, capsys, *held)
+    assert got[0] == want[0] == 1 and got[1] == want[1]
+
+
+def test_the_score_inside_scores_wins_and_an_empty_one_stays_empty():
+    both = {"id": "c1", "ok": 1, "scores": {"ok": 0}}
+    assert experiments._score(both, "ok") == 0.0
+    assert experiments._score({**both, "scores": {"ok": None}}, "ok") is None
+    assert experiments._score({**both, "scores": {"other": 1}}, "ok") == 1.0
+
+
+def test_noise_reads_a_named_score_on_the_row(tmp_path, capsys):
+    for n in "ab":
+        (tmp_path / f"{n}.jsonl").write_text(rows(120, lambda i: {"right": i > 5}))
+    assert cli.main(["noise", str(tmp_path / "a.jsonl"), str(tmp_path / "b.jsonl"), "--scorer", "right"]) == 0
+
+
+def test_noise_without_a_result_says_so_and_does_not_ask_for_a_second_run(tmp_path, capsys):
+    a, b = tmp_path / "a.jsonl", tmp_path / "b.jsonl"
+    for make, says in ((lambda i: {"right": True}, "it could be right"), (lambda i: {"output": "x"}, '"pass": true')):
+        for f in (a, b):
+            f.write_text(rows(120, make))
+        with pytest.raises(SystemExit) as e:
+            cli.main(["noise", str(a), str(b)])
+        said = str(e.value.code) + capsys.readouterr().err
+        assert says in said and "second run" not in said
+
+
+def test_a_named_field_never_overrides_the_rows_own_pass():
+    from margin_referee import checkup
+    assert checkup._score({"pass": True, "right": 0}, "right", 1.0) == (True, "")
+    assert checkup._score({"pass": True, "right": "n/a"}, "right", 1.0) == (True, "")
+    assert checkup._score({"right": 0}, "right", 1.0) == (False, "")
+    assert checkup._score({"right": 1, "scores": {"other": 0}}, "right", 1.0) == (None, "no 'right' score")
+
+
+def test_noise_tells_an_empty_side_from_an_unread_one_and_suggests_only_results(tmp_path):
+    f = tmp_path / "a.jsonl"
+    f.write_text(rows(120, lambda i: {"side": "baseline", "pass": True}))
+    with pytest.raises(SystemExit, match="has no rows for --side candidate"):
+        cli.main(["noise", str(f), str(f), "--side", "candidate"])
+    f.write_text(rows(120, lambda i: {"cost": 0.1, "latency": 0.2, "temperature": 0, "x" * 480: 1}))
+    with pytest.raises(SystemExit) as e:
+        cli.main(["noise", str(f), str(f)])
+    said = str(e.value)
+    assert said.endswith("it could be " + "x" * 40)
