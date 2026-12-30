@@ -36,6 +36,7 @@ WORKS = {
     "runs": {"file": "GOOD"}, "verify": {"file": "GOOD"}, "ontology-sql": {"run_dir": "HERE"},
     "hurdle": {"root": "HERE"}, "propose": {"jobs": "MODELS"},
     "corrections": {"file": "GOOD", "out": "NEW"},
+    "tasks": {"repo": "HERE", "test": "true", "out": "NEW"},
 }
 # What one argument needs beside it, when that differs from the line above.
 WITH = {
@@ -50,11 +51,11 @@ WORDS = {
              "judge_model langfuse_project scorer second_scorer",
     "controls": "scorer run_suffix", "corrections": "shop", "feedback": "about said",
     "fit": "baseline_model critical scorer run_suffix", "forecast": "scorer", "strategy": "scorer unit",
-    "hurdle": "baseline candidate", "job": "name only run", "judge": "scorer old_scorer new_scorer",
+    "rework": "branch since", "hurdle": "baseline candidate", "job": "name only run", "judge": "scorer old_scorer new_scorer",
     "noise": "scorer run_suffix", "nokey": "grader", "ontology-sql": "critical",
     "replay": "baseline baseline_endpoint candidate candidate_endpoint candidate_system critical "
               "models",
-    "retiring": "models", "runs": "outward", "suggest": "model",
+    "retiring": "models", "runs": "outward", "suggest": "model", "tasks": "test tests image",
     "trend": "scorer abstain_values pass_values", "verify": "key key_url",
 }
 _WRITTEN = "it is written, not read; main() checks it can be before anything runs"
@@ -64,6 +65,11 @@ UNREAD = {
     ("hurdle", "receipt"): _WRITTEN, ("ontology-sql", "receipt"): _WRITTEN,
     ("strategy", "options"): "the file sits inside NAME=FILE@COST; tests/test_strategy.py tries every bad file there",
     ("ontology-sql", "run_dir"): "only its arms' folders are opened, and those two are tried",
+    ("tasks", "out"): "it is made, not read; tests/test_tasks.py",
+    ("tasks", "repo"): "git opens it, not Python; tests/test_tasks.py gives it a file, a missing "
+                       "path and folders that are no repository",
+    ("rework", "repo"): "git opens it, not this program; tests/test_rework.py gives it a folder that is no repository",
+    ("rework", "logs"): "a folder, read after the repository is; tests/test_rework.py gives it a broken log",
 }
 GOOD = "".join(json.dumps({"id": f"c{i}", "input": "q", "expected": "a", "output": "a",
                            "model": "m", "pass": True}) + "\n" for i in range(3))

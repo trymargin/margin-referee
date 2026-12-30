@@ -275,5 +275,5 @@ def test_the_page_starts_with_sections_that_exist():
     table = page.split("| Your question | Section |", 1)[1].split("\n\n", 1)[0]
     named = [row.rsplit("|", 2)[1].strip() for row in table.splitlines()[2:]]
     heads = [line.lstrip("#").strip() for line in page.splitlines() if line.startswith("##")]
-    assert len(named) == 11
+    assert len(named) == 13
     assert [n for n in named if not any(h.startswith(n) for h in heads)] == []

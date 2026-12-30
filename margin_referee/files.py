@@ -10,3 +10,9 @@ def text(path) -> str:
     wide = (raw.startswith(codecs.BOM_UTF16_LE) and raw[3:4] == b"\0"
             or raw.startswith(codecs.BOM_UTF16_BE) and raw[2:3] == b"\0")
     return raw.decode("utf-16" if wide else "utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def lines(path):
+    """The lines of a file too big to hold whole (an agent's log runs to gigabytes), as bytes."""
+    with open(path, "rb") as fh:
+        yield from fh

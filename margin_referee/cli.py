@@ -44,7 +44,7 @@ import pathlib
 import sys
 
 from margin_referee import __version__, cases as cases_mod
-from margin_referee import facts, feedback, files, forecast, leak, mistakes_cli, propose, retiring, runs_cli, strategy
+from margin_referee import facts, feedback, files, forecast, leak, mistakes_cli, propose, retiring, rework, runs_cli, strategy, tasks
 from margin_referee.start import checklist, fit_plain as _fit_plain, row_fields as _row_fields
 from margin_referee import decide as decide_mod
 from margin_referee import endpoints, flags, labels, marks, replay, sheet, stats
@@ -1351,7 +1351,7 @@ def main(argv=None) -> int:
     cn.add_argument("--json", action="store_true", help="print the whole report as JSON")
     mistakes_cli.add_commands(sub)
     retiring.add_command(sub)
-    for more in (forecast, strategy, propose, facts, feedback):
+    for more in (forecast, strategy, propose, facts, feedback, tasks, rework):
         more.add_command(sub)
     nk = sub.add_parser("nokey", help="is your model judge guessing the answer key? grades the same "
                         "answers with and without a line saying there is none (three judge calls "
@@ -1465,7 +1465,7 @@ def main(argv=None) -> int:
                   "was run", file=sys.stderr)
             return refused
     try:
-        return {"start": _start, "skill": _skill, "suggest": _suggest, "retiring": retiring.main, "forecast": forecast.main, "strategy": strategy.main, "propose": propose.main, "facts": facts.main, "feedback": feedback.main, "fit": _fit, "audit": _audit, "replay": _replay,
+        return {"start": _start, "skill": _skill, "suggest": _suggest, "retiring": retiring.main, "forecast": forecast.main, "strategy": strategy.main, "propose": propose.main, "facts": facts.main, "feedback": feedback.main, "rework": rework.main, "tasks": tasks.main, "fit": _fit, "audit": _audit, "replay": _replay,
                 "draft-tool-cases": _draft_tool_cases,
                 "check": _check, "judge": _judge, "noise": _noise, "trend": _trend, "leak": leak.main, "runs": runs_cli.runs, "corrections": runs_cli.corrections_, "controls": _controls, "break": mistakes_cli.break_, "job": mistakes_cli.job_, "nokey": _nokey, "hurdle": _hurdle,
                 "ontology-sql": _ontology_sql, "verify": _verify}[a.cmd](a)

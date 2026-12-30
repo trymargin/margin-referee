@@ -32,6 +32,8 @@ what leaves the machine, and what the agent must ask its owner.
 | It says too close to call. Now what? | Too close to call says what to do next |
 | Can I trust our own test cases? | Can the cases tell right from wrong? |
 | Did our agent do what it claims it did? | Did the run do what it says it did? |
+| Which coding agent setup is better on our own code? | Test tasks from your own merged changes |
+| What did our agents' changes cost, and what happened to them next? | What did the agents' merged changes cost |
 | I need proof to show somebody | A receipt for the verdict |
 
 A call that failed is not a wrong answer. When failing cases look like calls that never answered, `check`
@@ -771,6 +773,139 @@ themselves (`held.jsonl`), so a log read in pieces, twice or out of order ends a
 answers kept back too, so do not open it while you work on a fix. One case in five is kept back
 for a last check. Cases are deleted after `--keep-days` (90) the next time it runs, and the folder is closed
 to other users and to git. Exit 0 written, 2 unreadable or more than one customer.
+
+## What did the agents' merged changes cost, and what happened to them next? `rework`
+
+A spend dashboard stops at the merge and counts a merged change as a result. `rework` reads on: was
+the change undone, did a later fix rewrite its lines, or was it left alone? It reads Claude Code's
+logs and your repository's history on your own machine. It needs no account and no admin rights,
+uploads nothing, and makes no network call unless you ask it for a price list.
+
+```
+margin-referee rework                                    # this repository, logs in ~/.claude/projects
+margin-referee rework ~/code/app --prices prices.json --since 2026-11-01
+margin-referee rework --fetch-prices --json              # one row a change
+```
+
+The report looks like this. Every number below is made up, to show the shape:
+
+```
+412 changes (merges left out), newest 2027-01-10
+
+Linked to a session, only where a record states it:
+       38  git printed the commit id in the session's tool result
+      120  the commit names a session a log here records
+      158  changes linked in all
+       61  name a session with no log on this machine, or whose log starts after the change: not linked
+      193  have no link in the records: not linked
+
+After the merge, within 14 days. These are facts from git, not a verdict on any change:
+                               linked      all
+  untouched                        88      271
+  rewritten by a later fix         31       74
+  undone                            2        5
+  too young                        37       62
+
+Cost at those rates. On a subscription your bill is the flat fee, not this number.
+  all spend in these logs       $1,240.00
+  no record ties to a change    $710.00 (57%)
+  linked to changes             $530.00 over 158 changes from 9 session(s)
+  average for the 121 linked changes at least 14 days old: $3.10
+  This is an average, not what any one change cost.
+```
+
+### Which session made which change
+
+Only links that the records state are used, and every
+linked change says which kind it has:
+
+- `printed`: git printed the commit id in a tool result of the session (`[main abc1234] title`),
+  and the commit was made within ten minutes of that entry.
+- `trailer`: the commit message has a `Claude-Session:` line, a log here records the same id for
+  one of its sessions, and that log starts before the change. The commit writes the id as
+  `session_…` and the log as `cse_…`: the part after the prefix is what is compared.
+
+A change with neither is not linked, and the report counts each kind of miss: changes that name a
+session with no log on this machine, changes with no link at all, and commit ids the logs printed
+that are no longer in the history (rebased, amended or squashed). No link is guessed from times,
+authors or file names. A squash merge changes the commit id, so a squashed change is linked only
+if its message keeps the `Claude-Session:` line.
+
+### What it cost
+
+Each API message is counted once by its id. A message written to the log
+several times as it streams, a resumed session copied into a second log, and a sub-agent's own log
+are neither missed nor counted twice. The report leads with all the spend in the logs and how much
+of it no record ties to a change. That part is shown and is never spread over the changes.
+
+A linked change gets its session's spend since the session's previous change. No record says how
+a session's spend divides between its changes, so that split by time is our rule. The session's
+total is exact and one change's share is an estimate, which is why the per-change figures are
+printed as averages.
+
+No price is built in. `--prices` takes your own rates with the date you read them:
+
+```json
+{"as_of": "2026-12-29", "source": "the provider's price page",
+ "usd_per_mtok": {"model-name": {"input": 3, "output": 15, "cache_read": 0.3,
+                                 "cache_write": 3.75, "cache_write_1h": 6}}}
+```
+
+`--fetch-prices` reads OpenRouter's public list instead (no key is sent). With neither, the report
+shows tokens and no dollar figure. A model with no rate is listed as unpriced and left out of every
+total. A 1-hour cache write with no rate of its own is priced at the 5-minute rate, and the report
+says so: a lower figure. The dollar figure is what those tokens cost at the listed rates. On a
+subscription your bill is the flat fee, not this number.
+
+### What happened after the merge
+
+The window is 14 days unless `--window` says otherwise, and it
+is measured from the newest change in the history.
+
+- `undone`: a later change says "This reverts commit", or is the exact inverse of this one, and
+  that later change still stands. A revert that was itself reverted does not count.
+- `rewritten by a later fix`: a later change whose title says fix, bug or regression took out or
+  rewrote lines this change wrote. `--json` names the fix and how many of the lines it rewrote
+  were this change's.
+- `too young`: younger than the window, with neither of the above.
+- `untouched`: older than the window, with neither.
+
+Some rewritten lines say nothing about a fault and are not counted: a line the fix only moved, a
+blank line, a comment, a change of spacing, and any line in prose (`.md`, `.rst`, `.txt`,
+`.adoc`), a lockfile or a generated file (marked `linguist-generated` in `.gitattributes`, or
+saying "do not edit" or "generated by" in its first five lines). A dependency update titled
+`fix(deps)` is not read as a fix. If the repository has a `.git-blame-ignore-revs` file, git skips
+the commits it lists when it works out who wrote a line.
+
+The report stops at what git shows. We read 40 rewritten changes by hand, half from our repository
+and half from vitejs/vite. We read them ourselves, knowing what the tool had said about each. In 9
+of them the later fix was about something else, such as a changed plan or a value a newer feature
+had made stale. So a rewrite is not proof that the change was wrong:
+open the fix `--json` names and judge for yourself.
+
+### Limits
+
+- A fix whose title does not say so, or that only adds lines, is not seen.
+- A comment is known by `#`, `//`, `/*`, `*`, `<!--`, `--` or a triple quote at the start of the
+  line. In C, C++ and Objective-C files a line that starts with `#` is code. Comments marked with
+  `;`, `%`, `'` or `REM` are not known and count as code.
+- A change that used a model with no price is left out of the average, and the report says how
+  many were.
+- A partial clone (`--filter=blob:none`) is refused: git would fetch the files it lacks from the
+  remote while reading. Run it on a full clone.
+- A commit that rewrites every line of a file takes the place of the changes behind it, unless
+  the repository lists it in `.git-blame-ignore-revs`.
+- A cherry-pick whose original is also merged is two changes, with the spend on one of them.
+- Merge commits are left out, and only the branch you name is read.
+- Claude Code deletes old logs. A change made before a session's log begins is not linked.
+- Only Claude Code's logs are read. Codex logs are not supported yet.
+
+It reads only ids, times, model names, token counts and the line git prints for a commit. It
+prints no message text, file content or command. Logs are read a line at a time. A long history
+takes minutes, most of it git working out who wrote the lines each fix rewrote. `--since` reads a
+shorter one.
+
+Exit 0 the report was made, 2 it could not be.
 
 ## Is today's dip noise or a regression? `trend`
 
@@ -1607,6 +1742,137 @@ LangSmith Managed Agents evals are Harbor tasks, and `harbor run` writes their j
 `.mda/evals/jobs`. Run the same tasks before and after a change to the agent (instructions, a
 skill, the model, or memory after a night of dreaming), then point `check` at the two job folders
 the same way. Read against Harbor 0.21.0, the version `mda evals` pins.
+
+## Test tasks from your own merged changes: `tasks`
+
+```
+margin-referee tasks . --test "python -m pytest -q {files}" --out tasks --image python:3.12-slim
+margin-referee tasks . --dir packages/api --test "node --test {files}" --out tasks --image node:22-slim
+```
+
+Which model, prompt, skill or harness writes better code in your repository? A public benchmark
+answers for other people's code. This makes the tasks from your own history. Each merged change that
+came with a test becomes a Harbor task: the agent gets the code from before the change and the
+request, and the change's own tests grade what it did. `harbor run` runs any agent on the folder,
+and `check` gives the verdict on two runs (the section above).
+
+It needs Python, `git` and `sh`, and no Docker to make and prove the tasks. It works on any
+language: `--test` is the command that runs named test files, and `{files}` is replaced by the
+tests the change touched. It walks the last `--last` changes on the branch you are on. A merge is
+read as everything it brought in, a squash as one change, and a merge with no description of its
+own (a sync from another branch) is dropped. A change is kept only when all of this holds:
+
+- **Its tests prove something.** They must pass with the real change and fail without it, twice
+  each, run through the task's own `solution/solve.sh` and `tests/test.sh`. Failing without it is
+  what an empty answer scores. Tests that pass before the change, give two different results, or
+  run past `--timeout` are dropped.
+- **The answer is not in the folder.** The agent gets the tracked files from before the change with
+  the changed tests taken out. There is no `.git`, so no history, remote or old objects to dig
+  through; the Dockerfile makes one fresh commit when the image has git. The folder is then searched
+  for the lines the real change added. If one file already holds half of them or more, such as a
+  patch kept in a notes folder or the fix left behind a comment mark, the change is dropped.
+- **The answer is not in the request.** The request is the change's own message with git's
+  trailers taken off, or yours from `--requests`. It is never written from the diff. A message or
+  pull request body that pastes the new lines is searched the same way and set aside.
+- **The request gives what the tests need.** When the hidden tests use a name or a quoted message
+  that only the real change has, and the request never gives it as a whole word, no agent can pass
+  except by luck. Words every program has (`import`, `return`, `len`) and a module the tests import
+  themselves do not count, unless the change created that module. Those changes are listed apart
+  with the names, and so is a request under five words. They are proven otherwise, so write the
+  request yourself and run it again:
+
+```
+gh pr list --state merged --limit 200 --json mergeCommit,title,body \
+  --jq '.[] | {commit: .mergeCommit.oid, request: (.title + "\n\n" + .body)}' > requests.jsonl
+margin-referee tasks . --test "python -m pytest -q {files}" --out tasks-2 --requests requests.jsonl
+```
+
+Every change that is not kept is counted under its reason, and `--json` gives the reason for each
+one. On this package's own last 60 changes, on a laptop that was busy with other work (the lists
+are cut short here):
+
+```
+Looked at 60 changes in 10.4 minutes: 13 kept, 23 need a clearer request, 24 dropped.
+Kept, in tasks:
+  ce6acb981b  fix(referee): judge counts every disagreement on the screen, not the ten the report lists
+  316b808c78  fix(referee): the starting guide fits an 80-column terminal
+  ...
+Proven, but the request is not enough. Write it yourself (--requests), never from the diff:
+  f1b6080f99  the hidden tests use what only the real change has and the request never gives: file_names
+  cc918ce05b  the hidden tests use what only the real change has and the request never gives: case(s) have a repeat
+  ...
+Dropped (--json gives the reason for each one):
+   19  no test file changed
+    4  it is a merge with no description of its own
+    1  the tests ran past the 120 second limit
+What 13 tasks can show (a forecast, never a verdict; that 90% pass today and 5% of results differ
+between two setups is assumed, not measured):
+  a setup that is truly as good is shown to hold up 0% of the time
+  a setup that is 8.1 points worse is caught 1% of the time
+  about 475 tasks bring "holds up" to 80%
+20 to 50 tasks can seldom show that a cheaper setup holds up. Expect too close to call unless the
+setup breaks a lot.
+Running each task five times steadies each result. It does not add tasks: five runs of one task
+are still one task.
+```
+
+Of the 37 changes that came with a test, 36 passed the proof and 1 ran out of time. In 23 of the 36
+the tests check a name or a message that the commit message never gives. We read 12 of those 23:
+10 were right, 1 was arguable, and 1 was wrong (the test's own sample text also stood in a comment
+of the change). So read the list before you trust the count. On a small public JavaScript library
+the same command looked at 150 changes in 18 seconds and kept 1. Of the other 149, 133 changed no
+test, 6 had tests that need a runner that was not installed, 4 touched `.npmrc`, 2 were merges with
+no description, 1 had tests that pass before the change, 1 changed only tests, 1 was the first
+commit, and 1 needed a clearer request.
+
+**What that many tasks can show.** The last lines come from `forecast` with its usual assumptions,
+and they are blunt on purpose. A set this size can catch a setup that breaks a lot. It can seldom
+show that a cheaper setup holds up, and running each task several times (`harbor run -k`) does not
+change that: repeats steady each result, they are not more tasks. Mine more history, or more
+repositories, before paying for a comparison that needs "holds up".
+
+**What it does on your machine.** Nothing in your repository is checked out or changed: files come
+out of `git archive` into a temporary folder, and your test command is started in that copy with a
+time limit. The copy is not a sandbox. The command has your own environment and rights, so run it
+only on code whose tests you would run anyway. The folder is removed at the end, also on Ctrl-C or
+when the run is told to stop, and what the tests started is stopped with it. Work that is not
+committed is left out. Test output is thrown away, never printed or kept. The command has to test
+the copy: `python -m pytest`, not a package you installed from somewhere else. `--dir` takes one
+package of a larger repository, and `--tests 'test/*.js'` names the test files when their names do
+not (`test_x.py`, `x_test.go`, `x.test.js`, `x.spec.ts` and `XTest.java` are known). In a partial
+clone git downloads the files it lacks from its remote and keeps them there; the report says so.
+
+**Secrets.** Files that look like secrets (`.env`, keys, `.npmrc`, credential files) are never
+copied, and a change that touches one is dropped. A secret written inside an ordinary source file
+is copied like the rest of the file. Kept tasks are searched for a few well-known key shapes, not
+for passwords or connection strings, and the files are named. That is a help and not a guarantee:
+look through the folder before you send it anywhere. A link that points outside the repository is left out of the copy.
+
+**What was checked in Harbor, and what was not.** On 2026-12-29, with Harbor 0.32.0 and Docker on
+a Linux machine, 4 tasks made by this command were run: 3 from a made-up Python repository
+(`python:3.12-slim`) and 1 from a public JavaScript library (`node:22-slim`). `harbor run -a oracle`
+scored 1.0 on 4 of 4, `-a nop` scored 0.0 on 4 of 4, and `check jobs/oracle jobs/nop --scorer
+reward` read both job folders and said got worse, 4 lost. No real coding agent has been run on
+these tasks yet. Harbor is not run on your tasks by this command, so run the oracle on them first:
+every task should score 1.
+
+**Other limits.**
+
+- The proof uses the tools on your machine. The Dockerfile only copies the code in, so `--image`
+  must hold what the tests need, or you add the install lines.
+- The tests run in the agent's own container after it finishes. An agent that rewrites how tests
+  are found can still cheat, as on any benchmark graded this way.
+- If the repository is public, an agent with network access can look the real change up.
+- The search for the answer finds lines of 20 characters or more: whole lines in text files, and
+  anywhere in the request, also inside a sentence. A fix that was reworded, sits inside an archive,
+  or is shorter than that is not found; a change with no line that long is dropped instead of trusted.
+- Names are compared as text. A new file the tests open by path is not noticed, and a word the
+  tests use as sample data counts as a name when the change also wrote it somewhere.
+- When `.gitattributes` marks files `export-ignore`, git leaves them out of the copy. The change
+  is dropped and says so, which in such a repository is every change.
+- A change that deletes or renames a test other tests import can break the folder the agent gets.
+
+Exit codes: 0 at least one task kept, 1 none kept, 2 nothing was made.
 
 ## Checking a router's switch: BenchRouter
 

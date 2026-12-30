@@ -26,6 +26,8 @@ Unless an entry says otherwise, a command is free, sends nothing, changes nothin
 | `propose` | Across every job that calls a model, which change is worth testing next? |
 | `facts` | Does a message say something its source does not? |
 | `feedback` | Margin was wrong, confusing, slow or missing something. Where do I put that? |
+| `tasks` | Which coding agent, model or setting does our own code need? We have no test tasks. |
+| `rework` | What did our coding agents' merged changes cost, and what happened to them afterwards? |
 | `nokey` | Is our AI judge grading, or guessing what the answer key says? |
 | `leak` | Did the fix just write the test answers into the prompt or code? |
 | `runs` | Did our agents do what they said they did, and did each conversation end right? |
@@ -417,6 +419,38 @@ margin-referee feedback 'check refused a file with one row; expected one case' -
 ```
 
 Also: `--list`, `--json`
+
+## margin-referee tasks
+
+**Which coding agent, model or setting does our own code need? We have no test tasks.** Before you pay to compare coding agents. It turns changes your team already merged into Harbor tasks, each proven twice: its tests fail before the change and pass with it.
+
+Needs: a git repository whose changes came with tests, and the command that runs one test file. It runs that command in a temporary copy, with your own rights: only on code whose tests you would run anyway · Costs: free, no key. Running an agent on the tasks costs what that agent costs · Leaves the machine: nothing. In a partial clone, git downloads the files it lacks from its own remote · Can change: writes the tasks to the folder you name in --out; your repository is not checked out or edited. In a partial clone, git keeps there the files it downloads
+
+Exit: 0 at least one task kept · 1 none kept · 2 nothing was made
+
+A change is set aside when its hidden tests need a name the request never gives: an agent could not pass it. Write a better request for it with --requests, never from the diff. Read the forecast it prints: 20 to 50 tasks can seldom show that a cheaper setup holds up. Secrets inside ordinary files are copied, so look through the folder before you send it anywhere.
+
+```sh
+margin-referee tasks . --test 'python -m pytest -q {files}' --out tasks
+```
+
+Also: `--last`, `--dir`, `--tests`, `--requests`, `--image`, `--timeout`, `--json`
+
+## margin-referee rework
+
+**What did our coding agents' merged changes cost, and what happened to them afterwards?** When somebody counts merged changes as results. It reads Claude Code's logs on this machine and the git history.
+
+Needs: a full clone, and Claude Code's logs in ~/.claude/projects. For dollars, a price file with --prices, or --fetch-prices · Costs: free, no key · Leaves the machine: nothing. With --fetch-prices, one plain request for OpenRouter's public price list
+
+Exit: 0 the report was made · 2 it could not be
+
+`rewritten by a later fix` is a fact from git, not proof that the change was wrong: open the fix it names. The dollars are averages at list prices; on a subscription the bill is the flat fee. Say how much of the spend no record ties to a change before you quote an average.
+
+```sh
+margin-referee rework --json
+```
+
+Also: `--logs`, `--branch`, `--window`, `--since`, `--prices`, `--fetch-prices`
 
 ## margin-referee nokey
 

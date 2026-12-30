@@ -1281,6 +1281,132 @@
    ]
   },
   {
+   "id": "referee.tasks",
+   "group": "referee",
+   "name": "tasks",
+   "question": "Which coding agent, model or setting does our own code need? We have no test tasks.",
+   "when": "Before you pay to compare coding agents. It turns changes your team already merged into Harbor tasks, each proven twice: its tests fail before the change and pass with it.",
+   "needs": "a git repository whose changes came with tests, and the command that runs one test file. It runs that command in a temporary copy, with your own rights: only on code whose tests you would run anyway",
+   "cost": "free, no key. Running an agent on the tasks costs what that agent costs",
+   "leaves_the_machine": "nothing. In a partial clone, git downloads the files it lacks from its own remote",
+   "can_change": "writes the tasks to the folder you name in --out; your repository is not checked out or edited. In a partial clone, git keeps there the files it downloads",
+   "who_approves": "you",
+   "reading_it": "A change is set aside when its hidden tests need a name the request never gives: an agent could not pass it. Write a better request for it with --requests, never from the diff. Read the forecast it prints: 20 to 50 tasks can seldom show that a cheaper setup holds up. Secrets inside ordinary files are copied, so look through the folder before you send it anywhere.",
+   "run": "margin-referee tasks . --test 'python -m pytest -q {files}' --out tasks",
+   "exit_codes": "0 at least one task kept · 1 none kept · 2 nothing was made",
+   "what": "turn your own merged changes into proven Harbor tasks for a coding agent: kept only when the tests fail before the change and pass with it (free, no key, runs your tests in temporary copies)",
+   "options": [
+    {
+     "name": "repo",
+     "required": true,
+     "help": "a clone of your repository; nothing in it is changed"
+    },
+    {
+     "name": "--test",
+     "required": true,
+     "help": "what runs named test files, for example \"python -m pytest -q {files}\" or \"node --test {files}\". It runs in a copy, so it must test the copy, not an installed package. Leave {files} out when your runner takes none"
+    },
+    {
+     "name": "--out",
+     "required": true,
+     "help": "a new folder for the tasks"
+    },
+    {
+     "name": "--last",
+     "required": false,
+     "help": "how many changes to look at (default 50)"
+    },
+    {
+     "name": "--dir",
+     "required": false,
+     "help": "one package inside the repository: only it is copied, and the test command runs in it"
+    },
+    {
+     "name": "--tests",
+     "required": false,
+     "help": "which changed files are tests to run, when their names do not say so (test_x.py, x_test.go, x.test.js, x.spec.ts, XTest.java are known): for example 'test/*.js'"
+    },
+    {
+     "name": "--requests",
+     "required": false,
+     "help": "your own request for a change, as JSON lines: {\"commit\": \"<its id>\", \"request\": \"<what was asked for>\"}. A pull request title and body go here"
+    },
+    {
+     "name": "--image",
+     "required": false,
+     "help": "the Dockerfile's FROM line: an image that holds what your test command needs (default ubuntu:24.04)"
+    },
+    {
+     "name": "--timeout",
+     "required": false,
+     "help": "the limit for one run of the tests (default 120)"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the whole report as JSON"
+    }
+   ]
+  },
+  {
+   "id": "referee.rework",
+   "group": "referee",
+   "name": "rework",
+   "question": "What did our coding agents' merged changes cost, and what happened to them afterwards?",
+   "when": "When somebody counts merged changes as results. It reads Claude Code's logs on this machine and the git history.",
+   "needs": "a full clone, and Claude Code's logs in ~/.claude/projects. For dollars, a price file with --prices, or --fetch-prices",
+   "cost": "free, no key",
+   "leaves_the_machine": "nothing. With --fetch-prices, one plain request for OpenRouter's public price list",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "`rewritten by a later fix` is a fact from git, not proof that the change was wrong: open the fix it names. The dollars are averages at list prices; on a subscription the bill is the flat fee. Say how much of the spend no record ties to a change before you quote an average.",
+   "run": "margin-referee rework --json",
+   "exit_codes": "0 the report was made · 2 it could not be",
+   "what": "what coding agents' merged changes cost, and what happened to each after it merged: from the logs and git history on this machine (free, uploads nothing)",
+   "options": [
+    {
+     "name": "repo",
+     "required": false,
+     "help": "the repository (default: this folder)"
+    },
+    {
+     "name": "--logs",
+     "required": false,
+     "help": "Claude Code's logs (default ~/.claude/projects)"
+    },
+    {
+     "name": "--branch",
+     "required": false,
+     "help": "the branch changes merge into (default: what is checked out)"
+    },
+    {
+     "name": "--window",
+     "required": false,
+     "help": "how long after a change to look for a fix or a revert (default 14)"
+    },
+    {
+     "name": "--since",
+     "required": false,
+     "help": "only changes from this date on"
+    },
+    {
+     "name": "--prices",
+     "required": false,
+     "help": "your rates in USD per million tokens, with the date you read them"
+    },
+    {
+     "name": "--fetch-prices",
+     "required": false,
+     "help": "read OpenRouter's public price list: the only network call, and only when asked"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": "print the whole report, one row a change, as JSON"
+    }
+   ]
+  },
+  {
    "id": "referee.nokey",
    "group": "referee",
    "name": "nokey",
