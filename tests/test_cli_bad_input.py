@@ -37,6 +37,7 @@ WORKS = {
     "hurdle": {"root": "HERE"}, "propose": {"jobs": "MODELS"},
     "corrections": {"file": "GOOD", "out": "NEW"},
     "tasks": {"repo": "HERE", "test": "true", "out": "NEW"},
+    "more": {"now": "GOOD", "trying": "GOOD", "scorer": "pass"}, "accepted": {"file": "GOOD"},
 }
 # What one argument needs beside it, when that differs from the line above.
 WITH = {
@@ -47,7 +48,7 @@ WITH = {
 # Arguments that take a word, a name or a command, never a file.
 WORDS = {
     "audit": "scorer run_suffix", "break": "grader ignore plant",
-    "changes": "since",
+    "changes": "since", "accepted": "shop", "more": "scorer",
     "check": "also_at baseline_model baseline_provider candidate_model candidate_provider critical  candidate_scorer fail_words id_column pass_words "
              "judge_model langfuse_project scorer second_scorer",
     "controls": "scorer run_suffix", "corrections": "shop", "feedback": "about said",

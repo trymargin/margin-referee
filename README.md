@@ -2041,6 +2041,71 @@ what a person decided to ship.
 - **A tool change**: `--candidate-tools` replays the candidate with a new tool list (see
   "Testing a tool change").
 
+## The verdict in a few plain lines: `check --short`
+
+For the person or the agent that has to say yes or no before a change goes out. Same verdict, same
+exit code. With 60 made-up cases on one job and 100 on two others:
+
+```
+margin-referee check old.jsonl new.jsonl --scorer pass --short
+
+WORSE, on bills. Keep the old version there.
+bills: 9 of 60 cases passed before and fail now. Luck alone does that about 1 time in 171.
+Look at: bills 10, bills 11, bills 12, bills 13, bills 14 and 4 more.
+Not shown to be worse, which is not the same as fine: quotes (0 lost of 40), reminders (0 lost of 60).
+The check's own reason: it is proven worse than the bar allows in bills (9 lost, 0 fixed of 60); ship it only where it holds, or not at all.
+```
+
+Name each case's job in `segment`. When it cannot tell, it says `CANNOT SAY. This is not a pass.` When a
+rule of yours stopped it and not the count, it says that. The odds count every lost case as a chance
+of its own and allow for the number of jobs and models tried; where cases belong together (`group`) or
+a model did the grading, no odds are given.
+
+## Is the next batch worth paying for? `more`
+
+For trying a cheaper model on one job with a small budget, whatever code runs your cases. Keep the
+results of the version you run now, so only the new one is ever paid for, and ask after each batch:
+
+```
+margin-referee more now.jsonl trying.jsonl --scorer pass --cost-per-case 0.004
+
+STOP: it is worse. 40 of 120 cases so far: 14 passed before and fail now, 0 the other way.
+If the cases came in a random order, chance and looking often do not explain that many. That leaves 80 cases unpaid, about $0.32.
+```
+
+The other answers are `GO ON`, with the chance of each verdict, and `STOP: going on is unlikely to
+settle it. This is not a pass.` It never says a model is good enough early: that takes every case,
+and `check` says it. Put the cases in a random order before the first batch: sorted ones, say with
+the old failures last, stopped an equal model in half the trials.
+
+What it saves, in 600 made-up trials in batches of 20: a model that fails 30 points more cases was
+stopped at 40 of 120 cases in the middle trial, one 15 points worse at 100. Trials of models as good
+as the old one mostly end as unclear on 120 cases, so there it saves little. Of all 600, one that
+would have ended as `holds up` was cut short.
+
+Exit 0 go on, 1 stop because it is worse, 2 it could not say, 3 stop because a clear answer is
+unlikely, 4 every case is in: run `check`.
+
+## What did an accepted answer cost, and how often did a person change one? `accepted`
+
+A token bill counts answers nobody could use. `accepted` divides everything you spent, rejected
+answers included, by the answers a person took. It reads the log `corrections` reads, one line for
+each decision, with `cost_usd` added:
+
+```
+margin-referee accepted decisions.jsonl
+
+4 of 5 answers were accepted: 3 as they were, 1 after a person changed them. 1 rejected.
+An accepted answer cost $0.018: $0.070 for everything, rejected answers too, over 4 accepted.
+A person changed or rejected 2 of the 4 they read (50%; going by these, the usual share is between 15% and 85%).
+1 went through in a tap that approved many: nobody read those, so they say nothing about quality.
+```
+
+It counts one customer at a time (`--shop`). Put the whole cost on one line of an
+answer, or its share on every line. When a cost is missing, the figure is a floor
+and says `at least`. Few changes do not prove good answers: people miss mistakes in work they only
+approve. Exit 0 when the numbers were made, 2 when they could not be.
+
 ## Can a new version change an answer you already had? `changes`
 
 Teams pin this tool, because a verdict should not move on its own. `changes` says what a newer

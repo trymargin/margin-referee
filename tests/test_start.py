@@ -256,3 +256,33 @@ def test_an_unknown_model_or_no_network_is_said_plainly(monkeypatch, capsys):
         raise OSError("no network")
     monkeypatch.setattr(start, "catalogue", down)
     assert cli.main(["suggest", "openai/old"]) == 2
+
+
+def test_a_project_with_nothing_to_check_is_told_it_may_not_need_this(tmp_path, capsys):
+    (tmp_path / "app.py").write_text("def total(xs):\n    return sum(xs)\n")
+    cli.main(["start", str(tmp_path)])
+    out = json.loads(capsys.readouterr().out)
+    assert out["next"].startswith("you may not need this yet") and "your own tests are enough" in out["next"]
+    (tmp_path / "ai.py").write_text('MODEL = "gpt-6-luna"\nask(model=MODEL)\n')
+    cli.main(["start", str(tmp_path)])
+    assert "may not need" not in json.loads(capsys.readouterr().out)["next"]
+
+
+@pytest.mark.parametrize("line", ["import openai", "reply = llm_call(text)", "PROMPT = load('prompts/draft.txt')",
+                                  "# asks Claude for a draft", "from langchain_openai import ChatOpenAI", "import groq",
+                                  "import google.generativeai", "URL = 'https://api.deepseek.com'"])
+def test_any_sign_of_ai_and_it_never_says_you_do_not_need_it(line, tmp_path, capsys):
+    (tmp_path / "a.py").write_text("def total(xs):\n    return sum(xs)\n")
+    (tmp_path / "b.py").write_text(line + "\n")
+    (tmp_path / "c.py").write_text("x = 1\n")   # a plain file after it changes nothing
+    assert "may not need" not in _start(tmp_path, capsys)[1]
+
+
+@pytest.mark.parametrize("name,text", [("requirements.txt", "openai==1.2"), (".env", "OPENAI_API_KEY="), ("A.swift", "let p = GeminiClient()"),
+                                       ("n.ipynb", "transformers"), ("system.prompt.md", "You are"), ("blob.bin", None), (".claude/x", "hi")])
+def test_ai_outside_the_code_we_scan_or_a_file_nobody_could_read_counts_too(name, text, tmp_path, capsys):
+    (tmp_path / "a.py").write_text("def total(xs):\n    return sum(xs)\n")
+    (tmp_path / name).parent.mkdir(exist_ok=True)
+    (tmp_path / name).write_bytes(b"\xff\xfe\x00\x81\x8d" if text is None else text.encode())
+    out, said = _start(tmp_path, capsys)
+    assert "may not need" not in said and out["no_ai"] is False

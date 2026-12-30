@@ -35,6 +35,14 @@ MODELS_URL = "https://openrouter.ai/api/v1/models"
 SKIP = {"node_modules", "venv", "env", "dist", "build", "target", "vendor", "site-packages",
         "__pycache__"}
 MAX_FILES, MAX_BYTES = 20_000, 20_000_000
+#: Any of these anywhere, and "you may not need this" is not ours to say. Wide on purpose: said to a project
+#: that does use AI, that sentence is harmful; not said to one that does not, it costs a paragraph.
+_AI = tuple("""openai anthropic claude gemini generativeai genai gpt llm bedrock ollama langchain llama mistral groq
+            grok cohere deepseek qwen transformers hugging openrouter vertex copilot chatbot prompt embedding completion inference agent""".split())
+_AI_WORD = re.compile(r"\b(?:ai|ml)\b")
+#: Files that cannot call a model, and hidden folders that say nothing either way.
+_INERT = {".css", ".scss", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp", ".woff", ".woff2", ".ttf", ".pdf", ".pyc"}
+_QUIET = {".git", ".venv", ".idea", ".vscode", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".next"}
 CODE = {".py", ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".go",
         ".rb", ".java", ".kt", ".rs", ".cs",
         ".php", ".yaml", ".yml", ".toml", ".json"}
@@ -69,20 +77,27 @@ def _files(root: pathlib.Path, found: dict):
     name is the repository's text and an agent reads what we print."""
     n = 0
     for folder, dirs, names in os.walk(root):
+        if any(d.startswith(".") and d not in _QUIET for d in dirs):
+            found["no_ai"] = False   # .claude and the like: we do not look inside
         dirs[:] = sorted(d for d in dirs if d not in SKIP and not d.startswith("."))
         for name in sorted(names):
             n += 1
             if n > MAX_FILES:
+                found["no_ai"] = False   # the rest was never read
                 return
             path = pathlib.Path(folder, name)
             if not str(path.relative_to(root)).isprintable():   # a line break in a name could pose as our text
                 if path.suffix.lower() in {".jsonl", ".json", ".eval", ".csv"} or name.startswith("promptfooconfig"):
                     found["unread"] += 1
+                found["no_ai"] = False
                 continue
             try:
                 if path.is_file() and not path.is_symlink() and path.stat().st_size <= MAX_BYTES:
                     yield path
+                else:
+                    found["no_ai"] = False
             except OSError:
+                found["no_ai"] = False
                 continue
 
 
@@ -140,14 +155,26 @@ def _own(name: str, text: str) -> Optional[dict]:
             "fields": [k for k in fields if re.fullmatch(r"[\w-]{1,30}", k, re.A)][:8], "looks_like": kind}
 
 
+def _no_ai(path: pathlib.Path) -> bool:
+    """Read whole, and no sign of AI in it or in its name. A file nobody could read is not a no."""
+    try:
+        text = f"{path.name}\n{files.text(path)}".lower()   # plain words: 20 times faster than one pattern
+        return not any(w in text for w in _AI) and not _AI_WORD.search(text)
+    except (OSError, ValueError):
+        return False
+
+
 def look(root: pathlib.Path) -> dict:
     """What is here: case files with how many rows can be graded, saved eval runs, eval configs
     that have not been run, agent run logs, and the model names in the code."""
-    found: dict = {"cases": [], "saved_runs": [], "configs": [], "run_logs": [], "own_format": [], "models": [], "unread": 0}
+    found: dict = {"cases": [], "saved_runs": [], "configs": [], "run_logs": [], "own_format": [], "models": [], "unread": 0,
+                   "no_ai": None}
     models: Counter = Counter()
     for path in _files(root, found):
         name = str(path.relative_to(root))
         suffix = path.suffix.lower()
+        if found["no_ai"] is not False and suffix not in _INERT:
+            found["no_ai"] = _no_ai(path) and (suffix in CODE or found["no_ai"])
         if path.name.startswith("promptfooconfig."):
             found["configs"].append({"file": name, "tool": "promptfoo"})
         if suffix == ".eval":
@@ -179,6 +206,7 @@ def look(root: pathlib.Path) -> dict:
             models.update(set(_MODEL.findall(text)))
     found["cases"].sort(key=lambda c: -c["cases"])
     found["models"] = [{"model": m, "files": n} for m, n in models.most_common(5)]
+    found["no_ai"] = found["no_ai"] is True and not models
     return found
 
 
@@ -261,6 +289,15 @@ def _step(found: dict) -> str:
                 f"segment: a total can look fine while one kind gets worse. First find out what your own check lets "
                 f"through: `{me} break --help`. To run the cases on another model, write them as {CASE_LINE}"
                 + (f". Also, {shlex.quote(acts[0]['file'])} looks like a log of what an agent did: `{me} runs --help`" if acts else ""))
+    if found["no_ai"] and not any(found[k] for k in ("models", "run_logs", "configs", "saved_runs")):
+        # a customer asked for this answer (2026-12-29): the other answers are worth more when it exists
+        return ("you may not need this yet. Nothing in this code mentions AI, and there are no test cases, no "
+                "results and no log of what an agent did. Come back when one of these is true:\n"
+                "1. An AI model writes, decides or sends something here, even when its name sits in a settings file "
+                f"or in your host's settings, which this cannot see: `{me} skill` says where to begin\n"
+                "2. A check of yours, AI or not, decides alone what reaches a person: "
+                f"`{me} break --help` finds what it lets through\n"
+                "Until then your own tests are enough")
     logs = ""
     if found["run_logs"]:
         logs = (f"`{me} runs {shlex.quote(found['run_logs'][0]['file'])}` reads your agent log for "

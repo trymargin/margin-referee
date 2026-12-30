@@ -21,6 +21,8 @@ Unless an entry says otherwise, a command is free, sends nothing, changes nothin
 | `break` | Which mistakes would our check let through? |
 | `job` | Which mistakes would go through our whole job with nobody told? |
 | `retiring` | Is a model we run being switched off, or already answered by a different one? |
+| `accepted` | What does one answer cost that a person really took, and how often do they change it? |
+| `more` | We are trying a cheaper model on one job. Should we pay for the next batch of cases? |
 | `forecast` | Is this comparison worth paying for, or will it end too close to call? |
 | `strategy` | Which model or effort level should do this job, and should a cheaper one try first? |
 | `propose` | Across every job that calls a model, which change is worth testing next? |
@@ -184,7 +186,7 @@ margin-referee check before.jsonl after.jsonl --scorer passed --rules rules.json
 {"rules": [{"type": "must_pass", "cases": ["blank-name", "already-paid"]}]}
 ```
 
-Also: `--json`, `--threshold`, `--id-column`, `--candidate-scorer`, `--higher-is-better`, `--lower-is-better`, `--pass-words`, `--fail-words`, `--source`, `--baseline-provider`, `--candidate-provider`, `--langfuse-project`, `--forced`, `--candidates`, `--also-at`, `--traffic`, `--labels`, `--flagged`, `--critical`, `--judge-false-pass-rate`, `--no-default-rules`, `--second-scorer`, `--judge-tpr`, `--judge-tnr`, `--judge-model`, `--baseline-model`, `--candidate-model`, `--price`, `--max-drop`, `--receipt`
+Also: `--json`, `--short`, `--threshold`, `--id-column`, `--candidate-scorer`, `--higher-is-better`, `--lower-is-better`, `--pass-words`, `--fail-words`, `--source`, `--baseline-provider`, `--candidate-provider`, `--langfuse-project`, `--forced`, `--candidates`, `--also-at`, `--traffic`, `--labels`, `--flagged`, `--critical`, `--judge-false-pass-rate`, `--no-default-rules`, `--second-scorer`, `--judge-tpr`, `--judge-tnr`, `--judge-model`, `--baseline-model`, `--candidate-model`, `--price`, `--max-drop`, `--receipt`
 
 ## margin-referee judge
 
@@ -328,6 +330,149 @@ margin-referee retiring --in . --json
 ```
 
 Also: `--within`
+
+## margin-referee accepted
+
+**What does one answer cost that a person really took, and how often do they change it?** Once people approve, edit or reject what an agent wrote. Once a week, one customer at a time.
+
+Exit: 0 the numbers were made · 2 they could not be
+
+The cost includes answers that were rejected. `at least` means some answers carry no cost. With few answers the share is a wide range: say the range. A low share is not proof of quality: people miss mistakes in work they only approve.
+
+```sh
+margin-referee accepted decisions.jsonl   # exits 0 on the files below
+```
+
+`decisions.jsonl`
+```
+{"id": "p1/total", "answer": "p1", "decision": "edited", "cost_usd": 0.012}
+{"id": "p2", "decision": "approved", "cost_usd": 0.010}
+{"id": "p3", "decision": "rejected", "cost_usd": 0.030}
+```
+
+Also: `--shop`, `--json`
+
+## margin-referee more
+
+**We are trying a cheaper model on one job. Should we pay for the next batch of cases?** After every batch, while the new model is still running. First save the finished results of the version you run now, and shuffle the cases.
+
+Exit: 0 go on · 1 stop: it is worse · 2 it could not say · 3 stop: a clear answer is unlikely · 4 every case is in: run check
+
+GO ON is a forecast and never a pass. Exit 3 is not a pass either: a clear answer became unlikely. Exit 4: every case is in, and `check` gives the verdict. Name how many models you try with --candidates.
+
+```sh
+margin-referee more now.jsonl trying.jsonl --cost-per-case 0.004   # exits 1 on the files below
+```
+
+`now.jsonl`
+```
+{"id": "c0", "passed": true}
+{"id": "c1", "passed": true}
+{"id": "c2", "passed": true}
+{"id": "c3", "passed": true}
+{"id": "c4", "passed": true}
+{"id": "c5", "passed": true}
+{"id": "c6", "passed": true}
+{"id": "c7", "passed": true}
+{"id": "c8", "passed": true}
+{"id": "c9", "passed": true}
+{"id": "c10", "passed": true}
+{"id": "c11", "passed": true}
+{"id": "c12", "passed": true}
+{"id": "c13", "passed": true}
+{"id": "c14", "passed": true}
+{"id": "c15", "passed": true}
+{"id": "c16", "passed": true}
+{"id": "c17", "passed": true}
+{"id": "c18", "passed": true}
+{"id": "c19", "passed": true}
+{"id": "c20", "passed": true}
+{"id": "c21", "passed": true}
+{"id": "c22", "passed": true}
+{"id": "c23", "passed": true}
+{"id": "c24", "passed": true}
+{"id": "c25", "passed": true}
+{"id": "c26", "passed": true}
+{"id": "c27", "passed": true}
+{"id": "c28", "passed": true}
+{"id": "c29", "passed": true}
+{"id": "c30", "passed": true}
+{"id": "c31", "passed": true}
+{"id": "c32", "passed": true}
+{"id": "c33", "passed": true}
+{"id": "c34", "passed": true}
+{"id": "c35", "passed": true}
+{"id": "c36", "passed": true}
+{"id": "c37", "passed": true}
+{"id": "c38", "passed": true}
+{"id": "c39", "passed": true}
+{"id": "c40", "passed": true}
+{"id": "c41", "passed": true}
+{"id": "c42", "passed": true}
+{"id": "c43", "passed": true}
+{"id": "c44", "passed": true}
+{"id": "c45", "passed": true}
+{"id": "c46", "passed": true}
+{"id": "c47", "passed": true}
+{"id": "c48", "passed": true}
+{"id": "c49", "passed": true}
+{"id": "c50", "passed": true}
+{"id": "c51", "passed": true}
+{"id": "c52", "passed": true}
+{"id": "c53", "passed": true}
+{"id": "c54", "passed": true}
+{"id": "c55", "passed": true}
+{"id": "c56", "passed": true}
+{"id": "c57", "passed": true}
+{"id": "c58", "passed": true}
+{"id": "c59", "passed": true}
+```
+
+`trying.jsonl`
+```
+{"id": "c0", "passed": false}
+{"id": "c1", "passed": true}
+{"id": "c2", "passed": true}
+{"id": "c3", "passed": false}
+{"id": "c4", "passed": true}
+{"id": "c5", "passed": true}
+{"id": "c6", "passed": false}
+{"id": "c7", "passed": true}
+{"id": "c8", "passed": true}
+{"id": "c9", "passed": false}
+{"id": "c10", "passed": true}
+{"id": "c11", "passed": true}
+{"id": "c12", "passed": false}
+{"id": "c13", "passed": true}
+{"id": "c14", "passed": true}
+{"id": "c15", "passed": false}
+{"id": "c16", "passed": true}
+{"id": "c17", "passed": true}
+{"id": "c18", "passed": false}
+{"id": "c19", "passed": true}
+{"id": "c20", "passed": true}
+{"id": "c21", "passed": false}
+{"id": "c22", "passed": true}
+{"id": "c23", "passed": true}
+{"id": "c24", "passed": false}
+{"id": "c25", "passed": true}
+{"id": "c26", "passed": true}
+{"id": "c27", "passed": false}
+{"id": "c28", "passed": true}
+{"id": "c29", "passed": true}
+{"id": "c30", "passed": false}
+{"id": "c31", "passed": true}
+{"id": "c32", "passed": true}
+{"id": "c33", "passed": false}
+{"id": "c34", "passed": true}
+{"id": "c35", "passed": true}
+{"id": "c36", "passed": false}
+{"id": "c37", "passed": true}
+{"id": "c38", "passed": true}
+{"id": "c39", "passed": false}
+```
+
+Also: `--scorer`, `--threshold`, `--batch`, `--candidates`, `--max-drop`, `--json`
 
 ## margin-referee forecast
 

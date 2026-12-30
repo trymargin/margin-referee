@@ -1,0 +1,149 @@
+"""``accepted``: what an accepted answer cost, and how often a person changed one.
+
+A bill for tokens says nothing about work somebody could use. This divides all of the money, wasted
+answers included, by the answers a person took, and says how many of those they had to change first.
+No model is called and nothing leaves the machine.
+
+    margin-referee accepted decisions.jsonl
+
+The input is the log ``corrections`` reads, one line for each decision a person made, plus the cost:
+
+  {"id": "p1/total", "answer": "p1", "decision": "edited", "cost_usd": 0.012, "at": "2027-01-08"}
+
+* ``decision``: ``approved``, ``edited`` or ``rejected``. ``"batch": true`` marks one tap that approved many.
+* ``answer``: what the person took or refused as one thing, when it has several fields. Left out, each
+  line is one answer. One field edited makes the answer edited; one rejected makes it rejected.
+* ``cost_usd``: everything spent to make it, retries and checks too; put it all on one line of the answer,
+  or its share on every line.
+
+An answer approved in a batch counts as accepted, but not as read: nobody looked, so it says nothing
+about how often a person changes one. Leave out answers nobody has decided on yet, and their cost. When any answer has no cost, the figure is a floor and says so.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+
+from margin_referee import files
+
+DECISIONS = ("approved", "edited", "rejected")
+
+
+def between(k: int, n: int) -> tuple:
+    """The Wilson interval, 95%: what the true share could be when n answers are a sample."""
+    z, p = 1.96, k / n
+    mid, half = p + z * z / (2 * n), z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return max(0.0, (mid - half) / (1 + z * z / n)), min(1.0, (mid + half) / (1 + z * z / n))
+
+
+def read(text: str) -> dict:
+    """Answers by shop and name: their worst decision, whether anybody read them, and their cost."""
+    out: dict = {}
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            raise ValueError(f"line {n} is not JSON") from None
+        if not isinstance(row, dict) or row.get("decision") not in DECISIONS:
+            raise ValueError(f"line {n}: \"decision\" must be approved, edited or rejected")
+        name, cost = row.get("answer") or row.get("id"), row.get("cost_usd")
+        if name in (None, ""):
+            raise ValueError(f"line {n} has no \"answer\" and no \"id\"")
+        if cost is not None and (isinstance(cost, bool) or not isinstance(cost, (int, float))
+                                 or not 0 <= cost < 1e9):
+            raise ValueError(f"line {n}: \"cost_usd\" must be a number of dollars, 0 or more")
+        if row.get("batch") is True and row["decision"] != "approved":
+            raise ValueError(f"line {n}: \"batch\" is one tap that approved many, so it cannot be {row['decision']}")
+        got = out.setdefault((str(row.get("shop") or ""), str(name)),
+                             {"decision": "approved", "read": False, "costs": [], "lines": 0})
+        got["decision"] = max(got["decision"], row["decision"], key=DECISIONS.index)
+        got["read"] |= row.get("batch") is not True
+        got["lines"] += 1
+        got["costs"] += [] if cost is None else [cost]
+    if not out:
+        raise ValueError("no decisions in it")
+    for x in out.values():
+        # one line may carry the whole cost, or each its own share; anything between is a cost with a hole in it
+        x["cost"], x["whole"] = math.fsum(x["costs"]), len(x["costs"]) in (1, x["lines"])
+    return out
+
+
+def count(answers: list) -> dict:
+    by = {d: [x for x in answers if x["decision"] == d] for d in DECISIONS}
+    taken = len(by["approved"]) + len(by["edited"])
+    seen = [x for x in answers if x["read"]]
+    changed = sum(x["decision"] != "approved" for x in seen)
+    spent = math.fsum(x["cost"] for x in answers)
+    unknown = sum(not x["whole"] for x in answers)
+    none = not any(x["costs"] for x in answers)
+    low, high = between(changed, len(seen)) if seen else (None, None)
+    return {"answers": len(answers), "accepted": taken, "accepted_as_they_were": len(by["approved"]),
+            "accepted_after_a_change": len(by["edited"]), "rejected": len(by["rejected"]),
+            "read_by_a_person": len(seen), "changed_or_rejected": changed,
+            "changed_share": changed / len(seen) if seen else None, "changed_share_between": [low, high],
+            "spent_usd": None if none else spent, "answers_with_cost_missing": unknown,
+            "cost_per_accepted_usd": spent / taken if taken and not none else None,
+            "cost_is_a_floor": bool(unknown) and not none}
+
+
+def money(x: float) -> str:
+    """Cents from a dollar up, two figures that matter below it: $4.16, $0.30, $0.018, $0.000012."""
+    if x >= 0.995 or not x:
+        return f"${x:,.2f}" if x else "$0"
+    return f"${x:.{max(2, 1 - math.floor(math.log10(x)))}f}"
+
+
+def plain(r: dict) -> str:
+    out = [f"{r['accepted']:,} of {r['answers']:,} answers were accepted: {r['accepted_as_they_were']:,} as they "
+           f"were, {r['accepted_after_a_change']:,} after a person changed them. {r['rejected']:,} rejected."]
+    if r["cost_per_accepted_usd"] is None:
+        out.append("What an accepted answer cost: not known, "
+                   + ("no answer carries a cost." if r["accepted"] else "none was accepted."))
+    else:
+        least = "at least " if r["cost_is_a_floor"] else ""
+        out.append(f"An accepted answer cost {least}{money(r['cost_per_accepted_usd'])}: {money(r['spent_usd'])} for "
+                   f"everything, rejected answers too, over {r['accepted']:,} accepted."
+                   + (f" Answers with a cost missing: {r['answers_with_cost_missing']:,}." if least else ""))
+    n = r["read_by_a_person"]
+    if n:
+        low, high = r["changed_share_between"]
+        out.append(f"A person changed or rejected {r['changed_or_rejected']:,} of the {n:,} they read "
+                   f"({r['changed_share']:.0%}; going by these, the usual share is between {low:.0%} and {high:.0%}).")
+    if n < r["answers"]:
+        out.append(f"{r['answers'] - n:,} went through in a tap that approved many: nobody read those, so they say "
+                   "nothing about quality.")
+    return "\n".join(out)
+
+
+def main(a) -> int:
+    try:
+        got = read(files.text(a.file))
+    except (OSError, ValueError) as exc:
+        print(f"accepted: {exc}", file=sys.stderr)
+        return 2
+    shops = sorted({shop for shop, _ in got})
+    if a.shop is not None and a.shop not in shops:
+        print(f"accepted: no decisions for {a.shop!r} in it", file=sys.stderr)
+        return 2
+    if a.shop is None and len(shops) > 1:
+        some = "some lines name no shop" if "" in shops else f"{len(shops)} shops in it"
+        print(f"accepted: {some}. Name one with --shop: one number over different customers describes none",
+              file=sys.stderr)
+        return 2
+    r = count([x for (shop, _), x in got.items() if a.shop in (None, shop)])
+    print(json.dumps(r, indent=1) if a.json else plain(r))
+    return 0
+
+
+def add_command(sub) -> None:
+    p = sub.add_parser("accepted", help="what an accepted answer cost, and how often a person changed one, "
+                       "from your own log of decisions (free, no network)",
+                       description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                       epilog="exit codes: 0 the numbers were made, 2 they could not be")
+    p.add_argument("file", help="decisions, JSON lines (described above)")
+    p.add_argument("--shop", help="the one customer to count, when the file holds several")
+    p.add_argument("--json", action="store_true")

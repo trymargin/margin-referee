@@ -467,6 +467,11 @@
      "help": "print the JSON report on a terminal too; a program reading stdout gets it either way"
     },
     {
+     "name": "--short",
+     "required": false,
+     "help": "a few plain lines instead of the report: worse or not, on which job, how sure, which cases"
+    },
+    {
      "name": "baseline",
      "required": true,
      "help": "the current model's experiment"
@@ -1011,6 +1016,111 @@
      "name": "--json",
      "required": false,
      "help": "print the answer as JSON"
+    }
+   ]
+  },
+  {
+   "id": "referee.accepted",
+   "group": "referee",
+   "name": "accepted",
+   "question": "What does one answer cost that a person really took, and how often do they change it?",
+   "when": "Once people approve, edit or reject what an agent wrote. Once a week, one customer at a time.",
+   "needs": "a file on this machine; no account, no key",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "The cost includes answers that were rejected. `at least` means some answers carry no cost. With few answers the share is a wide range: say the range. A low share is not proof of quality: people miss mistakes in work they only approve.",
+   "run": "margin-referee accepted decisions.jsonl",
+   "example_files": {
+    "decisions.jsonl": "{\"id\": \"p1/total\", \"answer\": \"p1\", \"decision\": \"edited\", \"cost_usd\": 0.012}\n{\"id\": \"p2\", \"decision\": \"approved\", \"cost_usd\": 0.010}\n{\"id\": \"p3\", \"decision\": \"rejected\", \"cost_usd\": 0.030}\n"
+   },
+   "example_exits": 0,
+   "exit_codes": "0 the numbers were made · 2 they could not be",
+   "what": "what an accepted answer cost, and how often a person changed one, from your own log of decisions (free, no network)",
+   "options": [
+    {
+     "name": "file",
+     "required": true,
+     "help": "decisions, JSON lines (described above)"
+    },
+    {
+     "name": "--shop",
+     "required": false,
+     "help": "the one customer to count, when the file holds several"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": ""
+    }
+   ]
+  },
+  {
+   "id": "referee.more",
+   "group": "referee",
+   "name": "more",
+   "question": "We are trying a cheaper model on one job. Should we pay for the next batch of cases?",
+   "when": "After every batch, while the new model is still running. First save the finished results of the version you run now, and shuffle the cases.",
+   "needs": "a file on this machine; no account, no key",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "GO ON is a forecast and never a pass. Exit 3 is not a pass either: a clear answer became unlikely. Exit 4: every case is in, and `check` gives the verdict. Name how many models you try with --candidates.",
+   "run": "margin-referee more now.jsonl trying.jsonl --cost-per-case 0.004",
+   "example_files": {
+    "now.jsonl": "{\"id\": \"c0\", \"passed\": true}\n{\"id\": \"c1\", \"passed\": true}\n{\"id\": \"c2\", \"passed\": true}\n{\"id\": \"c3\", \"passed\": true}\n{\"id\": \"c4\", \"passed\": true}\n{\"id\": \"c5\", \"passed\": true}\n{\"id\": \"c6\", \"passed\": true}\n{\"id\": \"c7\", \"passed\": true}\n{\"id\": \"c8\", \"passed\": true}\n{\"id\": \"c9\", \"passed\": true}\n{\"id\": \"c10\", \"passed\": true}\n{\"id\": \"c11\", \"passed\": true}\n{\"id\": \"c12\", \"passed\": true}\n{\"id\": \"c13\", \"passed\": true}\n{\"id\": \"c14\", \"passed\": true}\n{\"id\": \"c15\", \"passed\": true}\n{\"id\": \"c16\", \"passed\": true}\n{\"id\": \"c17\", \"passed\": true}\n{\"id\": \"c18\", \"passed\": true}\n{\"id\": \"c19\", \"passed\": true}\n{\"id\": \"c20\", \"passed\": true}\n{\"id\": \"c21\", \"passed\": true}\n{\"id\": \"c22\", \"passed\": true}\n{\"id\": \"c23\", \"passed\": true}\n{\"id\": \"c24\", \"passed\": true}\n{\"id\": \"c25\", \"passed\": true}\n{\"id\": \"c26\", \"passed\": true}\n{\"id\": \"c27\", \"passed\": true}\n{\"id\": \"c28\", \"passed\": true}\n{\"id\": \"c29\", \"passed\": true}\n{\"id\": \"c30\", \"passed\": true}\n{\"id\": \"c31\", \"passed\": true}\n{\"id\": \"c32\", \"passed\": true}\n{\"id\": \"c33\", \"passed\": true}\n{\"id\": \"c34\", \"passed\": true}\n{\"id\": \"c35\", \"passed\": true}\n{\"id\": \"c36\", \"passed\": true}\n{\"id\": \"c37\", \"passed\": true}\n{\"id\": \"c38\", \"passed\": true}\n{\"id\": \"c39\", \"passed\": true}\n{\"id\": \"c40\", \"passed\": true}\n{\"id\": \"c41\", \"passed\": true}\n{\"id\": \"c42\", \"passed\": true}\n{\"id\": \"c43\", \"passed\": true}\n{\"id\": \"c44\", \"passed\": true}\n{\"id\": \"c45\", \"passed\": true}\n{\"id\": \"c46\", \"passed\": true}\n{\"id\": \"c47\", \"passed\": true}\n{\"id\": \"c48\", \"passed\": true}\n{\"id\": \"c49\", \"passed\": true}\n{\"id\": \"c50\", \"passed\": true}\n{\"id\": \"c51\", \"passed\": true}\n{\"id\": \"c52\", \"passed\": true}\n{\"id\": \"c53\", \"passed\": true}\n{\"id\": \"c54\", \"passed\": true}\n{\"id\": \"c55\", \"passed\": true}\n{\"id\": \"c56\", \"passed\": true}\n{\"id\": \"c57\", \"passed\": true}\n{\"id\": \"c58\", \"passed\": true}\n{\"id\": \"c59\", \"passed\": true}\n",
+    "trying.jsonl": "{\"id\": \"c0\", \"passed\": false}\n{\"id\": \"c1\", \"passed\": true}\n{\"id\": \"c2\", \"passed\": true}\n{\"id\": \"c3\", \"passed\": false}\n{\"id\": \"c4\", \"passed\": true}\n{\"id\": \"c5\", \"passed\": true}\n{\"id\": \"c6\", \"passed\": false}\n{\"id\": \"c7\", \"passed\": true}\n{\"id\": \"c8\", \"passed\": true}\n{\"id\": \"c9\", \"passed\": false}\n{\"id\": \"c10\", \"passed\": true}\n{\"id\": \"c11\", \"passed\": true}\n{\"id\": \"c12\", \"passed\": false}\n{\"id\": \"c13\", \"passed\": true}\n{\"id\": \"c14\", \"passed\": true}\n{\"id\": \"c15\", \"passed\": false}\n{\"id\": \"c16\", \"passed\": true}\n{\"id\": \"c17\", \"passed\": true}\n{\"id\": \"c18\", \"passed\": false}\n{\"id\": \"c19\", \"passed\": true}\n{\"id\": \"c20\", \"passed\": true}\n{\"id\": \"c21\", \"passed\": false}\n{\"id\": \"c22\", \"passed\": true}\n{\"id\": \"c23\", \"passed\": true}\n{\"id\": \"c24\", \"passed\": false}\n{\"id\": \"c25\", \"passed\": true}\n{\"id\": \"c26\", \"passed\": true}\n{\"id\": \"c27\", \"passed\": false}\n{\"id\": \"c28\", \"passed\": true}\n{\"id\": \"c29\", \"passed\": true}\n{\"id\": \"c30\", \"passed\": false}\n{\"id\": \"c31\", \"passed\": true}\n{\"id\": \"c32\", \"passed\": true}\n{\"id\": \"c33\", \"passed\": false}\n{\"id\": \"c34\", \"passed\": true}\n{\"id\": \"c35\", \"passed\": true}\n{\"id\": \"c36\", \"passed\": false}\n{\"id\": \"c37\", \"passed\": true}\n{\"id\": \"c38\", \"passed\": true}\n{\"id\": \"c39\", \"passed\": false}\n"
+   },
+   "example_exits": 1,
+   "exit_codes": "0 go on · 1 stop: it is worse · 2 it could not say · 3 stop: a clear answer is unlikely · 4 every case is in: run check",
+   "what": "is the next batch of cases worth paying for? Ask after each batch (free, no network)",
+   "options": [
+    {
+     "name": "now",
+     "required": true,
+     "help": "finished results of the version you run today"
+    },
+    {
+     "name": "trying",
+     "required": true,
+     "help": "results so far of the one you are trying"
+    },
+    {
+     "name": "--scorer",
+     "required": false,
+     "help": "the score that says pass or fail (default passed)"
+    },
+    {
+     "name": "--threshold",
+     "required": false,
+     "help": ""
+    },
+    {
+     "name": "--batch",
+     "required": false,
+     "help": "cases in a batch, the same all the way (default 20)"
+    },
+    {
+     "name": "--cost-per-case",
+     "required": false,
+     "help": "what one case costs on the new one"
+    },
+    {
+     "name": "--candidates",
+     "required": false,
+     "help": "how many models you are trying on these cases"
+    },
+    {
+     "name": "--max-drop",
+     "required": false,
+     "help": "your own bar, as in check"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": ""
     }
    ]
   },

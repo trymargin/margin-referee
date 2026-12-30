@@ -1,5 +1,16 @@
 [
  {
+  "version": "0.1.86",
+  "date": "2026-12-30",
+  "adds": [
+   "accepted",
+   "more"
+  ],
+  "changes": "`check --short` gives the same verdict in a few plain lines: worse or not, on which job, how sure, which cases. New `accepted` says what an accepted answer cost and how often a person changed one, from your own log of decisions. New `more`, asked after each batch of cases, says whether the next one is worth paying for. `start` says so when a project shows no sign of AI and may not need this tool yet.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
   "version": "0.1.85",
   "date": "2026-12-29",
   "adds": [
