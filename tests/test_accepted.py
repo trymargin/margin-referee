@@ -75,7 +75,7 @@ def test_two_customers_are_never_one_number(tmp_path, capsys):
 
 @pytest.mark.parametrize("bad", [{"id": "a"}, {"id": "a", "decision": "maybe"}, {"decision": "approved"},
                                  row("a", cost=-1), row("a", cost="0.01"), row("a", cost=True), [1],
-                                 row("a", cost=1e308), row("a", "edited", batch=True)])
+                                 row("a", cost=1e308), row("a", at="yesterday"), row("a", "edited", batch=True)])
 def test_a_line_it_cannot_count_stops_it_by_number(bad, tmp_path, capsys):
     assert cli.main(["accepted", log(tmp_path, row("ok"), bad)]) == 2
     said = capsys.readouterr()
@@ -85,3 +85,39 @@ def test_a_line_it_cannot_count_stops_it_by_number(bad, tmp_path, capsys):
 def test_the_range_is_the_known_one():
     low, high = accepted.between(2, 4)
     assert (round(low, 2), round(high, 2)) == (0.15, 0.85) and accepted.between(0, 10)[0] == 0
+
+
+def test_a_decision_undone_and_made_again_counts_once_as_it_ended(tmp_path, capsys):
+    _, r = numbers(tmp_path, capsys, row("a", "rejected", 0.02), row("a", "edited", 0.02), row("b", cost=0.02))
+    assert (r["answers"], r["rejected"], r["accepted_after_a_change"]) == (2, 0, 1)
+    assert r["spent_usd"] == pytest.approx(0.04)
+    # a log that is not in order: the date decides, not the place in the file
+    _, r = numbers(tmp_path, capsys, row("a", at="2027-01-09"), row("a", "rejected", at="2027-01-08"))
+    assert r["accepted_as_they_were"] == 1 and r["rejected"] == 0
+
+
+def test_lines_with_no_id_are_never_taken_for_each_other(tmp_path, capsys):
+    a, b = {"answer": "p", "decision": "edited", "cost_usd": 0.01}, {"answer": "p", "decision": "approved", "cost_usd": 0.02}
+    _, r = numbers(tmp_path, capsys, a, b)
+    assert r["accepted_after_a_change"] == 1 and r["spent_usd"] == pytest.approx(0.03)
+
+
+def test_an_answer_made_again_costs_its_total_whatever_the_order(tmp_path, capsys):
+    for rows in ([row("a", "rejected", 0.02, at="2027-01-01"), row("a", cost=0.05, at="2027-01-02")],
+                 [row("a", cost=0.05, at="2027-01-01"), row("a", cost=None, at="2027-01-02")]):
+        assert numbers(tmp_path, capsys, *rows)[1]["spent_usd"] == pytest.approx(0.05)
+
+
+@pytest.mark.parametrize("first,second,newest", [
+    ("2027-01-08", None, 2), (None, "2027-01-08", 2), ("2027-01-09", "2027-01-08", 1), ("2027-01-08", "2027-01-08", 2),
+    ("2027-01-08T10:00:00-05:00", "2027-01-08T14:00:00Z", 1), ("2027-01-08T14:00:00Z", "2027-01-08T10:00:00-05:00", 2),
+    ("2027-01-08T18:00:00", "2027-01-08", 2), ("2027-01-08T18:00:00", "2027-01-08T09:00:00Z", 2)])
+def test_which_of_two_decisions_is_the_newer(first, second, newest, tmp_path, capsys):
+    """Kept wrong, a refusal is lost and the number flatters."""
+    rows = [row("a", "rejected", at=first), row("a", at=second)]
+    assert numbers(tmp_path, capsys, *rows)[1]["rejected"] == (newest == 1)
+
+
+def test_two_fields_that_share_an_id_are_two_lines_not_a_second_decision(tmp_path, capsys):
+    _, r = numbers(tmp_path, capsys, row("p", "edited", field="total"), row("p", field="date"))
+    assert r["accepted_after_a_change"] == 1 and r["spent_usd"] == pytest.approx(0.02)

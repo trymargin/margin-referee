@@ -2102,7 +2102,8 @@ A person changed or rejected 2 of the 4 they read (50%; going by these, the usua
 ```
 
 It counts one customer at a time (`--shop`). Put the whole cost on one line of an
-answer, or its share on every line. When a cost is missing, the figure is a floor
+answer, or its share on every line. A decision undone and made again is two lines with one `id`: the
+newest counts. When a cost is missing, the figure is a floor
 and says `at least`. Few changes do not prove good answers: people miss mistakes in work they only
 approve. Exit 0 when the numbers were made, 2 when they could not be.
 

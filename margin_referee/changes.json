@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.1.87",
+  "date": "2026-12-30",
+  "adds": [],
+  "changes": "`accepted` counts an answer once when somebody undid a decision and made it again: the newest line with the same id counts, and its cost is not added twice.",
+  "old_verdict_can_change": true,
+  "why": "If you run `accepted` on a log where one id has several lines, the cost and the share of changed answers were too high and are right now. (We ran it.)",
+  "breaks": null
+ },
+ {
   "version": "0.1.86",
   "date": "2026-12-30",
   "adds": [

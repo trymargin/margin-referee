@@ -16,8 +16,13 @@ The input is the log ``corrections`` reads, one line for each decision a person 
 * ``cost_usd``: everything spent to make it, retries and checks too; put it all on one line of the answer,
   or its share on every line.
 
+A line with the same ``id`` (and ``field``, if given) as an earlier one replaces it: somebody undid
+a decision and decided again. The newest ``at`` counts, or the later line where the dates do not
+say. Its cost is the highest of them, so when the answer was made again, write the total so far.
+
 An answer approved in a batch counts as accepted, but not as read: nobody looked, so it says nothing
-about how often a person changes one. Leave out answers nobody has decided on yet, and their cost. When any answer has no cost, the figure is a floor and says so.
+about how often a person changes one. Leave out answers nobody has decided on yet, and their cost.
+When any answer has no cost, the figure is a floor and says so.
 """
 from __future__ import annotations
 
@@ -25,6 +30,7 @@ import argparse
 import json
 import math
 import sys
+from datetime import date, datetime
 
 from margin_referee import files
 
@@ -38,9 +44,31 @@ def between(k: int, n: int) -> tuple:
     return max(0.0, (mid - half) / (1 + z * z / n)), min(1.0, (mid + half) / (1 + z * z / n))
 
 
+def when(at, n: int):
+    """The ``at`` of line ``n``: a date, a time, or None when it has none."""
+    if at in (None, ""):
+        return None
+    try:
+        text = str(at).strip()
+        return date.fromisoformat(text) if len(text) == 10 else datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(f"line {n}: \"at\" must look like 2027-01-08 or 2027-01-08T14:30:00Z") from None
+
+
+def replaces(new, old) -> bool:
+    """Is the later line the newer decision? Unless the dates say otherwise: logs are written in order."""
+    if new is None or old is None:
+        return True
+    if isinstance(new, datetime) and isinstance(old, datetime):
+        if (new.tzinfo is None) == (old.tzinfo is None):
+            return new >= old
+    return new.isoformat()[:10] >= old.isoformat()[:10]   # as exact as the less exact of the two
+
+
 def read(text: str) -> dict:
     """Answers by shop and name: their worst decision, whether anybody read them, and their cost."""
     out: dict = {}
+    newest: dict = {}
     for n, line in enumerate(text.splitlines(), 1):
         if not line.strip():
             continue
@@ -58,7 +86,17 @@ def read(text: str) -> dict:
             raise ValueError(f"line {n}: \"cost_usd\" must be a number of dollars, 0 or more")
         if row.get("batch") is True and row["decision"] != "approved":
             raise ValueError(f"line {n}: \"batch\" is one tap that approved many, so it cannot be {row['decision']}")
-        got = out.setdefault((str(row.get("shop") or ""), str(name)),
+        at = when(row.get("at"), n)
+        # decided, undone and decided again: the same line of the same answer counts once, as it ended
+        same = (str(row.get("shop") or ""), str(name), str(row.get("id") or f"line {n}"), str(row.get("field") or ""))
+        old = newest.get(same)
+        spent = [c for c in (cost, old and old["cost_usd"]) if c is not None]
+        if old is None or replaces(at, old["at"]):
+            newest[same] = old = {**row, "at": at}
+        old["cost_usd"] = max(spent, default=None)   # made again for more money: the total is what it cost
+    for (shop, name, *_), row in newest.items():
+        cost = row.get("cost_usd")
+        got = out.setdefault((shop, name),
                              {"decision": "approved", "read": False, "costs": [], "lines": 0})
         got["decision"] = max(got["decision"], row["decision"], key=DECISIONS.index)
         got["read"] |= row.get("batch") is not True
