@@ -167,6 +167,25 @@ DROPPED = {
 }
 
 
+def gone(pid, wait=2.0):
+    """True once `pid` has exited. A zombie counts as exited: it is dead and only waits to be
+    reaped, which is PID 1's job, and some containers run a PID 1 that never reaps."""
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        try:   # Linux: field 3 of /proc/<pid>/stat is the state; Z is a zombie
+            if pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z":
+                return True
+        except (OSError, IndexError):
+            pass
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.05)
+
+
 @pytest.mark.parametrize("why", DROPPED)
 def test_a_change_that_proves_nothing_is_dropped_and_says_why(repo, tmp_path, capsys, monkeypatch,
                                                               why):
@@ -178,9 +197,7 @@ def test_a_change_that_proves_nothing_is_dropped_and_says_why(repo, tmp_path, ca
     assert (only(report)["result"], only(report)["why"]) == ("dropped", why)
     assert "hunter2" not in json.dumps(report)
     if pid_file.exists():   # the test that hung was stopped, not left behind
-        time.sleep(0.2)
-        with pytest.raises(ProcessLookupError):
-            os.kill(int(pid_file.read_text()), 0)
+        assert gone(int(pid_file.read_text()))
 
 
 def test_the_plain_report_counts_each_reason_and_is_blunt_about_what_the_tasks_can_show(
@@ -489,9 +506,7 @@ def test_told_to_stop_it_cleans_up_as_on_ctrl_c(repo, tmp_path, capsys, monkeypa
         tasks.signal.signal(tasks.signal.SIGALRM, before)
     assert code == 130 and "stopped" in capsys.readouterr().out
     assert list(scratch.iterdir()) == [] and not (tmp_path / "out").exists()
-    time.sleep(0.2)
-    with pytest.raises(ProcessLookupError):   # what the tests started is gone too
-        os.kill(int((tmp_path / "pid").read_text()), 0)
+    assert gone(int((tmp_path / "pid").read_text()))   # what the tests started is gone too
     assert tasks.signal.getsignal(tasks.signal.SIGTERM) is tasks.signal.SIG_DFL
 
 
@@ -651,3 +666,20 @@ def test_ctrl_c_leaves_no_temporary_copy_and_keeps_what_was_made(repo, tmp_path,
     monkeypatch.setattr(tasks, "prove", real)   # nothing half-made is in the way of a second go
     assert cli.main([*order[:-1], str(tmp_path / "again")]) == 0
     assert (tmp_path / "again" / first[:10] / "task.toml").is_file()
+
+
+def test_stopped_while_python_holds_its_own_lock_it_still_ends(tmp_path, monkeypatch):
+    """Once in some hundred runs the signal landed between taking the lock and using it, and the command hung for
+    good on a child that had long ended (2026-12-30)."""
+    started = []
+
+    class Unlucky(tasks.subprocess.Popen):
+        def wait(self, timeout=None):
+            started.append(self.pid)
+            assert self._waitpid_lock.acquire(timeout=5), "it waits for a lock that nobody will give back"
+            raise KeyboardInterrupt
+    monkeypatch.setattr(tasks.subprocess, "Popen", Unlucky)
+    (tmp_path / "s.sh").write_text("sleep 30\n")
+    with pytest.raises(KeyboardInterrupt):
+        tasks._sh(tmp_path / "s.sh", tmp_path, tmp_path, 20)
+    assert len(started) == 1 and gone(started[0])

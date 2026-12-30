@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.1.88",
+  "date": "2026-12-30",
+  "adds": [],
+  "changes": "`more` counts a case that ran and came back with no score as paid for: it is named, and never asked for again. `tasks`, `job` and `break` always end when you stop them; at an unlucky moment they could hang.",
+  "old_verdict_can_change": true,
+  "why": "If you run `more` on results where some cases have no score, it could ask for them again or say that a clear answer is unlikely when every case had run; it says ALL IN now. (We ran it.)",
+  "breaks": null
+ },
+ {
   "version": "0.1.87",
   "date": "2026-12-30",
   "adds": [],

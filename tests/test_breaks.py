@@ -259,3 +259,17 @@ def test_a_check_that_finds_a_number_inside_a_longer_one_is_caught_out(tmp_path)
     r = breaks.report([{"id": "t", "output": "Roast it for 6 minutes.", "expected": "6 minutes"}], _grader(tmp_path, "w in o"))
     slips = {c["change"]: c["got_through"] for c in r["changes"] if c["caught"] < c["tried"]}
     assert "36 minutes" in slips["first number, a digit put in front"]
+
+
+def test_stopped_while_python_holds_its_own_lock_it_still_ends(monkeypatch):
+    started = []
+
+    class Unlucky(breaks.subprocess.Popen):
+        def poll(self):
+            started.append(self)
+            assert self._waitpid_lock.acquire(timeout=5), "it waits for a lock that nobody will give back"
+            raise KeyboardInterrupt
+    monkeypatch.setattr(breaks.subprocess, "Popen", Unlucky)
+    with pytest.raises(KeyboardInterrupt):
+        breaks.run("", "sleep 30", 20, "job")
+    assert len(started) == 1 and started[0].returncode == -9

@@ -72,3 +72,21 @@ def test_looking_often_does_not_condemn_an_equal_model():
                 worse += 1
                 break
     assert worse <= 15
+
+
+def test_a_case_that_ran_with_no_score_is_paid_for_and_never_asked_for_again(tmp_path, capsys):
+    now = rows(tmp_path / "a.jsonl", [1] * 60)
+    new = tmp_path / "b.jsonl"
+    new.write_text("".join(json.dumps({"id": f"c{i}", "input": f"q{i}", **({"passed": True} if i < 57 else {})}) + "\n"
+                           for i in range(60)))
+    assert cli.main(["more", now, str(new)]) == 4
+    out = capsys.readouterr().out
+    assert out.startswith("ALL IN.") and "3 more ran and came back with no score" in out
+
+
+def test_cases_that_can_never_be_compared_do_not_make_a_clear_answer_likely():
+    now = {i: 1 for i in range(100)}
+    r = more.look(now, {i: 1 for i in range(50)}, batch=20, unscored=30)   # 20 still to run: 70 at most
+    assert r["can_be_compared"] == 70 and r["next_batch"] == 20 and r["answer"] == "pointless"
+    said = more.plain(r)
+    assert "A clear answer at 70 cases has about a 0% chance" in said and "This is not a pass" in said

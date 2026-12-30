@@ -58,7 +58,7 @@ import tempfile
 import time
 import tokenize
 
-from margin_referee import files as files_mod, forecast
+from margin_referee import breaks, files as files_mod, forecast
 
 TEST_NAME = re.compile(r"(^|/)(test_[^/]*|[^/]*(_test|\.test|\.spec|_spec|Tests?)\.[^/.]+)$")
 TEST_DIR = re.compile(r"(^|/)(tests?|__tests__|specs?|testdata)/")
@@ -227,7 +227,7 @@ def _sh(script: pathlib.Path, cwd: pathlib.Path, logs: pathlib.Path, seconds: in
             os.killpg(p.pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
             pass
-        p.wait()
+        breaks.reap(p)
 
 
 def prove(task: pathlib.Path, tmp: pathlib.Path, seconds: int) -> tuple:

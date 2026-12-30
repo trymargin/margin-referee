@@ -254,6 +254,20 @@ def load(text: str) -> list[dict]:
     return rows
 
 
+def reap(p: subprocess.Popen) -> None:
+    """Collect a stopped child. Not ``p.wait()``: when a signal lands just as Python takes the lock around
+    its own wait, that lock is never given back, and the next wait goes on for good (2026-12-30)."""
+    if p.returncode is not None:
+        return
+    if not hasattr(os, "killpg"):   # no such lock there
+        p.wait()
+        return
+    try:
+        p.returncode = os.waitstatus_to_exitcode(os.waitpid(p.pid, 0)[1])
+    except ChildProcessError:   # collected already, by the wait that was cut off
+        p.returncode = -signal.SIGKILL
+
+
 def run(sent: str, command: str, timeout: float, who: str) -> list[str]:
     """Your command's lines on stdout. One that fails, hangs, floods the disk or
     prints something unreadable is refused. Its output goes to a file, so a command that never
@@ -279,9 +293,12 @@ def run(sent: str, command: str, timeout: float, who: str) -> list[str]:
                     raise ValueError(f"the {who} printed more than {MOST_OUTPUT:,} bytes")
                 time.sleep(0.01)
         finally:
-            if p.poll() is None:
-                os.killpg(p.pid, signal.SIGKILL) if hasattr(os, "killpg") else p.kill()
-                p.wait()
+            if p.returncode is None:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL) if hasattr(os, "killpg") else p.kill()
+                except (ProcessLookupError, PermissionError):
+                    pass   # it ended by itself in the meantime
+                reap(p)
         out.seek(0)
         err.seek(0)
         said = err.read(MOST_OUTPUT).decode(errors="replace")
