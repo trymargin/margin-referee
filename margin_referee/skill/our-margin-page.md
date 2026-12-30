@@ -21,9 +21,9 @@ One line for each job that ends in something a person sees, receives or pays. A 
 
 ## When it runs
 
-Which of our own steps runs it, so nobody has to remember? What happens on exit 1?
+Which of our own steps runs it, so nobody has to remember? What happens on exit 1, and on anything else that is not 0 (a file it could not read, Margin not installed)?
 
-| Event | Step that runs it (file) | Command | On exit 1 | On exit 2 |
+| Event | Step that runs it (file) | Command | On exit 1 | On any other that is not 0 |
 |---|---|---|---|---|
 
 ## Misses we accept

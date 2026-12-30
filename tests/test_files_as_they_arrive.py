@@ -84,6 +84,7 @@ OWN = {
     ("cli.py", "out.read_text()"): "the draft just written",
     ("cli.py", "'SKILL'}.md"): "ships in the package",
     ("cli.py", "f.read_text("): "ships in the package",
+    ("changes.py", "LIST.read_text("): "ships in the package",
     ("corrections.py", "p.read_text("): "its own ledger",
     ("feedback.py", "path.read_text("): "its own log",
     ("forecast.py", "path.read_text("): "its own log",

@@ -166,3 +166,18 @@ def test_an_agent_that_stopped_by_itself_is_not_a_limit(tmp_path):
     cand[2] = trial(2, None, exc="VerifierTimeoutError")  # the grader's limit, not the agent's
     v = check(tmp_path, BASE, cand)
     assert "limits" not in v and "limit" not in v["why"]
+
+
+def test_a_new_version_of_the_same_agent_is_said_and_changes_no_decision(tmp_path):
+    old, new = ([trial(i, 1.0) for i in range(120)] for _ in "ab")
+    same = check(tmp_path, old, new)
+    assert "agent program" not in same["why"]
+    for t in new:
+        t["agent_info"] = {**t["agent_info"], "version": "2"}
+    v = check(tmp_path / "x", old, new)
+    name = old[0]["agent_info"]["name"]
+    assert v["agent_versions"] == {"baseline": [f"{name} 1"], "candidate": [f"{name} 2"]}
+    assert f"{name} 1 against {name} 2" in v["why"] and v["decision"] == same["decision"]
+    for t in new:
+        t["agent_info"] = None   # nothing recorded: nothing claimed
+    assert "agent program" not in check(tmp_path / "y", old, new)["why"]

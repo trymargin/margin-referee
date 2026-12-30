@@ -295,6 +295,45 @@ def test_a_fix_quoted_inside_a_sentence_is_the_answer_too(repo, tmp_path, capsys
     assert only(mine(repo, tmp_path, capsys)[1])["why"] == "the request holds the answer"
 
 
+PY = '''# runs concurrently
+"""Derives a slot
+for the caret notation."""
+x = 1  # don't refuse ties
+url = 'http://a.b//c#d'
+half = total // bucket_width
+def f():
+    """One line."""; y = 2
+    return say(
+        """a message
+        that refuses
+        """, 1)
+'''
+
+
+def test_words_that_only_stand_in_prose_are_no_names():
+    """On five public projects this was most of the wrong flags: "concurrently", "refuses", "ties"."""
+    got = tasks.code_only(PY, ".py")
+    assert len(got) == len(PY.split("\n")) and [line.rstrip() for line in got] == [
+        "", "", "", "x = 1", "url = 'http://a.b//c#d'", "half = total // bucket_width", "def f():",
+        "    ; y = 2", "    return say(", '        """a message', "        that refuses",
+        '        """, 1)', ""]
+
+
+@pytest.mark.parametrize("ending,line,left", [
+    (".go", "y := 2  // measured", "y := 2  "), (".js", "u = 'a //b'", "u = 'a //b'"),
+    (".c", "#define MAX_TRIES 5", "#define MAX_TRIES 5"), (".sh", "x=1 # tries", "x=1 "),
+    (".css", "#wide_name {}", "#wide_name {}"), ("", "a // b # c", "a // b # c"),
+    (".py", "x = (1  # half a file", "x = (1  # half a file")])
+def test_a_mark_is_a_comment_only_where_the_language_says_so(ending, line, left):
+    assert tasks.code_only(line, ending) == [left]
+
+
+def test_a_change_whose_comments_share_a_word_with_its_tests_is_kept(repo, tmp_path, capsys):
+    commit(repo, ASK, **{"calc.py": NEW.replace("whole numbers only", "refuses a leftover fraction"),
+                         "tests__test_half.py": CHECK + "# it refuses a leftover fraction\n"})
+    assert only(mine(repo, tmp_path, capsys)[1])["result"] == "kept"
+
+
 def test_an_ordinary_word_in_a_comment_defines_nothing():
     text = "# the function return value\nexport async function open(a) {\n    def round(x):"
     assert tasks.DEFINES.findall(text) == ["open", "round"]

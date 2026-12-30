@@ -42,6 +42,7 @@ from __future__ import annotations
 import argparse
 import builtins
 import fnmatch
+import io
 import json
 import keyword
 import os
@@ -55,6 +56,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import tokenize
 
 from margin_referee import files as files_mod, forecast
 
@@ -81,6 +83,10 @@ COMMON = set(keyword.kwlist) | set(dir(builtins)) | set("""
     """.split())
 #: A new line shorter than this is in too many files by chance to be searched for.
 LINE = 20
+HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", re.M)
+#: What starts a comment, by file ending. A file not named here keeps every word.
+MARK = {**dict.fromkeys(".c .cc .cpp .cs .go .h .hpp .java .js .jsx .kt .mjs .rs .swift .ts .tsx".split(), "//"),
+        **dict.fromkeys(".rb .sh .toml .yaml .yml".split(), "#")}
 # at the start of a line, so "the function return value" in a comment defines nothing
 DEFINES = re.compile(r"^\s*(?:(?:export|default|async|pub|public|static)\s+)*"
                      r"(?:def|class|function|func|fn|const|let|var|type|struct)\s+(\w+)", re.M)
@@ -131,6 +137,47 @@ def _unpack(repo, tree: str, dest: pathlib.Path, paths=None) -> list:
             if p.is_symlink() and not p.resolve().is_relative_to(dest.resolve()):
                 p.unlink()
     return left_out
+
+
+def code_only(text: str, ending: str) -> list:
+    """The file's lines without comments and docstrings: a word that only stands in prose
+    ("concurrently", "refuses") is nothing an agent has to guess. On five public projects a third of
+    the changes set aside for a name were set aside for such words. When in doubt a word stays: a
+    change set aside for nothing is seen, an unfair task that was kept is not."""
+    lines = text.split("\n")
+    if ending != ".py":
+        if mark := MARK.get(ending):   # to the end of the line, unless it stands inside quotes
+            rx = re.compile(rf"(?:^|(?<=\s)){mark}(?![^\"]*\"[^\"]*$)(?![^']*'[^']*$).*")
+            lines = [rx.sub("", line) for line in lines]
+        return lines
+    try:
+        tokens = [t for t in tokenize.generate_tokens(io.StringIO(text).readline)
+                  if t.type != tokenize.NL]
+    except (tokenize.TokenError, SyntaxError):
+        return lines
+    code = [t for t in tokens if t.type != tokenize.COMMENT]
+    starts = {tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT}
+    prose = [t for t in tokens if t.type == tokenize.COMMENT]
+    prose += [t for before, t, after in zip([None, *code], code, code[1:])   # a string on its own
+              if t.type == tokenize.STRING and (before is None or before.type in starts)
+              and (after.type == tokenize.NEWLINE or after.string == ";")]
+    for t in sorted(prose, key=lambda t: t.start, reverse=True):
+        (top, left), (end, right) = t.start, t.end
+        rest = lines[end - 1][right:]
+        lines[top:end] = [""] * (end - top)
+        lines[top - 1] = lines[top - 1][:left] + rest
+    return lines
+
+
+def _new_code(folder: pathlib.Path, rows: dict) -> str:
+    """What the change added to these files, without its comments and docstrings."""
+    out = []
+    for path, numbers in rows.items():
+        if numbers and (folder / path).is_file():
+            lines = code_only((folder / path).read_bytes().decode("utf-8", "replace"),
+                              pathlib.PurePosixPath(path).suffix)
+            out += [lines[n - 1] for n in numbers if n <= len(lines)]
+    return "\n".join(out)
 
 
 def keys(folder: pathlib.Path) -> list:
@@ -269,7 +316,7 @@ def _one(repo, sha: str, a, asked: dict, tmp: pathlib.Path) -> dict:
         return end("no test file changed")
     if not source:
         return end("only tests changed")
-    added = []
+    added, new_rows = [], []
     for paths in (hidden, [p for _, p in source]):
         diff = _git(repo, "diff", "-U0", "--no-renames", "--no-ext-diff", "--no-textconv",
                     "--no-color", t0, t1, "--", *paths, literal=True)
@@ -277,6 +324,13 @@ def _one(repo, sha: str, a, asked: dict, tmp: pathlib.Path) -> dict:
             return end("it changes a binary file")
         added.append([line[1:] for line in diff.splitlines()
                       if line.startswith("+") and not line.startswith("+++ ")])
+        rows = {}
+        for p in paths:
+            one = _git(repo, "diff", "-U0", "--no-renames", "--no-ext-diff", "--no-textconv",
+                       "--no-color", t0, t1, "--", p, literal=True)
+            rows[p] = [n for start, many in HUNK.findall(one)
+                       for n in range(int(start), int(start) + int(many or 1))]
+        new_rows.append(rows)
 
     task = tmp / sha[:10]
     if left_out := _unpack(repo, t0, task / "environment" / "repo"):
@@ -293,7 +347,8 @@ def _one(repo, sha: str, a, asked: dict, tmp: pathlib.Path) -> dict:
     if not needles:
         return end("it has no new line long enough to search the task for",
                    f"under {LINE} characters")
-    tests_use, change_has = ("\n".join(lines) for lines in added)
+    tests_use, change_has = (_new_code(task / side / "files", rows)
+                             for side, rows in zip(("tests", "solution"), new_rows))
     # a quoted message is cut at its numbers: those are filled in when it is printed
     quoted = {part.strip() for m in QUOTED.findall(tests_use) for part in re.split(r"\d+", m[1])}
     names = ((set(WORD.findall(QUOTED.sub("", tests_use))) & set(WORD.findall(change_has))

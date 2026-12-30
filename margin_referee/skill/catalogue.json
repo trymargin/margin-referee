@@ -1407,6 +1407,35 @@
    ]
   },
   {
+   "id": "referee.changes",
+   "group": "referee",
+   "name": "changes",
+   "question": "Can we take a new version of this tool without our old verdicts moving?",
+   "when": "Once a month, and before you move the pinned version. Run it from the new version: `uvx margin-referee@latest changes --since <the version you run>`.",
+   "needs": "a file on this machine; no account, no key",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "Exit 1 is not a fault. It names the versions that can give another answer on the same files, and why. Run your own checks on both versions, on the same files, and compare the exit codes and verdicts before you move the pin. If one differs, tell your owner which one and the reason listed. A pin older than the list is told that the list starts later.",
+   "run": "margin-referee changes --since 0.1.23 --json",
+   "example_exits": 1,
+   "exit_codes": "0 nothing listed can change an old verdict · 1 something can, or breaks: compare both versions first · 2 it could not say",
+   "what": "what is different since the version you run, and which versions can change an old verdict (free, no network)",
+   "options": [
+    {
+     "name": "--since",
+     "required": true,
+     "help": "the version you run now"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": ""
+    }
+   ]
+  },
+  {
    "id": "referee.nokey",
    "group": "referee",
    "name": "nokey",

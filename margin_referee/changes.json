@@ -1,0 +1,544 @@
+[
+ {
+  "version": "0.1.85",
+  "date": "2026-12-29",
+  "adds": [
+   "changes"
+  ],
+  "changes": "New `changes` tells you what is different since the version you run, and which versions can change an old verdict. `check` on two Harbor jobs says when the agent program itself changed version between them. `tasks` no longer mistakes words in comments and docstrings for names an agent has to guess.",
+  "old_verdict_can_change": true,
+  "why": "If you run `tasks`, some changes it set aside before are kept now, because their unexplained names were only in comments or docstrings. (We ran it.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.84",
+  "date": "2026-12-29",
+  "adds": [
+   "rework",
+   "tasks"
+  ],
+  "changes": "New `tasks` makes proven test tasks from your own merged changes and `rework` says what the agents' merged changes cost and what happened to them next.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.83",
+  "date": "2026-12-29",
+  "adds": [],
+  "changes": "A score kept on the row itself (the column named by --scorer) is read when scores does not hold it; noise names a missing result.",
+  "old_verdict_can_change": true,
+  "why": "If you run `check --scorer correct` on rows like {\"id\": \"c1\", \"correct\": true}, no score was found before (exit 2) and the rows are scored now (holds up, exit 0; 15 lost: got worse, exit 1). (We ran it.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.82",
+  "date": "2026-12-29",
+  "adds": [],
+  "changes": "Files saved on Windows (a byte-order mark or UTF-16) are read; `noise` reads real promptfoo files.",
+  "old_verdict_can_change": true,
+  "why": "If you run `check`, `noise`, `trend` or `fit` on a file saved on Windows (byte-order mark or UTF-16), it was unreadable and is read now. (Read in the code.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.81",
+  "date": "2026-12-29",
+  "adds": [],
+  "changes": "`check` recognizes promptfoo, Inspect, DeepEval and Harbor results without --source, and says when failing cases look like calls that never answered (failed_calls).",
+  "old_verdict_can_change": true,
+  "why": "If you run `check` on a promptfoo, Inspect, DeepEval or Harbor file without --source, it was refused or read as plain rows and is judged now. (Read in the code.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.79",
+  "date": "2026-12-29",
+  "adds": [],
+  "changes": "Receipts keep folders out.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.78",
+  "date": "2026-12-29",
+  "adds": [],
+  "changes": "`noise` names the cases that changed between runs.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.77",
+  "date": "2026-12-29",
+  "adds": [],
+  "changes": "`check` says when it found no score at all, in place of advice about the gap.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.76",
+  "date": "2026-12-29",
+  "adds": [
+   "case marker \"tuned\": true"
+  ],
+  "changes": "Cases marked tuned are run but only the others can say a change holds up. When cases come in groups, the advice counts groups, as the gate does.",
+  "old_verdict_can_change": true,
+  "why": "If you run `check` on cases marked \"tuned\": true, the verdict now rests on the cases the change never saw (30 of 120 marked: holds up became too close to call, exit 0 became 2); `fit` also counts them out. (We ran it.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.75",
+  "date": "2026-12-28",
+  "adds": [
+   "--json on start, suggest, fit, audit, replay and judge"
+  ],
+  "changes": "A person at a terminal gets the plain answer, not the whole report, from fit, start, audit, judge and replay too; --json forces it.",
+  "old_verdict_can_change": false,
+  "breaks": "If you run `fit`, `start`, `audit`, `judge` or `replay` with stdout on a terminal (a pty), the JSON is not printed unless you add --json; `fit --json` is rejected with exit 2 on 0.1.74 and older."
+ },
+ {
+  "version": "0.1.74",
+  "date": "2026-12-28",
+  "adds": [
+   "python -m margin_referee"
+  ],
+  "changes": "Cases that got no answer are named in `changed_cases.no_answer`.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.73",
+  "date": "2026-12-28",
+  "adds": [],
+  "changes": "The bare command and --help say where to begin. A repeat with no score leaves its case unanswered, and a clear loss stays a loss.",
+  "old_verdict_can_change": true,
+  "why": "If you run `check` on repeats where one repeat has no score, the case is left unanswered, and a clear loss stays got worse. (Read in the code.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.72",
+  "date": "2026-12-28",
+  "adds": [],
+  "changes": "A repeat with no score is not a pass: the run is called incomplete and is not told to add cases.",
+  "old_verdict_can_change": true,
+  "why": "If you run `check` on cases run several times where one repeat has no score, that case counted as a pass before and does not now (120 cases that held up became 110 and too close to call, exit 0 became 2). (We ran it.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.71",
+  "date": "2026-12-28",
+  "adds": [],
+  "changes": "An unfinished case is named as ungraded and the advice says to score it 0. For rows with no score, `unanswered_reasons` now reads no usable score instead of not in export; the decision and counts are the same.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.70",
+  "date": "2026-12-28",
+  "adds": [],
+  "changes": "`runs --expect` finds a never-value written another way (1500 USD, a name in another order); a log nested too deep is refused in a sentence.",
+  "old_verdict_can_change": true,
+  "why": "If you run `runs --expect` with a never-step, a value written another way (1500 USD, a name in another order) was a pass and is cannot tell now. (Read in the code.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.69",
+  "date": "2026-12-28",
+  "adds": [],
+  "changes": "`retiring --in` reads SQL, GraphQL, prompt files and word lists.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.68",
+  "date": "2026-12-28",
+  "adds": [],
+  "changes": "`runs --expect`: an argument the log leaves out is cannot tell, never a pass.",
+  "old_verdict_can_change": true,
+  "why": "If you run `runs --expect` on a conversation whose never-step names arguments the log does not record, it was a pass and is cannot tell now. (Read in the code.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.67",
+  "date": "2026-12-27",
+  "adds": [
+   "strategy"
+  ],
+  "changes": "`strategy` says which model should do a job and whether a cheaper one should try first.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.66",
+  "date": "2026-12-27",
+  "adds": [],
+  "changes": "A spend that leaves out unanswered cases is no longer signed as the whole bill; groups are always shown.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.65",
+  "date": "2026-12-27",
+  "adds": [],
+  "changes": "`check` shows what each side cost. The JSON field scoring.application_spend_usd was null for rows that carry a cost and is the summed cost now (120 rows: null became 1.44); the decision is the same.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.64",
+  "date": "2026-12-27",
+  "adds": [
+   "check reads .csv and .tsv spreadsheets",
+   "check --id-column",
+   "check --candidate-scorer",
+   "check --higher-is-better",
+   "check --lower-is-better",
+   "check --pass-words",
+   "check --fail-words"
+  ],
+  "changes": "`check` reads a spreadsheet. With stdout on a terminal it prints the plain answer and not the JSON unless --json is given. A note says how many scores between 0 and 1 count as fails.",
+  "old_verdict_can_change": false,
+  "breaks": "If you run `check` with stdout on a terminal (a pty), the JSON report is not printed unless you add --json; a pipe or file still gets it."
+ },
+ {
+  "version": "0.1.63",
+  "date": "2026-12-27",
+  "adds": [],
+  "changes": "A page for an outsider who writes the cases (`skill unseen`); `retiring` default reading.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.62",
+  "date": "2026-12-27",
+  "adds": [],
+  "changes": "`runs`: a person's approval or a rule can satisfy a policy, a list in the list means either is enough, and \"approval_denied\" no longer counts as an approval.",
+  "old_verdict_can_change": true,
+  "why": "If you run `runs` on a log where a human step says approval_denied after a failed required check, it counted as approved and is flagged now (exit 0 became 1), while APPROVED in capitals stops being flagged (1 became 0). (We ran it.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.61",
+  "date": "2026-12-27",
+  "adds": [],
+  "changes": "Plainer receipt words; `corrections` is sure of a mistake only in the same words and format.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.60",
+  "date": "2026-12-27",
+  "adds": [
+   "corrections",
+   "runs --expect",
+   "runs --scores"
+  ],
+  "changes": "`runs --expect` scores test conversations on how they ended. `corrections` turns a person's edits into test cases. A results file of the wrong shape is refused in a sentence, not a stack trace; a policy file may carry a note.",
+  "old_verdict_can_change": true,
+  "why": "If you run `runs --policy FILE` with a note key such as \"_about\" in the file, it was refused (exit 2) and now runs (exit 1 when it finds something). (We ran it.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.58",
+  "date": "2026-12-26",
+  "adds": [],
+  "changes": "New release rule `shorter_output` for a change that keeps the score by saying less (it is never a default).",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.57",
+  "date": "2026-12-26",
+  "adds": [
+   "facts"
+  ],
+  "changes": "`facts` checks whether a message says something its source does not. A plain `group` key is never read.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.56",
+  "date": "2026-12-26",
+  "adds": [],
+  "changes": "`check` reads a plain `segment` key on a row, not only metadata.segment.",
+  "old_verdict_can_change": true,
+  "why": "If you run `check` on rows that carry a plain `segment` key, it was ignored before; now a segment that lost cases can turn too close to call into got worse (400 cases, 8 lost in one 40-case segment: exit 2 became 1). (We ran it.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.55",
+  "date": "2026-12-26",
+  "adds": [],
+  "changes": "`runs` finds what real agent logs hold: a tool step named in a policy counts as a check, and the same step with the same arguments failing three times in a row is a loop even with no retry_of.",
+  "old_verdict_can_change": true,
+  "why": "If you run `runs` on a log where the same step with the same arguments failed three times in a row with no retry_of link, it was clean before and is flagged now (exit 0 became 1). (We ran it.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.54",
+  "date": "2026-12-26",
+  "adds": [
+   "propose"
+  ],
+  "changes": "`propose` says which model change is worth testing next. When an Inspect log shows another model answered a side, a ship is held at not enough evidence.",
+  "old_verdict_can_change": true,
+  "why": "If you run `check` on Inspect logs where one side's samples were answered by the other side's model, a ship becomes not enough evidence. (Read in the code.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.53",
+  "date": "2026-12-26",
+  "adds": [
+   "check --json",
+   "--version",
+   "forecast --test-cost",
+   "forecast --saves-monthly",
+   "break --accepted"
+  ],
+  "changes": "`fit` says ready only when nothing blocks a verdict and sizes the suite at the pass rate your results show; `check` without kinds says so. `check --json` is accepted (the report on a pipe was JSON already).",
+  "old_verdict_can_change": true,
+  "why": "If you run `fit --results` on your runs, `needed` came from an assumed 90 percent pass rate and now comes from the measured one (8 cases, 6 passing: 111 became 133; all passing: 111 became 100), and `ready` can flip from true to false. (We ran it.)",
+  "breaks": "A script that waits on fit's `ready` or `needed` gets different numbers for the same files."
+ },
+ {
+  "version": "0.1.52",
+  "date": "2026-12-26",
+  "adds": [],
+  "changes": "New release rule `max_increase` (a change that does more work for the same answers) for `--rules` files; `check` reads per-case metrics.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.51",
+  "date": "2026-12-26",
+  "adds": [
+   "retiring --in"
+  ],
+  "changes": "`retiring --in FOLDER` finds the models a project names and the lines to change; Bedrock, Azure and Google Cloud dates are read.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.48",
+  "date": "2026-12-26",
+  "adds": [
+   "feedback",
+   "forecast",
+   "job",
+   "retiring",
+   "skill",
+   "suggest --in-out",
+   "suggest --cached",
+   "replay --stop-below"
+  ],
+  "changes": "Rows that have only an id and a score are compared one by one (before, every row with no input collapsed into one case). A file nothing can read exits 3 instead of 1, `retiring`, `forecast`, `job`, `feedback` and `skill` are new.",
+  "old_verdict_can_change": true,
+  "why": "If you run `check` on rows like {\"id\": \"c1\", \"scores\": {\"s\": 1}} with no input, they counted as one case before (too close to call, exit 2) and are 120 cases now (holds up, exit 0; 15 lost: got worse, exit 1). (We ran it.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.46",
+  "date": "2026-12-24",
+  "adds": [],
+  "changes": "A Langfuse critical case returned as the text \"true\" still vetoes a ship.",
+  "old_verdict_can_change": true,
+  "why": "If you run `check` on a Langfuse export where critical comes back as the text \"true\", a critical case that failed did not veto before and does now. (Read in the code.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.45",
+  "date": "2026-12-24",
+  "adds": [
+   "check lf:<experiment name> (reads a Langfuse experiment by API key)"
+  ],
+  "changes": "`check` can read a Langfuse experiment live; a cut-off read exits 3.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.44",
+  "date": "2026-12-24",
+  "adds": [],
+  "changes": "Replay sends the temperature the host takes; a stopped replay resumes only on the same addresses and prices.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.43",
+  "date": "2026-12-24",
+  "adds": [],
+  "changes": "A receipt can say who wrote the cases and grader.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.42",
+  "date": "2026-12-23",
+  "adds": [],
+  "changes": "`start` fix.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.41",
+  "date": "2026-12-23",
+  "adds": [],
+  "changes": "MLflow: two expectations under one name are both read; fixes to receipts.",
+  "old_verdict_can_change": true,
+  "why": "If you run `check` on an MLflow table with two expectations under one name, both now count as the question, so a case can become unpaired. (Read in the code.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.40",
+  "date": "2026-12-23",
+  "adds": [],
+  "changes": "`fit` names cases that read like a test. Inspect and MLflow fields a framework writes anew on every run no longer count as a changed question.",
+  "old_verdict_can_change": true,
+  "why": "If you run `check` on Inspect logs or MLflow tables, fields the framework rewrites on every run no longer count as a changed question, so cases that were refused are paired and a verdict can appear. (Read in the code.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.39",
+  "date": "2026-12-23",
+  "adds": [
+   "check --labels",
+   "check --traffic",
+   "check --also-at",
+   "check --flagged",
+   "nokey"
+  ],
+  "changes": "Two runs that asked a different question under the same case id are no longer a pair: the case is counted as unanswered. `check` JSON gains `questions`, `controls` says how many wrong answers it caught and how many could still get through. New `nokey` asks whether a model judge guesses the answer key.",
+  "old_verdict_can_change": true,
+  "why": "If you run `check` on rows paired by a record id whose input or expected answer differs between the two files, those cases were compared before and are unanswered now (120 cases that held up became 110 and too close to call, exit 0 became 2). (We ran it.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.36",
+  "date": "2026-12-23",
+  "adds": [
+   "replay --baseline-reasoning",
+   "replay --candidate-reasoning"
+  ],
+  "changes": "Replay can set each side's reasoning effort; the receipt records a changed setting.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.35",
+  "date": "2026-12-23",
+  "adds": [],
+  "changes": "`replay` runs straight at OpenAI's new models; the receipt and printed answer say when a setting was changed for an endpoint that refused it.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.34",
+  "date": "2026-12-23",
+  "adds": [],
+  "changes": "A Langfuse export carries segments, groups and critical cases from item metadata, and lost cases link to their trace.",
+  "old_verdict_can_change": true,
+  "why": "If you run `check` on a Langfuse export whose items carry segment, group or critical metadata, those are read now and can hold a change back. (Read in the code.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.33",
+  "date": "2026-12-23",
+  "adds": [
+   "check --langfuse-project",
+   "case check no-tool-call",
+   "audit names cases where models agree against the key"
+  ],
+  "changes": "The exact binomial bound now decides at every count of lost cases, not only below ten. A borderline change that only lost cases used to ship; it now needs more cases. A Harbor trial stopped at its time or cost limit says so, and Inspect logs name samples another model answered.",
+  "old_verdict_can_change": true,
+  "why": "If you run `check` on plain 0/1 rows with a few lost cases, for example 525 cases with 10 lost and none won, it said holds up (exit 0, worst case -2.99 points against the 3.00 bar) and now says too close to call (exit 2, -3.21). Over 9 suite sizes and 0 to 20 lost cases, 10 combinations flipped, all from ship to not enough evidence. (We ran it.)",
+  "breaks": "A gate that expected ship (exit 0) on a borderline result now gets exit 2. Add cases or lower the bar with --max-drop."
+ },
+ {
+  "version": "0.1.32",
+  "date": "2026-12-22",
+  "adds": [],
+  "changes": "`replay` says when another model answered; the receipt records it.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.31",
+  "date": "2026-12-22",
+  "adds": [],
+  "changes": "`start` says when it skipped files.",
+  "old_verdict_can_change": false,
+  "breaks": null
+ },
+ {
+  "version": "0.1.30",
+  "date": "2026-12-22",
+  "adds": [
+   "start",
+   "suggest"
+  ],
+  "changes": "`start` finds the cases, saved runs and model names in a folder and prints the next command; `suggest` lists models to try. A Harbor job that ran fewer trials than it planned is refused. A promptfoo file with odd rows no longer crashes.",
+  "old_verdict_can_change": true,
+  "why": "If you run `check --source harbor` on a job folder with fewer trial results than the job planned, you got a verdict before and a refusal now. (Read in the code.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.29",
+  "date": "2026-12-22",
+  "adds": [
+   "replay --estimate"
+  ],
+  "changes": "A replay says its price first. BenchRouter's real output reads correctly. In `runs`, contact 7, 7.0 and \"7\" are one person and follow_up \"true\" in quotes counts.",
+  "old_verdict_can_change": true,
+  "why": "If you run `runs` on a log where follow_up is the text \"true\" or a contact id is written 7.0, those chasers were not checked before and can be flagged now. (Read in the code.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.28",
+  "date": "2026-12-22",
+  "adds": [],
+  "changes": "`runs` flags a follow-up sent after the contact already replied (needs `contact`, `at` and `follow_up` on the spans).",
+  "old_verdict_can_change": true,
+  "why": "If you run `runs` on a log where a contact replied and a chaser went to the same contact later, it had no finding before and is flagged now (exit 0 became 1). (We ran it.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.27",
+  "date": "2026-12-22",
+  "adds": [],
+  "changes": "`break` plants wrong names and more number swaps; replay `--cases-out` keeps every answer and the old model's grade.",
+  "old_verdict_can_change": true,
+  "why": "If you run `break` on your grader, the extra planted mistakes can list misses in a report that was clean before. (Read in the code.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.26",
+  "date": "2026-12-22",
+  "adds": [],
+  "changes": "A missing or unreadable file now says so in a sentence and exits 3 (nothing judged) instead of a traceback that exits 1. An output path that cannot be written is refused before any spend.",
+  "old_verdict_can_change": true,
+  "why": "If you run `check` with a file name that does not exist, the exit code was 1 (which CI reads as got worse) and is 3 now. (We ran it.)",
+  "breaks": "A CI step that treats only exit 1 as failure now sees 3 for a bad path; treat 3 as nothing judged."
+ },
+ {
+  "version": "0.1.25",
+  "date": "2026-12-22",
+  "adds": [
+   "check --source benchrouter"
+  ],
+  "changes": "`runs` no longer lets an earlier approval excuse a later failed required check, treats a check that errored or has no `passed` as not passed, and counts tries sharing an idempotency_key as one send. `check` reads BenchRouter results.",
+  "old_verdict_can_change": true,
+  "why": "If you run `runs` on a log where a required check failed after an approval, or a check errored, it was clean before and is flagged now. (Read in the code.)",
+  "breaks": null
+ },
+ {
+  "version": "0.1.24",
+  "date": "2026-12-22",
+  "adds": [
+   "runs",
+   "break",
+   "trend --abstain-values",
+   "case checks not-contains, not-icontains, not-regex, not-tool-call"
+  ],
+  "changes": "New `runs` reads whole agent run logs and flags claims with no receipt, skipped required checks, double sends and retry loops. A case can now say what an answer must not contain. `trend` can leave abstained runs out of the pass rate.",
+  "old_verdict_can_change": true,
+  "why": "If you run `fit`, `check` or `replay` on cases with a not-contains, not-icontains, not-regex or not-tool-call check, those cases were left out before and are graded now (6 of 6 graded instead of 0 in our test). (We ran it.)",
+  "breaks": null
+ }
+]

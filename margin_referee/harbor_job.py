@@ -82,6 +82,12 @@ def agent(trial: dict) -> str:
     return str((trial.get("agent_info") or {}).get("name") or "")
 
 
+def versions(trials: list) -> list:
+    """Each agent program with its version, as "claude-code 2.1.318"."""
+    seen = {(agent(t), str((t.get("agent_info") or {}).get("version") or "")) for t in trials}
+    return sorted(f"{name} {version}" for name, version in seen if name and version)
+
+
 def key(trial: dict, by_agent: bool = False) -> Optional[str]:
     if not trial.get("task_name"):
         return None
@@ -190,6 +196,12 @@ def compare(baseline: list, candidate: list, *, scorer: str, threshold: float = 
                          for side, kinds in cut.items() for kind, n in kinds.items())
         v["limits"] = cut
         v["why"] += f". Stopped by a limit, not by the agent: {said}"
+    ran = {"baseline": versions(baseline), "candidate": versions(candidate)}
+    v["agent_versions"] = ran
+    names = [{x.rsplit(" ", 1)[0] for x in side} for side in ran.values()]
+    if names[0] == names[1] and ran["baseline"] != ran["candidate"]:   # another agent is no surprise
+        v["why"] += (". The agent program changed too, so this compares both changes at once: "
+                     f"{', '.join(ran['baseline'])} against {', '.join(ran['candidate'])}")
     v.update(scorer=scorer, threshold=threshold, source="harbor", spend_usd=0.0,
              unscored={"baseline": len(b_why), "candidate": len(c_why)},
              counts={"baseline": b_n, "candidate": c_n})

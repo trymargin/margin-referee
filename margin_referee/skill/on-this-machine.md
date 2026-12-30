@@ -28,6 +28,7 @@ Unless an entry says otherwise, a command is free, sends nothing, changes nothin
 | `feedback` | Margin was wrong, confusing, slow or missing something. Where do I put that? |
 | `tasks` | Which coding agent, model or setting does our own code need? We have no test tasks. |
 | `rework` | What did our coding agents' merged changes cost, and what happened to them afterwards? |
+| `changes` | Can we take a new version of this tool without our old verdicts moving? |
 | `nokey` | Is our AI judge grading, or guessing what the answer key says? |
 | `leak` | Did the fix just write the test answers into the prompt or code? |
 | `runs` | Did our agents do what they said they did, and did each conversation end right? |
@@ -451,6 +452,18 @@ margin-referee rework --json
 ```
 
 Also: `--logs`, `--branch`, `--window`, `--since`, `--prices`, `--fetch-prices`
+
+## margin-referee changes
+
+**Can we take a new version of this tool without our old verdicts moving?** Once a month, and before you move the pinned version. Run it from the new version: `uvx margin-referee@latest changes --since <the version you run>`.
+
+Exit: 0 nothing listed can change an old verdict · 1 something can, or breaks: compare both versions first · 2 it could not say
+
+Exit 1 is not a fault. It names the versions that can give another answer on the same files, and why. Run your own checks on both versions, on the same files, and compare the exit codes and verdicts before you move the pin. If one differs, tell your owner which one and the reason listed. A pin older than the list is told that the list starts later.
+
+```sh
+margin-referee changes --since 0.1.23 --json
+```
 
 ## margin-referee nokey
 

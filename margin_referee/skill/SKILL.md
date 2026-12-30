@@ -39,7 +39,7 @@ Done when each job, claim and request has a line.
 | You changed a check, a rule or a job | the same two, before and after |
 | People edit or reject what an agent wrote | `corrections`, one customer at a time: their fixes become test cases |
 | An agent takes several steps (a call, a chat, tools) | made-up test conversations through it, then `runs --expect` |
-| About to release | everything on your page that the release touches. Exit 1 stops it |
+| About to release | everything on your page that the release touches. Only exit 0 lets it go: never test for 1 alone, or a file it could not read, or no Margin at all, counts as a pass |
 | Someone says the new version is better | `check` on both runs |
 | Swapping a model, prompt or tool | `fit`; `forecast` before anything that costs money; then `check` if both sides are already scored, else ask your owner about `replay` |
 | The code names a model | `retiring --in .` once a month: it finds the names and the lines. If one is ending: tell your owner the date; `suggest`; save the old model's answers while it still runs (`replay --cases-out`) |

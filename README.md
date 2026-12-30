@@ -1737,6 +1737,8 @@ timeout the verifier still graded counts, because running out of time is the age
 A trial stopped at its time or cost limit is counted in `limits` and named in the verdict's reason,
 so it does not read as an agent that chose to stop.
 Cost is each trial's `agent_result.cost_usd`; without it no saving is claimed. The verdict lists the skills each side's agent was given (`skills`): each skill's content digest from the trial's `lock.json` when Harbor wrote one, else the `config.agent.skills` entries, so a skill comparison names the exact versions it compared.
+It also lists each side's agent program and version (`agent_versions`). When the same program ran in
+two versions, the reason says so: the difference may come from the program and not from your change.
 
 LangSmith Managed Agents evals are Harbor tasks, and `harbor run` writes their jobs under
 `.mda/evals/jobs`. Run the same tasks before and after a change to the agent (instructions, a
@@ -1816,14 +1818,32 @@ Running each task five times steadies each result. It does not add tasks: five r
 are still one task.
 ```
 
-Of the 37 changes that came with a test, 36 passed the proof and 1 ran out of time. In 23 of the 36
-the tests check a name or a message that the commit message never gives. We read 12 of those 23:
-10 were right, 1 was arguable, and 1 was wrong (the test's own sample text also stood in a comment
-of the change). So read the list before you trust the count. On a small public JavaScript library
-the same command looked at 150 changes in 18 seconds and kept 1. Of the other 149, 133 changed no
-test, 6 had tests that need a runner that was not installed, 4 touched `.npmrc`, 2 were merges with
-no description, 1 had tests that pass before the change, 1 changed only tests, 1 was the first
-commit, and 1 needed a clearer request.
+Of the 37 changes that came with a test, 36 passed the proof and 1 ran out of time. That run was made
+with 0.1.84, which also took plain words in comments for names; a newer version flags fewer.
+
+**How often is a flag right?** We ran the command on public Python projects and had two AI readers
+judge a random sample each, without knowing what the command had said (a third settled the four they
+split on in the first set). They were asked whether a good engineer who does what the request asks
+could still fail the hidden tests over something nobody told them.
+
+| | 0.1.84, five projects | from 0.1.85, five others |
+|---|---|---|
+| Flagged changes read | 40 | 19, all there were |
+| Flag was right | 27 | 16 |
+| Kept changes read | 20 | 20 |
+| Kept, and still needs something unsaid | 7 | 3 |
+
+Every change we read, with each reader's answer, is in `evidence/tasks-flags.csv` in the repository.
+In the newer version's five projects, flask had only two kept changes to draw from and neither was drawn,
+so the file names four.
+
+So look through what it kept and what it set aside. In the newer version 2 of 19 flags were wrong and
+the readers split on a third, which we count as wrong; so few that the true share could be well above
+or below that. Some kept tasks are still unfair, mostly
+because the tests want one result where the request leaves it open. How common this is depends on the
+project: 0.1.84 flagged 32 of 65 proven changes in one, and none of 27 in two others together. The
+projects were chosen because they are well known and their tests run on their own; they are no
+sample of all software.
 
 **What that many tasks can show.** The last lines come from `forecast` with its usual assumptions,
 and they are blunt on purpose. A set this size can catch a setup that breaks a lot. It can seldom
@@ -2020,6 +2040,21 @@ what a person decided to ship.
   prompt you try counts as a candidate.
 - **A tool change**: `--candidate-tools` replays the candidate with a new tool list (see
   "Testing a tool change").
+
+## Can a new version change an answer you already had? `changes`
+
+Teams pin this tool, because a verdict should not move on its own. `changes` says what a newer
+version would do to your pin. Run the new one beside the old one, without installing it:
+
+```
+uvx margin-referee@latest changes --since 0.1.23          # 0.1.23 is the version you run
+```
+
+It lists every version since yours, newest first: what it adds, what it breaks, and whether the same
+files can now get another verdict, with the reason. The list ships inside the package, so nothing is
+sent and nothing is fetched. Exit 0 means nothing listed can change an old verdict. Exit 1 means
+something can, or breaks a command you use: run your own checks on both versions, on the same files,
+and compare the exit codes before you move the pin. Exit 2 means it could not say.
 
 ## What it does not do
 
