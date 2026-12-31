@@ -365,3 +365,11 @@ def test_prices_of_zero_do_not_say_the_layer_costs_more(tmp_path):
     v = run(tmp_path, lambda i: i < 100, lambda i: i < 140, price_in=0, price_out=0)
     assert v["cost"] == "unknown" and v["decision"] == "ship_if_worth_the_cost"
     assert "costs more" not in v["why"] and "13.66x the tokens" in v["why"]
+
+
+def test_a_question_that_passes_less_often_shows(tmp_path):
+    """Half the questions passed 2 of 3 repeats before and 0 of 3 after: no whole question is lost."""
+    v = ontology_sql.compare(write_run(
+        tmp_path, [control_row(i, bool(r or i % 2)) for i in range(160) for r in range(3)],
+        [treatment_row(i, bool(i % 2)) for i in range(160) for r in range(3)]))
+    assert v["decision"] == "do_not_ship" and v["every_try"]["fell"] == 80

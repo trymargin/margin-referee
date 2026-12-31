@@ -14,7 +14,7 @@ def read(text, used: float, source: str, pf: bool) -> list:
     """The other marks in ``--also-at``. ``SystemExit`` when there is nothing to move."""
     if not text:
         return []
-    if pf or source == "deepeval":
+    if pf or source in ("deepeval", "stream"):
         raise SystemExit(f"--also-at has nothing to move: {source} files say pass or fail")
     try:
         got = sorted({float(x) for x in text.split(",")} - {used})

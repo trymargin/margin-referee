@@ -250,6 +250,12 @@ def statement(v: dict, *, baseline: str, candidate: str, issuer: str, assurance_
             **({"tunedOn": {"cases": t["cases"], "changePoints": t["change_points"],
                             "neverSawCases": t["never_saw"]["cases"],
                             "decidedBy": t["decided_by"]}} if (t := v.get("tuned_on")) else {}),
+            # Present only when a case was tried more than once: ``paired`` counts a case as passed
+            # only when every try did, and cannot show a case that passes less often than before.
+            **({"everyTry": {"baselinePassRate": t["baseline_pass_rate"],
+                             "candidatePassRate": t["candidate_pass_rate"],
+                             "casesPassingLessOften": t["fell"], "casesPassingMoreOften": t["rose"], "triesWithoutAnswer": t["without_an_answer"],
+                             "decided": t["decided"]}} if (t := v.get("every_try")) else {}),
             "releaseRules": release_rules(v),
             "casesDigest": cases_digest,
             "refereeVersion": __version__,

@@ -445,7 +445,7 @@
    "name": "check",
    "question": "We ran it before and after. Is the difference real?",
    "when": "Two scored runs of the same cases exist: old and new prompt, model, rule, or code. Also the way to hold planted cases for ANY job, with or without AI: name them in a must_pass rule, and a case that used to pass and now fails exits 1. For an agent, add a `max_increase` rule on `tokens`, `tool_calls` or `cost` (in each row's `metrics`): the answers can stay right while the work doubles, which is often the first sign of a confused agent.",
-   "needs": "two result files. `input` must be present and different on every row: it is how cases are matched. Put what kind of case each one is in `metadata.segment`: the total can rise while the kind that matters most gets worse. If you adjusted the change against some of these cases, put `\"tuned\": true` in their metadata: only the others can then say it holds up. bt:, ls: and lf: read Braintrust, LangSmith or Langfuse with your own key for that tool.",
+   "needs": "two result files. `input` must be present and different on every row: it is how cases are matched. Put what kind of case each one is in `metadata.segment`: the total can rise while the kind that matters most gets worse. If you adjusted the change against some of these cases, put `\"tuned\": true` in their metadata: only the others can then say it holds up. bt:, ls: and lf: read Braintrust, LangSmith or Langfuse with your own key for that tool. --source also reads files saved by other eval tools, GetStream agents simulation runs among them (--source stream).",
    "cost": "free",
    "leaves_the_machine": "nothing",
    "can_change": "nothing",
@@ -459,7 +459,7 @@
    },
    "example_exits": 1,
    "exit_codes": "0 holds up · 1 got worse · 2 too close to call · 3 input refused",
-   "what": "a second opinion on two experiments you already scored (Braintrust export or bt:<experiment id>; LangSmith export or ls:<experiment id or name>; Langfuse export or lf:<experiment name>; Inspect logs; MLflow results tables; promptfoo results; DeepEval test runs); runs nothing, spends nothing",
+   "what": "a second opinion on two experiments you already scored (Braintrust export or bt:<experiment id>; LangSmith export or ls:<experiment id or name>; Langfuse export or lf:<experiment name>; Inspect logs; MLflow results tables; promptfoo results; DeepEval test runs; Stream simulation runs); runs nothing, spends nothing",
    "options": [
     {
      "name": "--json",
@@ -484,7 +484,7 @@
     {
      "name": "--scorer / --key",
      "required": false,
-     "help": "the score (LangSmith: the feedback key; DeepEval: the metric name) that decides pass or fail; required except with --source promptfoo and deepeval (DeepEval without it: every metric must pass)"
+     "help": "the score (LangSmith: the feedback key; DeepEval: the metric name) that decides pass or fail; required except with --source promptfoo, stream and deepeval (DeepEval without it: every metric must pass)"
     },
     {
      "name": "--threshold",
@@ -524,7 +524,7 @@
     {
      "name": "--source",
      "required": false,
-     "help": "what an exported FILE holds (ls:, bt: and lf: say so themselves): inspect is an Inspect .eval or .json log; mlflow is a results table (mlflow.genai.evaluate result_df or search_traces as JSON, or mlflow.evaluate's eval_results_table.json); promptfoo is the file promptfoo eval -o results.json writes (a case passes on promptfoo's own success); deepeval is a saved test run (test_run_*.json, or .deepeval/.latest_test_run.json; a case passes on DeepEval's own metric success); datadog is the saved result of a Datadog Agent Observability experiment.run() (rows are paired by input and expected output, never by index); langfuse is one experiment's items from Langfuse's GET /api/public/experiment-items with fields=core,io,scores,itemMetadata (paired the same way); harbor is a Harbor job directory (<job>/<trial>/result.json; a task pairs by name and checksum, and --scorer names the reward key, usually reward)",
+     "help": "what an exported FILE holds (ls:, bt: and lf: say so themselves): inspect is an Inspect .eval or .json log; mlflow is a results table (mlflow.genai.evaluate result_df or search_traces as JSON, or mlflow.evaluate's eval_results_table.json); promptfoo is the file promptfoo eval -o results.json writes (a case passes on promptfoo's own success); deepeval is a saved test run (test_run_*.json, or .deepeval/.latest_test_run.json; a case passes on DeepEval's own metric success); datadog is the saved result of a Datadog Agent Observability experiment.run() (rows are paired by input and expected output, never by index); langfuse is one experiment's items from Langfuse's GET /api/public/experiment-items with fields=core,io,scores,itemMetadata (paired the same way); harbor is a Harbor job directory (<job>/<trial>/result.json; a task pairs by name and checksum, and --scorer names the reward key, usually reward); stream is GetStream agents simulation runs, each saved from GET /v1/agents/simulation-runs/{id} (one run, a list or JSON lines; conversations are grouped by simulation; no --scorer)",
      "choices": [
       "braintrust",
       "langsmith",
@@ -536,7 +536,8 @@
       "langfuse",
       "harbor",
       "openai-evals",
-      "benchrouter"
+      "benchrouter",
+      "stream"
      ]
     },
     {

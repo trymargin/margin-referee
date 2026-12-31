@@ -128,6 +128,8 @@ def compare(runs: list[dict], *, by: str, baseline: str, candidate: str,
             cost["candidate"] += sum(c[k]["cost"]) / len(c[k]["cost"])
     v = decide(Evidence(
         pairs=pairs, unanswered=unanswered, candidates_tried=candidates,
+        tries={k: {s: [1.0] * t[k]["passed"] + [0.0] * t[k]["failed"]
+                   for s, t in (("baseline", b), ("candidate", c))} for k, _, _ in pairs},
         # a Hurdle run's pass/fail is its own task verdict; the store does not record whether a
         # code check or a model grader produced it, so neither is what grading cost (item 7)
         scored_by=scoring.UNKNOWN,

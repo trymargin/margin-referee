@@ -188,11 +188,19 @@ def nothing_scored(sides: dict, scorer: str) -> Optional[tuple]:
                  "about the change.")
 
 
+class Cases(dict):
+    """``{case: (passed 0/1, cost or None)}``, with ``tries``: ``{case: [1.0, 0.0 or why it has no
+    answer, for each repeat]}``, which the strict result alone would hide (decide.rates_of)."""
+    def __init__(self, out: dict, tries: dict):
+        super().__init__(out)
+        self.tries = tries
+
+
 def cases(events: Iterable[dict], scorer: str, threshold: float) -> tuple[dict, int]:
     """``{case key: (passed 0/1, cost or None)}`` and how many rows had no usable score. A case run
-    several times passes only if every run did: one run with no score leaves it out, unless
+    several times passes only if every run did, and ``tries`` keeps each of them: one run with no score leaves it out, unless
     another run failed it (as :func:`combine` does)."""
-    out, unscored, half = {}, 0, set()
+    out, unscored, half, tries = {}, 0, set(), {}
     roots = _roots(events)
     if (nameless := sum(_key(e) == "input:null" for e in roots)) > 1:
         raise UnmatchedRows(f"{nameless} rows have no input, no id and no dataset_record_id, so the cases "
@@ -202,6 +210,7 @@ def cases(events: Iterable[dict], scorer: str, threshold: float) -> tuple[dict, 
         if s is None:
             unscored += 1
             half.add(_key(e))
+            tries.setdefault(_key(e), []).append("no usable score")
             continue
         metrics = e.get("metrics") if isinstance(e.get("metrics"), dict) else {}
         cost = metrics.get("estimated_cost")
@@ -209,13 +218,14 @@ def cases(events: Iterable[dict], scorer: str, threshold: float) -> tuple[dict, 
                    and math.isfinite(cost) and cost >= 0)
         cost = float(cost) if numeric else None
         k = _key(e)
+        tries.setdefault(k, []).append(1.0 if s >= threshold else 0.0)
         if k in out:  # the same case twice in one experiment (trials): keep the worst
             p, c = out[k]
             out[k] = (min(p, 1.0 if s >= threshold else 0.0),
                       None if c is None or cost is None else c + cost)
         else:
             out[k] = (1.0 if s >= threshold else 0.0, cost)
-    return {k: x for k, x in out.items() if k not in half or x[0] == 0.0}, unscored
+    return Cases({k: x for k, x in out.items() if k not in half or x[0] == 0.0}, tries), unscored
 
 
 def combine(per: dict) -> tuple:
@@ -234,7 +244,7 @@ def combine(per: dict) -> tuple:
                 continue
         costs = [c for _, c in repeats]
         out[k] = (0.0 if 0.0 in outcomes else 1.0, None if None in costs else sum(costs))
-    return out, reasons
+    return Cases(out, {k: [o for o, _ in repeats] for k, repeats in per.items()}), reasons
 
 
 def output_fails(rows: Iterable[tuple], rules) -> dict:
@@ -312,6 +322,7 @@ def judge(b: dict, c: dict, *, reasons: Optional[dict] = None, cost_missing: str
     the cost is what a ``max_increase`` rule reads. A question on one side only cannot be compared; it is
     counted, not refused."""
     reasons = reasons or {}
+    tried = {"baseline": getattr(b, "tries", {}), "candidate": getattr(c, "tries", {})}
     changed: set = set()
     if questions is not None:
         qb, qc = questions
@@ -345,6 +356,7 @@ def judge(b: dict, c: dict, *, reasons: Optional[dict] = None, cost_missing: str
                       for s, m, side in (("baseline", mb, b), ("candidate", mc, c))}
                   for k, _, _ in pairs},
         pairs=pairs, unanswered=unanswered,
+        tries={k: {s: t.get(k, []) for s, t in tried.items()} for k, _, _ in pairs},
         cost={s: x / len(pairs) for s, x in cost.items()} if costed and pairs else None,
         cost_missing=cost_missing, cost_missing_why=cost_missing_why, **evidence)
     split = None
@@ -524,7 +536,14 @@ def written_by(path: Optional[str]) -> str:
     if isinstance(doc.get("eval"), dict) and isinstance(doc.get("samples"), list):
         return "inspect"
     run = doc["testRunData"] if isinstance(doc.get("testRunData"), dict) else doc
-    return "deepeval" if isinstance(run.get("testCases"), list) else ""
+    if isinstance(run.get("testCases"), list):
+        return "deepeval"
+    # one Stream simulation run, from either call: every field their API always sends, so that a
+    # row somebody wrote themselves is not taken for one
+    stream = all(isinstance(doc.get(k), t) for t, keys in (
+        (str, ("id", "simulation_id", "state", "started_at")), (int, ("cases", "passed", "failed")))
+        for k in keys)
+    return "stream" if stream else ""
 
 
 def promptfoo_side(text: str, provider: Optional[str], name: str) -> tuple:

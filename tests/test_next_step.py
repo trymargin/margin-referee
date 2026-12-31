@@ -92,3 +92,11 @@ def test_the_cli_prints_next_and_changed_cases_before_the_answer_line(capsys):
     assert lines[0].startswith("Next: You have to move anyway.")
     assert lines[1] == "  passed before, fails now: lost1"
     assert lines[-1].startswith("TOO CLOSE TO CALL")  # the answer stays the last line
+
+
+def test_cases_that_would_show_it_worse_are_not_offered_as_a_way_to_prove_it():
+    """7 of 8 said "Add about 32 more" beside "it needs about 100": 32 would show it got WORSE."""
+    pairs = [(f"c{i}", True, i != 0) for i in range(8)]
+    v = decide(Evidence(pairs=pairs))
+    assert v["settle"]["cases_to_hold"] is None and v["settle"]["cases_to_show_worse"]
+    assert "more cases would show it got worse" in v["next"] and "Add about" not in v["next"]

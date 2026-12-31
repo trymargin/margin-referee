@@ -105,7 +105,8 @@ def test_settle_names_cases_and_compares_the_gap_to_run_noise():
     s = v["settle"]
     assert s["cases_now"] == 95 and s["cases_to_hold"] == v["plan"]["cases_to_hold"]
     g = s["gap_vs_noise"]
-    assert g["gap_points"] == 0.0 and g["gap_smaller_than_noise"] is True
+    # ten cases lost one of their two runs: 5.26 points over every run, though no whole case is lost
+    assert g["gap_points"] == 5.26 and g["gap_smaller_than_noise"] is True
     assert g["flip_rates"]["candidate"] > 0
     assert "settle" not in decide(Evidence(**KINDS["ship"]))
     assert "gap_vs_noise" not in decide(Evidence(**KINDS["not_enough_evidence"]))["settle"]

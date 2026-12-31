@@ -81,14 +81,19 @@ def main(a) -> int:
         if a.batch < 1 or (a.cost_per_case is not None and not 0 <= a.cost_per_case < 1e9) or a.candidates < 1:
             raise ValueError("--batch and --candidates are 1 or more, and --cost-per-case is dollars")
         stats.check_max_drop(a.max_drop)
-        sides, ran = [], set()
+        sides, ran, again = [], set(), False
         for path in (a.now, a.trying):
             events = experiments.load(path)
             if any(experiments.group_of(e) for e in events):
                 raise ValueError("these cases declare groups; cases that belong together are fewer chances than they "
                                  "look, so stopping early on them would be too sure. Run them all and use `check`")
             ran = {experiments._key(e) for e in experiments._roots(events)}   # of the one being tried, at the end
-            sides.append({k: v[0] for k, v in experiments.cases(events, a.scorer, a.threshold)[0].items()})
+            got = experiments.cases(events, a.scorer, a.threshold)[0]
+            again = again or any(len(t) > 1 for t in got.tries.values())
+            sides.append({k: v[0] for k, v in got.items()})
+        if again:
+            raise ValueError("some cases here were run more than once, and a forecast from whole cases would miss one that "
+                             "passes less often than before. Run them all and use `check`")
         if not sides[0]:
             raise ValueError(f"no scored case in {a.now}")
         if stray := sides[1].keys() - sides[0].keys():

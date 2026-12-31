@@ -9,13 +9,14 @@ def tuned_line(v: dict) -> str:
 def segments_line(v: dict) -> str:
     """Each labelled part of the cases, for a person. It was only in the JSON, and somebody with a "Topic" column asked
     twice for it and was told nothing (2026-12-27)."""
+    from margin_referee.decide import moved
     segs = v.get("segments") or []
     here = [s for s in segs if s["cases"]]
     out = ""
     bare = v.get("unlabelled") or 0
     if len(here) > 1 or any(s.get("critical") for s in here):
         first = sorted(here, key=lambda s: (not s["worse"], s["won"] - s["lost"], s["segment"]))
-        out = "By group: " + "; ".join(f"{s['segment']} {s['lost']} lost, {s['won']} fixed of {s['cases']}"
+        out = "By group: " + "; ".join(f"{s['segment']} {moved(s)} of {s['cases']}"
                                        + (f" ({s['unanswered']} more had no answer)" if s.get("unanswered") else "")
                                        + (" (PROVEN WORSE)" if s["worse"] else "") for s in first[:12])
         out += (f"; and {len(first) - 12} more" if len(first) > 12 else "") + ("" if any(s["worse"] for s in here) else

@@ -266,10 +266,16 @@ def _answer(v: dict) -> str:
 
 def _plain(v: dict) -> str:
     """One line a person reads first: the answer, why, the counts, the spend, the losses."""
-    line = f"{_answer(v).upper()}: {v.get('why', '')}"
+    line, t = f"{_answer(v).upper()}: {v.get('why', '')}", v.get("every_try") or {}
     if v.get("baseline_passed") is not None:
-        line += (f". Passed {v['baseline_passed']} -> {v['candidate_passed']} of {v['cases']}"
-                 f"; {v.get('lost', 0)} lost, {v.get('won', 0)} fixed")
+        line += (f". Passed {'every try ' if t else ''}{v['baseline_passed']} -> {v['candidate_passed']} "
+                 f"of {v['cases']}; "
+                 + decide_mod.moved({"lost": 0, "won": 0, **v, "by_rate": t.get("decided")}))
+    if t:
+        line += (f"; over every try, cases passed {t['baseline_pass_rate']:.1%} of the time before and "
+                 f"{t['candidate_pass_rate']:.1%} after"
+                 + (f" ({t['without_an_answer']} tries had no answer and are in neither rate)"
+                    if t["without_an_answer"] else ""))
     rv = v.get("rerun_variance")
     if rv and rv.get("included"):
         line += (f". The bound includes re-run variance from {rv['runs_per_side']} runs per "
@@ -277,7 +283,7 @@ def _plain(v: dict) -> str:
     if v.get("spend_usd"):
         line += f"; spent ${v['spend_usd']:.3f}"
     if v.get("worse_cases"):
-        line += ". Lost: " + ", ".join(map(str, v["worse_cases"]))
+        line += (". Passed less often: " if t.get("decided") else ". Lost: ") + ", ".join(map(str, v["worse_cases"]))
     return line
 
 
@@ -597,7 +603,7 @@ _CASE_GRADES = ("inspect", "mlflow", "datadog", "langfuse", "harbor", "openai-ev
 def _second_judge(a, kw: dict, md, pf: bool, v: dict) -> dict:
     """MAR-2383: the same verdict under a second judge's scores. A ship that the second judge
     does not also give is not proven: it rests on which judge graded it."""
-    if pf or a.source == "deepeval":
+    if pf or a.source in ("deepeval", "stream"):
         raise SystemExit("--second-scorer names a second score in the same exports; "
                          f"--source {a.source} reads one pass/fail per case")
     if a.second_scorer == a.scorer:
@@ -655,7 +661,12 @@ def _check(a) -> int:
     if not pf and (a.baseline_provider or a.candidate_provider):
         raise SystemExit("--baseline-provider and --candidate-provider pick rows from promptfoo "
                          "results: use them with --source promptfoo")
-    if not pf and a.source != "deepeval" and not a.scorer:
+    if a.source == "stream" and a.scorer:
+        raise SystemExit("--source stream reads pass or fail from each conversation's own "
+                         "passed field: drop --scorer")
+    if a.source == "stream" and a.threshold is not None:
+        raise SystemExit("--threshold has nothing to move: stream files say pass or fail")
+    if not pf and a.source not in ("deepeval", "stream") and not a.scorer:
         raise SystemExit("check needs --scorer: the score that decides pass or fail (promptfoo results: --source promptfoo instead)")
     given, a.threshold = a.threshold, 1.0 if a.threshold is None else a.threshold
     a.sheets = a.read_as = None
@@ -715,6 +726,7 @@ def _check(a) -> int:
             raise
         raise SystemExit(f"--labels: {exc}")
     _say_questions(v)
+    _say_notes(v)
     if others:
         at = {m: _verdict(a, {**kw, "threshold": m}, md, pf)
               for m in (*others, marks.OUT_OF_REACH, marks.UNDER_ALL)}
@@ -762,7 +774,7 @@ def _verdict(a, kw: dict, md, pf: bool) -> dict:
     from margin_referee import (benchrouter_eval, datadog_experiment, deepeval_run, experiments,
                                 harbor_job,
                                 inspect_log, langfuse_experiment, langsmith, mlflow_eval,
-                                openai_evals)
+                                openai_evals, stream_runs)
     if pf:
         try:
             v = experiments.promptfoo_compare(
@@ -781,10 +793,11 @@ def _verdict(a, kw: dict, md, pf: bool) -> dict:
         except (ValueError, OSError) as exc:
             raise SystemExit(f"deepeval: {exc}")
     elif a.source in ("inspect", "mlflow", "datadog", "langfuse", "harbor", "openai-evals",
-                      "benchrouter"):
+                      "benchrouter", "stream"):
         mod = {"inspect": inspect_log, "mlflow": mlflow_eval, "datadog": datadog_experiment,
                "langfuse": langfuse_experiment, "harbor": harbor_job,
-               "openai-evals": openai_evals, "benchrouter": benchrouter_eval}[a.source]
+               "openai-evals": openai_evals, "benchrouter": benchrouter_eval,
+               "stream": stream_runs}[a.source]
         try:
             if a.source == "langfuse":
                 kw["project"] = a.langfuse_project or langfuse_experiment.live_project(a.candidate)
@@ -819,6 +832,16 @@ def _say_questions(v: dict) -> None:
         print(f"NOTE: {left} of {q['on_both_sides']} paired cases carry no question on both "
               "sides, so whether the question changed between the runs was not checked",
               file=sys.stderr)
+
+
+def _say_notes(v: dict) -> None:
+    """What a source says about its own files, and what it holds on each worse case."""
+    for note in v.get("notes") or []:
+        print(f"NOTE: {note}", file=sys.stderr)
+    for case, d in (v.get("case_details") or {}).items():
+        print(f"{case}: {d['passed']['before']} passed before, {d['passed']['after']} after\n"
+              f"  asked: {d['input']}\n  must hold: {d['expected']}\n"
+              f"  the judge: {d['reason']}", file=sys.stderr)
 
 
 def _say_others(v: dict, unit: str) -> None:
@@ -1180,7 +1203,8 @@ def main(argv=None) -> int:
     c = sub.add_parser("check", help="a second opinion on two experiments you already scored "
                        "(Braintrust export or bt:<experiment id>; LangSmith export or "
                        "ls:<experiment id or name>; Langfuse export or lf:<experiment name>; Inspect logs; MLflow results tables; "
-                       "promptfoo results; DeepEval test runs); runs nothing, spends nothing",
+                       "promptfoo results; DeepEval test runs; Stream simulation runs); "
+                       "runs nothing, spends nothing",
                        epilog="exit codes: 0 holds up (with or without a cost saving), 1 got "
                               "worse, 2 too close to call or not enough evidence, 3 the input "
                               "was refused (nothing judged)")
@@ -1192,13 +1216,13 @@ def main(argv=None) -> int:
                         "when the baseline file holds both providers)")
     c.add_argument("--scorer", "--key", dest="scorer",
                    help="the score (LangSmith: the feedback key; DeepEval: the metric name) "
-                        "that decides pass or fail; required except with --source promptfoo "
-                        "and deepeval (DeepEval without it: every metric must pass)")
+                        "that decides pass or fail; required except with --source promptfoo, "
+                        "stream and deepeval (DeepEval without it: every metric must pass)")
     c.add_argument("--threshold", type=float, help="a pass is a score >= this (default 1: full credit only)")
     sheet.options(c)
     c.add_argument("--source", choices=("braintrust", "langsmith", "inspect", "mlflow",
                                         "promptfoo", "deepeval", "datadog", "langfuse",
-                                        "harbor", "openai-evals", "benchrouter"),
+                                        "harbor", "openai-evals", "benchrouter", "stream"),
                    default="",  # recognized from the files, else braintrust
                    help="what an exported FILE holds (ls:, bt: and lf: say so themselves): inspect "
                         "is an Inspect .eval or .json log; mlflow is a results table "
@@ -1214,7 +1238,9 @@ def main(argv=None) -> int:
                         "fields=core,io,scores,itemMetadata "
                         "(paired the same way); harbor is a Harbor job directory "
                         "(<job>/<trial>/result.json; a task pairs by name and checksum, and "
-                        "--scorer names the reward key, usually reward)")
+                        "--scorer names the reward key, usually reward); stream is GetStream "
+                        "agents simulation runs, each saved from GET /v1/agents/simulation-runs/{id} (one "
+                        "run, a list or JSON lines; conversations are grouped by simulation; no --scorer)")
     c.add_argument("--baseline-provider", metavar="ID",
                    help="promptfoo: the baseline's provider label or id, when its file holds "
                         "several providers")

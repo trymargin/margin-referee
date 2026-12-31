@@ -83,6 +83,11 @@ class Evidence:
     weight_covers: str = "your traffic"
     group_of: Optional[dict] = None
     runs: dict = field(default_factory=dict)
+    #: ``{case id: {side: [1.0, 0.0 or why it has no answer, for each try]}}`` where a source ran a
+    #: case more than once and ``runs`` does not carry it. See :func:`rates_of`.
+    tries: dict = field(default_factory=dict)
+    #: ``pairs`` hold each side's pass rate over its tries. Set only by :func:`decide`.
+    by_rate: bool = False
     spend_usd: float = 0.0
     preflight: Optional[dict] = None
     refused: str = ""
@@ -144,7 +149,7 @@ MIN_SEGMENT_CASES = 10
 
 
 def segment_terms(pairs, seg_of: dict, bound, k: int, complete: bool, critical=(),
-                  floor=None, unanswered=None) -> list:
+                  floor=None, unanswered=None, by_rate=False) -> list:
     """Each labelled segment's own reading: cases, lost, won, and ``worse`` when even the
     favourable bound misses the bar there. The z is corrected for every segment looked at, so
     slicing finely cannot manufacture a loss. A ``critical`` segment (a release criterion the team
@@ -179,6 +184,8 @@ def segment_terms(pairs, seg_of: dict, bound, k: int, complete: bool, critical=(
                "won": sum(1 for _, b, c in ps if c > b), "worse": worse,
                "holds": bool(pb is not None and complete and pb.upper <= pb.margin
                              and need is not None and len(ps) >= need)}
+        if by_rate:
+            row["by_rate"] = True
         if g in crit:
             row.update(critical=True, cases_needed=need)
         if gone := sum(seg_of.get(u, "") == g for u in unanswered or ()):
@@ -187,13 +194,19 @@ def segment_terms(pairs, seg_of: dict, bound, k: int, complete: bool, critical=(
     return out
 
 
+def moved(s: dict) -> str:
+    """What went down and up, in the words of the reading: whole cases, or how often each passes."""
+    return (f"{s['lost']} pass less often, {s['won']} more often" if s.get("by_rate") else
+            f"{s['lost']} lost, {s['won']} fixed")
+
+
 def apply_segments(v: dict, segs: list) -> dict:
     """A change proven worse in a segment does not ship, whatever the overall reading; a change
     not proven to hold in a release-critical segment is not enough evidence."""
     v["segments"] = segs
     shippable = v["decision"] in ("ship", "ship_if_worth_the_cost")
     # the counts, because the total next to this can have gone up
-    worse = [f"{s['segment']} ({s['lost']} lost, {s['won']} fixed of {s['cases']})" for s in segs if s["worse"]]
+    worse = [f"{s['segment']} ({moved(s)} of {s['cases']})" for s in segs if s["worse"]]
     unproven = [s for s in segs if s.get("critical") and not s.get("holds") and not s["worse"]]
     if worse and v["decision"] != "do_not_ship":
         v["decision"], v["quality"], v["promoted"] = "do_not_ship", "worse_in_segment", False
@@ -206,19 +219,20 @@ def apply_segments(v: dict, segs: list) -> dict:
         v["decision"], v["quality"] = "not_enough_evidence", "unproven_in_critical_segment"
         v["promoted"] = False
         v["why"] = (f"it holds overall, but the release-critical segment {s['segment']} has "
-                    f"{s['cases']} case(s) and is not proven to hold on its own; it needs about "
-                    f"{s['cases_needed']}")
+                    f"{s['cases']} case(s) and is not proven to hold on its own"
+                    + (f"; it needs about {s['cases_needed']}" if s["cases"] < s["cases_needed"]
+                       else ": its pass rate may have fallen by more than the bar allows"))
     return v
 
 
-def critical_terms(pairs: list, critical_cases) -> Optional[dict]:
+def critical_terms(pairs: list, critical_cases, fell=frozenset()) -> Optional[dict]:
     """The team's critical cases on the paired results (MAR-1778): which ones the candidate
-    failed where the baseline passed. None when no case is marked critical."""
+    failed where the baseline passed, or that are in ``fell`` (:func:`fallen`). None when no case is marked critical."""
     crit = {str(c) for c in critical_cases if str(c)}
     if not crit:
         return None
     paired = [(cid, b, c) for cid, b, c in pairs if cid in crit]
-    newly = sorted(cid for cid, b, c in paired if b >= 1 and c < 1)
+    newly = sorted(cid for cid, b, c in paired if (b >= 1 and c < 1) or cid in fell)
     n = len(newly)
     said = (f"{n} critical case{' newly fails' if n == 1 else 's newly fail'}: "
             + ", ".join(newly[:rules_mod.SHOWN]) + (", ..." if n > rules_mod.SHOWN else "")
@@ -353,6 +367,107 @@ def decision_terms(pb, complete: bool, cost: dict, n: int, floor: int, pairs: li
             "quality_gap": gap, "worse_cases": worse}
 
 
+def rates_of(ev: Evidence) -> tuple:
+    """Each side's pass RATE over its tries, as three sets of pairs, and how many tries had no
+    answer: with those left out, with each counted for the candidate (passed there, failed for the
+    baseline), and with each counted against it. No pairs when no case was tried twice."""
+    tries, many, skipped = ev.tries or ev.runs, False, 0
+    known, best, worst = [], [], []
+    for case, b, c in ev.pairs:
+        row = []
+        for strict, side, good in ((b, "baseline", 0.0), (c, "candidate", 1.0)):
+            every = (tries.get(case) or {}).get(side) or [strict]
+            got = [x for x in every if not isinstance(x, str)]
+            blank, passed = len(every) - len(got), sum(got)
+            skipped, many = skipped + blank, many or len(every) > 1
+            row.append((passed / len(got) if got else strict, (passed + good * blank) / len(every),
+                        (passed + (1.0 - good) * blank) / len(every)))
+        for pairs, x, y in zip((known, best, worst), *row):
+            pairs.append((case, x, y))
+    if not many:
+        return [], [], [], 0
+    # the largest fall first: the cases a person should read
+    return sorted(known, key=lambda r: r[2] - r[1]), best, worst, skipped
+
+
+def fallen(pairs: list) -> frozenset:
+    """The cases that passed at least half of their tries before and fail most of them now, which a
+    critical or must-pass case may not do."""
+    return frozenset(c for c, b, x in pairs if b >= 0.5 > x)
+
+
+def _by_rate(ev: Evidence, known: list, best: list, worst: list, skipped: int) -> dict:
+    """The reading by pass rates. An answer must survive the tries that had none: "got worse" if
+    they had all gone the candidate's way (an outage leaves only the tries that failed), "holds"
+    if they had all gone against it (an agent that goes silent on hard cases looks better)."""
+    def read(pairs, fell):
+        return _decide(replace(ev, pairs=pairs, by_rate=True), fell)
+
+    from margin_referee.flags import SHIPS, can_say
+    v = read(known, fallen(best))
+    if not skipped:
+        return v
+    high, low = read(best, fallen(best)), read(worst, fallen(worst))
+    for s, h, w in zip(v["segments"], high["segments"], low["segments"]):  # the same ones, in order
+        s.update(worse=s["worse"] and h["worse"], holds=s["holds"] and w["holds"])
+    if v["decision"] == "do_not_ship":
+        why = ("" if high["decision"] == "do_not_ship" else
+               "only without them does the pass rate fall by more than the bar allows")
+    else:
+        why = ("" if can_say(v) not in SHIPS or can_say(low) in SHIPS else
+               "it holds only if they are left out: had they failed, it would not")
+    if why:
+        v.update(decision="not_enough_evidence", quality="unclear", promoted=False,
+                 why=f"{skipped} tries had no answer, and {why}",
+                 next="Run the tries that had no answer again, then compare."
+                      + (" " + FORCED_NEXT if ev.forced else OPTIONAL_NEXT))
+        v.pop("split_route", None)
+        if v.get("judge"):  # nothing here for a judge's measured numbers to lift
+            v["judge"].pop("on_scores_alone", None)
+    return v
+
+
+def _stricter(strict: dict, each: dict, rates: list, skipped: int) -> dict:
+    """One verdict from the two readings of cases tried more than once: whole cases (a case passes
+    only if every try did) and each case's pass rate. The stricter one stands with all its own
+    reasons, so nothing beside the answer speaks for the other reading.
+
+    Whole cases alone hid a fall: a case that already failed one try cannot fail again, so 240
+    cases of ten tries, half going from 9 of 10 passed to 1 of 10, read "holds up" with 0 lost
+    (found in review, 2026-12-31)."""
+    from margin_referee.flags import can_say
+
+    def rank(v):  # what a judge's measured numbers may still lift it to counts first
+        return tuple(_STRICT.index(d) if d in _STRICT else -1
+                     for d in (can_say(v), v["decision"])) + (v["promoted"],)
+
+    def over(v):
+        gap = v["quality_gap"] or {}
+        return gap.get("bar_allows_points", 0) - gap.get("worst_case_points", 0)
+    by = rank(each) < rank(strict) or (  # the same answer: the one further from the bar speaks
+        rank(each) == rank(strict) and over(each) > max(over(strict), 0))
+    v, other = (each, strict) if by else (strict, each)
+    if by:
+        v["why"] = "counting every try and not only the cases that passed every time, " + v["why"]
+        v.update({k: strict[k] for k in ("baseline_passed", "candidate_passed")})
+    for s, o in zip(v["segments"], other["segments"]):  # the same ones, in order
+        holds = s["holds"] and o["holds"]  # work is routed only to a segment that holds both ways
+        if o["worse"] and not s["worse"]:  # another veto decided: the fall is named all the same
+            s.pop("by_rate", None)
+            s.update(o)
+        s["holds"] = holds
+    for where, key in ((v, "split_route"), (v.get("judge") or {}, "split_route_withheld")):
+        if where.get(key):
+            where[key] = split_terms({**v, "judge": {"trusted": True}})
+    n = len(rates)
+    v["every_try"] = {
+        "baseline_pass_rate": round(sum(b for _, b, _ in rates) / n, 4),
+        "candidate_pass_rate": round(sum(c for _, _, c in rates) / n, 4),
+        "fell": sum(c < b for _, b, c in rates), "rose": sum(c > b for _, b, c in rates),
+        "without_an_answer": skipped, "decided": by}
+    return v
+
+
 def filled_bound(pairs: list, unanswered: int, stopped: str, bound):
     """The paired bound as if each unanswered case were one the baseline failed and the candidate
     passed: the reading most favourable to the candidate. None unless unanswered cases are the
@@ -388,10 +503,10 @@ def _why(ev: Evidence, pb, quality: str, cost_word: str, units: int, k: int,
          complete: bool) -> str:
     n = len(ev.pairs)
     if pb is None:
-        return "no case ran on both models"
+        return "no case has an answer on both sides" if ev.unanswered else "no case ran on both models"
     if quality == "worse":
         return (worse_despite_missing(ev.unanswered) if not complete else
-                f"the quality bound is {pb.upper:.1%} behind, the bar allows {pb.margin:.1%}")
+                f"the quality bound is {min(pb.upper, 1.0):.1%} behind, the bar allows {pb.margin:.1%}")
     if not complete:
         return (f"{len(ev.unanswered)} case(s) got no gradable answer{_top_reason(ev.unanswered)}"
                 if ev.unanswered else ev.stopped) + ", so the comparison is incomplete"
@@ -405,7 +520,7 @@ def _why(ev: Evidence, pb, quality: str, cost_word: str, units: int, k: int,
                     f"again), it needs about {need}: the best of several looks better than it is. "
                     "Confirm it alone on fresh cases none of those runs used, where it is judged "
                     "as one try")
-        return f"the quality bound is {pb.upper:.1%} behind, the bar allows {pb.margin:.1%}"
+        return f"the quality bound is {min(pb.upper, 1.0):.1%} behind, the bar allows {pb.margin:.1%}"
     if cost_word == "cheaper":
         return "the candidate held the pass rate at the bar and costs less per case"
     if cost_word == "dearer":
@@ -416,47 +531,20 @@ def _why(ev: Evidence, pb, quality: str, cost_word: str, units: int, k: int,
            "saving is claimed"
 
 
+SEVERAL_TRIES = ("each case was tried more than once, but the source does not say which tries belong "
+                 "to one run, so run-to-run noise was not measured and no repeat count is estimated")
+
 #: The largest suite the evidence planner considers.
 PLAN_LIMIT = 2000
 
 
-def plan_terms(ev: Evidence, v: dict, k: int, units: int) -> dict:
-    """How many cases (and, with repeats, runs per case) would settle the observed gap at the
-    bar: :func:`margin_referee.stats.reach` on the verdict's own counts, with every assumption
-    it rests on written out. ⛔ An estimate, never a promise: it assumes the observed rates hold
-    as the suite grows, and a suite of new cases may not behave like these."""
-    n, bp, cp = len(ev.pairs), v["baseline_passed"], v["candidate_passed"]
+def _plan_cases(ev: Evidence, v: dict, out: dict, k: int, units: int) -> str:
+    """The case counts of :func:`plan_terms`, written into ``out``, and what they say."""
+    n, bp, cp, floor = len(ev.pairs), v["baseline_passed"], v["candidate_passed"], ev.floor(k)
     lost, won = v["lost"], v["won"]
-    z, floor = stats.family_z(k), ev.floor(k)
-    assume = {
-        "bar": bar_words(ev.max_drop),
-        "confidence": "95%, one-sided",
-        "candidates_tried": k, "z": round(z, 3),
-        "family_correction": ("none: one candidate tried" if k == 1 else
-                              f"Bonferroni over {k} candidates: z {stats.EVIDENCE_Z} becomes "
-                              f"{z:.3f}, and the floor {ev.floor(1)} becomes {floor}"),
-        "cases_needed_at_least": floor,
-        "rates": "the observed pass and disagreement rates stay the same as the suite grows",
-        "independence": ("cases are treated as independent" if units == n else
-                         f"cases are treated as independent, but this set declares {units} "
-                         "groups and the gate counts groups, so more cases may be needed"),
-        "fresh_run": "a new run of the whole suite, every case answered, no early stop",
-        "searched_up_to": PLAN_LIMIT,
-        "grader": ("the bar is held on true pass rates, for a grader that passes "
-                   f"{ev.judge_false_pass_rate:.1%} of failing outputs" if ev.judge_false_pass_rate
-                   else "the grader is taken to pass no failing output; a model judge that does "
-                        "shrinks the gap, so give its measured false-pass rate"),
-    }
-    out = {"estimate": True, "cases_now": n, "cases_to_hold": None, "cases_to_show_worse": None,
-           "repeats": None, "assumptions": assume}
-    if n == 0:
-        out["summary"] = (f"estimated under stated assumptions: no case ran on both sides, so "
-                          f"there are no observed rates to plan from; the gate needs at least "
-                          f"{floor} cases, every one answered, before it can show a change holds")
-        return out
-    assume.update(cases=n, baseline_pass_rate=round(bp / n, 4),
-                  candidate_pass_rate=round(cp / n, 4),
-                  discordant_rate=round((lost + won) / n, 4), lost=lost, won=won)
+    out["assumptions"].update(
+        cases=n, baseline_pass_rate=round(bp / n, 4), candidate_pass_rate=round(cp / n, 4),
+        discordant_rate=round((lost + won) / n, 4), lost=lost, won=won)
     r = stats.reach(n, bp, lost, won, candidates=k, limit=PLAN_LIMIT, max_drop=ev.max_drop)
     out["cases_to_hold"], out["cases_to_show_worse"] = r.settles_at, r.worse_at
     # the gate counts groups, so more cases in the same groups cannot reach it
@@ -491,6 +579,47 @@ def plan_terms(ev: Evidence, v: dict, k: int, units: int) -> dict:
                 f"observed gap ({gap.get('estimate_points')} points) is too close to what the "
                 f"bar allows ({gap.get('bar_allows_points')} points) for more cases like "
                 "these to resolve it")
+    return said
+
+
+def plan_terms(ev: Evidence, v: dict, k: int, units: int) -> dict:
+    """How many cases (and, with repeats, runs per case) would settle the observed gap at the
+    bar: :func:`margin_referee.stats.reach` on the verdict's own counts, with every assumption
+    it rests on written out. ⛔ An estimate, never a promise: it assumes the observed rates hold
+    as the suite grows, and a suite of new cases may not behave like these."""
+    n = len(ev.pairs)
+    z, floor = stats.family_z(k), ev.floor(k)
+    assume = {
+        "bar": bar_words(ev.max_drop),
+        "confidence": "95%, one-sided",
+        "candidates_tried": k, "z": round(z, 3),
+        "family_correction": ("none: one candidate tried" if k == 1 else
+                              f"Bonferroni over {k} candidates: z {stats.EVIDENCE_Z} becomes "
+                              f"{z:.3f}, and the floor {ev.floor(1)} becomes {floor}"),
+        "cases_needed_at_least": floor,
+        "rates": "the observed pass and disagreement rates stay the same as the suite grows",
+        "independence": ("cases are treated as independent" if units == n else
+                         f"cases are treated as independent, but this set declares {units} "
+                         "groups and the gate counts groups, so more cases may be needed"),
+        "fresh_run": "a new run of the whole suite, every case answered, no early stop",
+        "searched_up_to": PLAN_LIMIT,
+        "grader": ("the bar is held on true pass rates, for a grader that passes "
+                   f"{ev.judge_false_pass_rate:.1%} of failing outputs" if ev.judge_false_pass_rate
+                   else "the grader is taken to pass no failing output; a model judge that does "
+                        "shrinks the gap, so give its measured false-pass rate"),
+    }
+    out = {"estimate": True, "cases_now": n, "cases_to_hold": None, "cases_to_show_worse": None,
+           "repeats": None, "assumptions": assume}
+    if n == 0:
+        out["summary"] = (f"estimated under stated assumptions: no case ran on both sides, so "
+                          f"there are no observed rates to plan from; the gate needs at least "
+                          f"{floor} cases, every one answered, before it can show a change holds")
+        return out
+    if ev.by_rate:
+        said = ("no case count is worked out: the answer rests on how often each case passes over its "
+                "tries, and more tries of the same cases settle less than more cases")
+    else:
+        said = _plan_cases(ev, v, out, k, units)
     rel = v.get("reliability")
     if rel:
         rn = rel["runs_needed"]
@@ -501,8 +630,8 @@ def plan_terms(ev: Evidence, v: dict, k: int, units: int) -> dict:
         said += (f"; about {rn['repeats']} run(s) per case would keep run-to-run noise under "
                  f"a {rn['for_gap_points']}-point gap at the measured flip rates")
     else:
-        out["repeats_note"] = ("one run per case: run-to-run noise was not measured, so no "
-                               "repeat count is estimated")
+        out["repeats_note"] = SEVERAL_TRIES if v["repeats"] > 1 else (
+            "one run per case: run-to-run noise was not measured, so no repeat count is estimated")
     out["summary"] = "estimated under stated assumptions: " + said
     return out
 
@@ -642,11 +771,26 @@ def next_step(ev: Evidence, v: dict) -> str:
                   "runs. Fix the flaky cases first"
                   + (f" ({', '.join(flaky)})" if flaky else "")
                   + ", or run more repeats; adding cases will not settle it.")
+    elif v.get("quality") == "unproven_in_critical_segment":
+        named = [s["segment"] for s in v["segments"] if s.get("critical") and not s["holds"]]
+        reason = (f"Add cases to {', '.join(named)}, then run it again. Until then, there is no "
+                  "evidence either way on it.")
+    elif ev.by_rate:
+        reason = ("Read the cases that pass less often now, named in worse_cases. Then add cases and run "
+                  "it again; more tries of the same cases settle less.")
     else:
         st = v["settle"]
         need = next((x for x in (st["cases_to_hold"], st["cases_to_show_worse"]) if x), None)
-        reason = (f"Add about {max(need - st['cases_now'], 1)} more cases, then run it again. "
-                  "Until then, there is no evidence either way." if need and "groups_needed" not in st else
+        more = max(need - st["cases_now"], 0 if ev.group_of else 1) if need else 0
+        # the size that would show it got worse is not the size that shows it holds (2026-12-31)
+        reason = ("There are enough cases by their number, but the ones in a group rise and fall "
+                  "together: add cases from new groups, then run it again. Until then, there is no "
+                  "evidence either way." if need and not more and "groups_needed" not in st else
+                  (f"Add about {more} more case{'s' * (more != 1)}, then run it again. "
+                   if st["cases_to_hold"] else
+                   f"If the rest go like these, about {more} more case{'s' * (more != 1)} would show it "
+                   "got worse. ")
+                  + "Until then, there is no evidence either way." if need and "groups_needed" not in st else
                   f"Add cases from at least {st['groups_needed'] - st['groups_now']} more groups, then run it "
                   f"again: these {st['cases_now']} cases come from {st['groups_now']}, and cases from one "
                   "group count once. Until then, there is no evidence either way." if need else
@@ -779,11 +923,12 @@ def apply_judge(v: dict, terms: Optional[dict]) -> dict:
 _STRICT = ("do_not_ship", "not_enough_evidence", "ship_if_worth_the_cost", "ship")
 
 
-def _score(pairs: list) -> dict:
-    n = len(pairs)
+def _score(pairs: list, rate: dict) -> dict:
+    """``rate``: each case's pass rates where it was tried more than once, so a fall shows."""
+    n, gap = len(pairs), sum(c - b for b, c in (rate.get(k, (b, c)) for k, b, c in pairs))
     b, c = int(sum(x for _, x, _ in pairs)), int(sum(x for _, _, x in pairs))
     return {"cases": n, "baseline_passed": b, "candidate_passed": c,
-            "change_points": round(100 * (c - b) / n, 1) if n else None}
+            "change_points": round(100 * gap / n, 1) if n else None}
 
 
 def _fresh_decides(ev: Evidence) -> dict:
@@ -807,7 +952,8 @@ def _fresh_decides(ev: Evidence) -> dict:
     v = decide(replace(ev, tuned_on=(), pairs=new, cost=cost, set_aside=tuple(p[0] for p in seen),
                        runs={c: r for c, r in ev.runs.items() if str(c) not in tuned},
                        unanswered=[u for u in ev.unanswered if str(u[0]) not in tuned]))
-    a, b = _score(seen), _score(new)
+    rate = {c: (x, y) for c, x, y in rates_of(ev)[0]}
+    a, b = _score(seen, rate), _score(new, rate)
     line = " ".join(f"{who} {s['cases']} case(s) it {did}: {s['change_points']:+g} points."
                     for who, did, s in (("On the", "was tuned on", a), ("On the", "never saw", b))
                     if s["cases"])
@@ -831,6 +977,15 @@ def decide(ev: Evidence) -> dict:
     """The verdict on ``ev``. Pure: it reads nothing else and nothing edits its answer."""
     if ev.tuned_on:
         return _fresh_decides(ev)
+    known, best, worst, skipped = rates_of(ev)
+    strict = _decide(ev, fallen(best))
+    if not known:
+        return strict
+    return _stricter(strict, _by_rate(ev, known, best, worst, skipped), known, skipped)
+
+
+def _decide(ev: Evidence, fell: frozenset) -> dict:
+    """One reading of the evidence. ``fell``: see :func:`fallen`."""
     n = len(ev.pairs)
     k = max(1, int(ev.candidates_tried))
     early = ev.stopped_early
@@ -877,7 +1032,8 @@ def decide(ev: Evidence) -> dict:
             v["why"] = (f"the pass rate holds but no gain is proven ({line}), and the candidate "
                         f"{ev.added_layer}: an added layer that is not cheaper is worth shipping "
                         "only on a proven gain")
-    repeats = max((len(x) for s in ev.runs.values() for x in s.values()), default=1)
+    repeats = max((sum(not isinstance(x, str) for x in got)
+                   for s in (ev.runs or ev.tries).values() for got in s.values()), default=1) or 1
     v["repeats"] = repeats
     rr = stats.rerun_variance(ev.runs, (c for c, _, _ in ev.pairs)) if ev.runs else None
     if rr:  # only with repeated runs: a single-run verdict carries no such field
@@ -890,13 +1046,14 @@ def decide(ev: Evidence) -> dict:
                                         lambda ps, kk: bound(ps, kk * looks), k, complete,
                                         ev.critical, ev.floor,
                                         [str(u[0]) for u in ev.unanswered]
-                                        if ev.unanswered and not ev.stopped else None))
+                                        if ev.unanswered and not ev.stopped else None,
+                                        ev.by_rate))
     v = apply_extras(v, early, k, reliability_terms(ev.runs, repeats),
                      weighted_terms(ev.pairs, ev.weight_of or {}, ev.weight_covers))
     if ev.rules is not None:
         v = rules_mod.apply(v, rules_mod.terms(ev.rules, ev.pairs, ev.rule_fails,
-                                               ev.group_of, ev.measures, k, ev.set_aside))
-    v = apply_critical(v, critical_terms(ev.pairs, ev.critical_cases))
+                                               ev.group_of, ev.measures, k, ev.set_aside, fell))
+    v = apply_critical(v, critical_terms(ev.pairs, ev.critical_cases, fell))
     v = apply_preflight(v, ev.preflight, ev.refused)
     from margin_referee import scoring
     v = apply_judge(v, judge_terms(model_judge=ev.scored_by == scoring.MODEL_JUDGE,

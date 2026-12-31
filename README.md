@@ -134,7 +134,9 @@ guarantee for the strict all-runs-pass statistic.
   cannot manufacture a loss. It never stops early for ship; `stopped_early` says when it stopped,
   and `--no-early-stop` runs every case. (Borrowed from VERDICT, `verdict-gate`.)
 - **Reliability, with `--repeats 3`** (1 to 5). Each case runs that many times per side and passes
-  only if every run passed (pass^k); the paired test reads that strict result. `reliability` gives
+  only if every run passed (pass^k). The paired test reads that strict result, and a second one
+  reads each case's pass rate over its runs; the stricter answer stands (`every_try`). Without the
+  second, a case that already failed one run could fail all the others unseen. `reliability` gives
   pass@1 and pass^k per side, the cases that flipped between runs, and an estimate of the repeats
   needed to see a 1-point gap. Spend scales with the repeats.
 - **Traffic weights.** Give a case a `weight` (or `metadata.weight`: its share of traffic, or a
@@ -1012,7 +1014,8 @@ If the candidate fails a critical case the baseline passed, the verdict is `do_n
 got worse) whatever its overall pass rate, and `why` names the case: `1 critical case newly fails:
 refund-1`. The verdict carries a `critical_cases` block either way. Only the literal `true` counts;
 the referee never infers which cases are critical. A critical case both sides fail blocks nothing,
-because the change did not cause it. `replay --cases-out` keeps the marking in
+because the change did not cause it. Where cases were run more than once, one that passed at least
+half of its runs before and fails most of them now blocks too. `replay --cases-out` keeps the marking in
 `metadata.critical`, so `check` on that file gives the same answer. This is separate from
 `--critical SEGMENT`, which asks a whole segment to be proven to hold.
 
@@ -1751,6 +1754,38 @@ LangSmith Managed Agents evals are Harbor tasks, and `harbor run` writes their j
 `.mda/evals/jobs`. Run the same tasks before and after a change to the agent (instructions, a
 skill, the model, or memory after a night of dreaming), then point `check` at the two job folders
 the same way. Read against Harbor 0.21.0, the version `mda evals` pins.
+
+## Judging Stream simulation runs
+
+Ran your GetStream agents simulations before and after a change? Save each side and `check` judges
+them. Save from the single-run call: the list call leaves the conversations out. Your key comes
+from the environment, with a server JWT signed with its secret (`acceleration/docs/auth.md` in their
+repository); `STREAM_AGENTS_URL` is the address your agents API runs at:
+
+```
+curl -sS "$STREAM_AGENTS_URL/v1/agents/simulation-runs/$BEFORE_RUN?api_key=$STREAM_API_KEY" -H "Authorization: Bearer $STREAM_JWT" > before.json
+curl -sS "$STREAM_AGENTS_URL/v1/agents/simulation-runs/$AFTER_RUN?api_key=$STREAM_API_KEY" -H "Authorization: Bearer $STREAM_JWT" > after.json
+margin-referee check before.json after.json --source stream --judge-tpr 0.95 --judge-tnr 0.93
+```
+
+For more than one simulation, put a side's runs in one file, as JSON lines or a JSON list. The two
+judge numbers are yours to measure, on conversations you labelled: a model gives the ruling, so
+without them the answer is never "holds up".
+
+- A case is one simulation. How often its conversations pass is compared, and every simulation
+  weighs the same however many it has, so "holds up" needs about 100 simulations.
+- With `variations` above 1, all wordings but the first are written anew in every run, so one
+  wording is never compared with another.
+- A conversation with no ruling, or one an error stopped, has no answer: not a pass, not a fail. So
+  has a conversation the other side ran and this one lacks. "Holds up" must be true even if they
+  had all failed, and "got worse" even if they had all passed.
+- A changed assertion, scenario, mode or judge leaves that simulation unanswered. A run does not
+  record `max_turns`, the model that plays the caller, or which model a route such as `llm-judge`
+  led to that day: keep those the same yourself.
+- The files do not say which version of the agent ran. You have to know which file is which.
+
+There is no `--scorer`, and no saving is claimed. The reader follows their public source; no file
+from a real account has been read.
 
 ## Test tasks from your own merged changes: `tasks`
 

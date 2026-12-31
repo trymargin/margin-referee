@@ -175,7 +175,7 @@ def side(path: str, scorer: str, a, given: Optional[float], notes: Optional[list
     if any("%" in r[col] for r in rows) and any(n is not None and n > 1 for n, _ in got):
         raise ValueError(f'{path}: "{col}" holds both percentages and plain numbers above 1, so one pass mark cannot fit both')
     if again := len(rows) - len({r[one or asked] for r in rows}):
-        notes.append(f"{path}: {again} rows repeat a case; its worst result counts")
+        notes.append(f"{path}: {again} rows repeat a case; it passes only if every one passed, and each one counts too")
     if turns and not way:
         raise ValueError(f'{path}: in "{col}", does yes, 1 or a high number mean the case passed? Add --higher-is-better if it does, '
                          "or --lower-is-better if it is bad news")

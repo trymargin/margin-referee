@@ -68,6 +68,18 @@
         },
         "segments": {"type": "array"},
         "worseCases": {"type": "array"},
+        "everyTry": {
+          "type": "object",
+          "required": ["baselinePassRate", "candidatePassRate", "casesPassingLessOften", "casesPassingMoreOften", "triesWithoutAnswer", "decided"],
+          "properties": {
+            "baselinePassRate": {"type": "number", "minimum": 0, "maximum": 1},
+            "candidatePassRate": {"type": "number", "minimum": 0, "maximum": 1},
+            "casesPassingLessOften": {"type": "integer", "minimum": 0},
+            "casesPassingMoreOften": {"type": "integer", "minimum": 0},
+            "triesWithoutAnswer": {"type": "integer", "minimum": 0},
+            "decided": {"type": "boolean"}
+          }
+        },
         "tunedOn": {
           "type": "object",
           "description": "present only when the team marked cases the change was tuned on: how many, how the pass rate moved on them, how many cases the change never saw, and which set decided",

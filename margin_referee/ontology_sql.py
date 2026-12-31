@@ -190,7 +190,7 @@ def compare(run_dir: str, *, baseline_arm: str = "control", candidate_arm: str =
     unanswered: list = []
     used = {s: {"in": 0.0, "out": 0.0, "cached": 0.0, "split": True, "floor": False,
                 "models": set()} for s in arms}
-    counted = True
+    counted, tries = True, {}
     for k in sorted(set().union(*(a["rows"].keys() | a["dispatched"] for a in arms.values()))):
         score, why = {}, None
         for side, a in arms.items():
@@ -205,6 +205,7 @@ def compare(run_dir: str, *, baseline_arm: str = "control", candidate_arm: str =
                 why = (side, bad[0])
                 break
             score[side] = min(s for s, _ in results)
+            tries.setdefault(k, {})[side] = [s for s, _ in results]
         if why:
             unanswered.append((k, *why))
             continue
@@ -254,7 +255,7 @@ def compare(run_dir: str, *, baseline_arm: str = "control", candidate_arm: str =
         layer = ("arm " + (f"uses {ratio}x the tokens per question" if ratio is not None
                            else "has no token counts in these files"))
     seg = _segment([a["rows"] for a in arms.values()], segment_by)
-    v = decide(Evidence(pairs=pairs, unanswered=unanswered, cost=cost, candidates_tried=candidates,
+    v = decide(Evidence(pairs=pairs, unanswered=unanswered, tries=tries, cost=cost, candidates_tried=candidates,
                         cost_missing="not_recorded",
                         cost_missing_why="these files carry no price",
                         seg_of=seg["of"], critical=tuple(critical), added_layer=layer))

@@ -1,5 +1,17 @@
 [
  {
+  "version": "0.1.92",
+  "date": "2026-12-31",
+  "adds": [
+   "every_try in the verdict, everyTry in a receipt",
+   "check --source stream"
+  ],
+  "changes": "When a case was run more than once, every command that gives a verdict (`check`, `replay`, `hurdle`, `ontology-sql`) also holds how often each case passes to the bar, and the stricter of the two answers stands, with its own reasons. The verdict prints both rates and how many tries had no answer. Tries with no answer cannot decide it: \"holds up\" must be true even if they had all failed, \"got worse\" even if they had all passed. A critical or must-pass case that passed at least half of its tries before and less than half now stops the change. `more` refuses files where cases were run more than once. `check --source stream` reads GetStream agents simulation runs, saved from GET /v1/agents/simulation-runs/{id}; a single saved run is recognized without --source. The advice after a too-close-to-call answer says whether more cases would show the change holds or that it got worse, and no longer asks for one more case when the cases move together in groups.",
+  "old_verdict_can_change": true,
+  "why": "If the same case is in your files more than once (repeats, trials, epochs, `--repeats`), judge them again, and any signed receipt made from them. A case counted as passed only when every run passed, so one that had already failed a run could fail all the others and nothing showed: on 240 cases of ten runs each, half of them going from 9 of 10 passed to 1 of 10, the answer was \"holds up\" with 0 lost while cases went from passing 95% of the time to 55%. An old \"holds up\" can become \"too close to call\" or \"got worse\"; no answer gets better. With one run per case no answer changes. (Found by our own review; no user reported it.)",
+  "breaks": null
+ },
+ {
   "version": "0.1.91",
   "date": "2026-12-31",
   "adds": [],

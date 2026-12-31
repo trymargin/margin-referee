@@ -41,6 +41,10 @@ def plain(v: dict) -> str:
     jobs = v.get("segments") or []
     bad = [s for s in jobs if s.get("worse")]
     cases = [worded(str(c)) for c in v.get("worse_cases") or []]
+    each = v.get("every_try") or {}
+    def now_(by_rate):
+        return "pass less often now" if by_rate else "passed before and fail now"
+    now = now_(each.get("decided"))
     lost, won, n = v.get("lost") or 0, v.get("won") or 0, v.get("cases") or 0
     out, broken = [], (v.get("rules") or {}).get("vetoed_by")
     allows = abs((v.get("quality_gap") or {}).get("bar_allows_points") or 0)
@@ -57,24 +61,26 @@ def plain(v: dict) -> str:
             p = luck(s["lost"], s["won"], (len(jobs) or 1) * max(1, v.get("candidates_tried") or 1))
             # a must-pass case can stop a release over one loss, and cases that belong together are
             # fewer chances than they look: then no odds are claimed
-            independent = "group" not in (v.get("basis") or "") and not v.get("judge") and not v.get("judge_false_pass_rate")
+            independent = "group" not in (v.get("basis") or "") and not v.get("judge") and not v.get("judge_false_pass_rate") and not each
             sure = f" Luck alone does that {odds(p)}." if p <= 0.05 and independent else ""
-            out.append(f"{name}{s['lost']} of {count(s['cases'], 'case')} passed before and fail now{back}.{sure}")
+            out.append(f"{name}{s['lost']} of {count(s['cases'], 'case')} {now_(s.get('by_rate', each.get('decided') and s['segment'] is None))}{back}.{sure}")
     elif v["answer"].startswith("holds up"):
         out.append(f"NOT WORSE by more than the {allows:.3g} points your bar allows, as far as these cases can show.")
-        out.append(f"{count(n, 'case')}: {lost} passed before and fail now, {won} the other way.")
+        out.append(f"{count(n, 'case')}: {lost} {now}, {won} the other way.")
     else:
         out.append("CANNOT SAY. This is not a pass.")
-        out.append(f"{count(n, 'case')}: {lost} passed before and fail now, {won} the other way. "
+        out.append(f"{count(n, 'case')}: {lost} {now}, {won} the other way. "
                    "That can be luck, or a small loss.")
+    if each:
+        out.append(f"Over every try, cases passed {each['baseline_pass_rate']:.1%} of the time before and {each['candidate_pass_rate']:.1%} after.")
     if cases:
         out.append(f"Look at: {some(cases)}.")
     if bad:
         rest = [s for s in jobs if not s.get("worse")]
         if rest:
             out.append("Not shown to be worse, which is not the same as fine: "
-                       + ", ".join(f"{s['segment']} ({s['lost']} lost of {s['cases']})" for s in rest) + ".")
-    if v["answer"] != "got worse" and cases:
+                       + ", ".join(f"{s['segment']} ({s['lost']} {'pass less often' if s.get('by_rate') else 'lost'} of {s['cases']})" for s in rest) + ".")
+    if v["answer"] != "got worse" and cases and not each:  # tried more than once, luck shows
         out.append("If the job and its check always answer the same for the same input, each of those is a real "
                    "mistake the new version makes, not luck: fix it, or write down why it is fine.")
     if v.get("unanswered"):

@@ -63,7 +63,10 @@ def decide_three_ways(ev: Evidence, flagged: list, keys) -> dict:
     hit = _resolve(flagged, keys)
     cases = {c for c, _ in hit}
     failed = replace(ev, pairs=[(c, 0.0 if (c, "baseline") in hit else b,
-                                 0.0 if (c, "candidate") in hit else x) for c, b, x in ev.pairs])
+                                 0.0 if (c, "candidate") in hit else x) for c, b, x in ev.pairs],
+                     tries={c: {s: [0.0] * len(got) if (c, s) in hit else got
+                                for s, got in t.items()}
+                            for c, t in (ev.tries or ev.runs).items()})
     left = replace(ev, pairs=[p for p in ev.pairs if p[0] not in cases],
                    unanswered=[u for u in ev.unanswered if u[0] not in cases])
     v, as_failed, left_out = decide(ev), decide(failed), decide(left)
