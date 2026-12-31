@@ -1,4 +1,5 @@
 """A spreadsheet in ``check``: read as a person means it, or stopped with the option to add. Never a guess."""
+from argparse import Namespace
 import json
 
 import pytest
@@ -180,3 +181,69 @@ def test_a_group_that_blocks_is_shown_and_half_labelled_cases_are_said(tmp_path,
     assert "By group: edited 20 lost, 0 fixed of 40 (PROVEN WORSE)" in out and "160 cases have no group. Give" in out
     out = said(rest="other")
     assert "other 0 lost, 0 fixed of 160" in out and "no group" not in out
+
+
+def test_a_case_that_starts_with_a_totals_word_is_kept():
+    ids = lambda text: [r["id"] for r in sheet.rows_of(text)[0]]  # noqa: E731
+    for name in ("sum-01", "sum_1", "mean 3", "total-refund", "sum of two numbers", "sum of numbers v1", "overall flow", "sum.1", "sum/1", "mean:x",
+                 "total#1", "sum (case 1)", "average of averages"):
+        for score in ("0", "1", "fail", "pass", "0.8", "Green", "4"):
+            assert ids(f"id,passed\na,1\n{name},{score}\n") == ["a", name], (name, score)
+    for name in ("sum", "mean", "Overall", "average"):   # a calculator's own test names, and a blank result
+        for score in ("0", "1", "pass", "FALSE", ""):
+            assert ids(f"id,passed\na,1\n{name},{score}\n") == ["a", name], (name, score)
+
+
+def test_a_sheets_own_totals_are_left_out_and_said():
+    for last in ("Total,41/50", "TOTAL:,41", "Average,0.82", "Sum,3", "Grand total:,3", "Overall score,82%", "Total passed: 41,", "Totals (n=50),41",
+                 ",Total 41/50", "Average pass rate,0.9", "Total 41/50,", "Gesamt,41"):
+        said = []
+        got = sheet.rows_of(f"id,passed\na,1\nb,0\n{last}\n", "s.csv", said)[0]
+        assert [r["id"] for r in got] == ["a", "b"], last
+        assert len(said) == 1, last
+    said = []
+    assert len(sheet.rows_of("id,passed\na,1\nTotal,41/50\nAverage,82%\n", "s.csv", said)[0]) == 1 and said == ["Total", "Average"]
+
+
+def test_the_same_footer_in_both_files_is_never_a_case_in_one(tmp_path, capsys):
+    """A sheet's =SUM and =AVERAGE: where every case passed, "Average" is 1, which looks like a pass."""
+    def go(lost, foot, name="id"):
+        paths = []
+        for n in (0, lost):
+            p = tmp_path / f"{n}-{len(paths)}.csv"
+            rows = [f"c{i},{int(i >= n)}" for i in range(300)]
+            p.write_text("\n".join([f"{name},passed", *rows, *[f(300 - n) for f in foot]]))
+            paths.append(str(p))
+        code = cli.main(["check", *paths, "--scorer", "passed", "--short"])
+        return code, capsys.readouterr()
+    average, total = (lambda k: f"Average,{round(k / 300, 4) if k < 300 else 1}"), (lambda k: f"Total,{k}")
+    for foot in ([average], [total, average], [total], [average, total]):
+        for name in ("id", "question", "prompt"):
+            assert [go(n, foot, name)[0] for n in (2, 0, 40)] == [0, 0, 1], (foot, name)
+    assert "a total in the other file" in "".join(go(2, [average])[1])
+    calculator = [lambda k: "sum,1", lambda k: f"mean,{int(k == 300)}"]   # its own test names, one of them lost
+    assert "302 cases: 0 passed before" in go(0, calculator)[1].out
+    assert "2 passed before and fail now" in (out := go(1, calculator)[1].out) or "2 of 302" in out   # c0 and "mean"
+
+
+def test_a_line_without_the_id_or_question_every_case_has_is_a_footer():
+    for head, case, foot in (("id,question,passed", "c{0},q{0},1", ",Average,1"), ("question,id,passed", "q{0},c{0},1", "Average,,1"),
+                             ("id,question,passed", "c{0},q{0},1", "Total,,1"), ("id,question,passed", "c{0},q{0},1", "Overall,,pass")):
+        rows = [head, *[case.format(i) for i in range(4)], foot]
+        left = []
+        assert len(sheet.rows_of("\n".join(rows), "s", left)[0]) == 4 and len(left) == 1, foot
+    left = []   # a case called "mean" with its question, and one with an empty result
+    text = "id,question,passed\na,q1,1\nmean,q2,1\nsum,q3,\n"
+    assert len(sheet.rows_of(text, "s", left)[0]) == 3 and not left
+
+
+def test_a_row_number_still_names_the_case_and_the_id_column_is_mentioned(tmp_path):
+    p = tmp_path / "s.csv"
+    p.write_text("row,id,passed\n1,b,1\n2,a,0\n")
+    a = Namespace(id_column=None, higher_is_better=False, lower_is_better=False, pass_words="", fail_words="")
+    said = []
+    got, _ = sheet.side(str(p), "passed", a, None, said)
+    assert [e["id"] for e in got] == ["1", "2"] and any("--id-column id" in x for x in said)
+    p.write_text("test,id,passed\nx,b,1\ny,a,0\n")
+    said = []
+    assert [e["id"] for e in sheet.side(str(p), "passed", a, None, said)[0]] == ["x", "y"] and not said

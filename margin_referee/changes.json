@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.1.90",
+  "date": "2026-12-31",
+  "adds": [],
+  "changes": "`check` on a CSV or TSV leaves out the rows at the end only when they are plainly the sheet's own totals (\"Total, 41/50\"), and says which. Before, any row at the end whose name starts with such a word was left out in silence: \"sum-01\", \"mean 3\", \"sum of two numbers\". It also says when cases are matched by a row number although the sheet has an \"id\" column.",
+  "old_verdict_can_change": true,
+  "why": "If you run `check` on CSV or TSV files whose LAST rows are cases with names that start with total, sum, average, avg, mean, overall (or gesamt, summe, suma, razem, promedio): most of them were left out and are now counted, so \"not worse\" can become \"worse\". One is still left out, and named, when its whole name is a totals phrase (\"average score\") and its score is not a plain pass, fail, 0 or 1, or when it leaves the id or the question blank where every case has one. The other way round, a real totals line that reads as a plain 0, 1, pass or fail, or is worded unusually, can now count as one more case or stop with a question. (Found by our own review; no user reported it.)",
+  "breaks": null
+ },
+ {
   "version": "0.1.89",
   "date": "2026-12-31",
   "adds": [
