@@ -1,5 +1,18 @@
 [
  {
+  "version": "0.1.89",
+  "date": "2026-12-31",
+  "adds": [
+   "controls --all-ways",
+   "accepted: review_seconds and help_minutes in the log",
+   "fields"
+  ],
+  "changes": "`controls` can check that a grader met all six kinds of answer: right, right another way, wrong, a shortcut, a side change and missing evidence. `--all-ways` exits 2 until all six were tried. Without the new options its exit code is what it was; the text and the JSON say when only one right answer was tried for a case. `accepted` shows how long people took: write `review_seconds` for each answer and `help_minutes` for your own side's time. Time you do not write is said to be missing, never 0. New `fields` compares two document readers with the right answers, value by value: right, wrong, missing or made up, and names each document that got worse.",
+  "old_verdict_can_change": false,
+  "why": null,
+  "breaks": "A log for `accepted` that already carries a `review_seconds` or `help_minutes` that is not a number of 0 or more is refused (exit 2); it was ignored before."
+ },
+ {
   "version": "0.1.88",
   "date": "2026-12-30",
   "adds": [],

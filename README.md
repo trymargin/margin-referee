@@ -464,6 +464,13 @@ margin-referee controls --must-pass reference.jsonl --must-fail unchanged.jsonl 
 Exit 0 every control held, 1 a case fails a correct answer or passes a wrong one, 2 no
 known-correct or no known-wrong answer could be graded (both are needed to show anything). With `--cases`, it also lists cases no wrong answer was tried on.
 
+A grader should meet six kinds of answer before it decides anything. `--all-ways` exits 2 until all six
+were tried: right (`--must-pass`), the same answer another way (`--another-way`), wrong (`--must-fail`),
+a shortcut such as an empty answer or "done" with nothing done (`--shortcut`), a right answer that also
+changed something it must not (`--side-change`), and a run whose evidence was missing (`--no-evidence`),
+which must come back as an error and never as a pass or a fail. The guide for agents: `margin-referee
+skill grader`.
+
 ## Can your grader fail? `break`
 
 A grader can report every case right and never have looked at the price. `break` takes saved
@@ -2104,8 +2111,47 @@ A person changed or rejected 2 of the 4 they read (50%; going by these, the usua
 It counts one customer at a time (`--shop`). Put the whole cost on one line of an
 answer, or its share on every line. A decision undone and made again is two lines with one `id`: the
 newest counts. When a cost is missing, the figure is a floor
-and says `at least`. Few changes do not prove good answers: people miss mistakes in work they only
+and says `at least`.
+
+To see people's time too, add `review_seconds` (how long a person looked at this answer) and
+`help_minutes` (what your own side spent fixing or explaining it):
+
+```
+Reading usually took 30 seconds an answer, 2.5 minutes in all, for the 3 of 4 with a time.
+Your side spent 12 minutes helping, written down for 1 of 4 answers.
+```
+
+If ten answers share a page, split the page's time between them. Writing the whole time on each counts
+it ten times, and this tool cannot see that. Leave out time nobody was there. A time you do not have is
+said to be missing, never counted as 0, and minutes are not turned into money.
+Few changes do not prove good answers: people miss mistakes in work they only
 approve. Exit 0 when the numbers were made, 2 when they could not be.
+
+## Which document reader is better, and on which bill? `fields`
+
+An average over documents hides the one bill whose total is wrong. `fields` compares what a reader
+returned with the right answers, value by value, and names the documents that got worse. It works with
+any reader: put one JSON file for each document in a folder, or one line for each in a file.
+
+```
+margin-referee fields truth/ old/ new/
+
+Before: 1 of 1 documents fully right. Values: 6 right, 0 wrong, 0 missing, 0 made up.
+Now: 0 of 1 documents fully right. Values: 1 right, 2 wrong, 2 missing, 1 made up.
+  Wrong and nobody warned: b1.
+was right, now wrong: b1 total: should be 41.5, is 45.1
+was right, now made up: b1 due: should be null, is "2027-01-01"
+```
+
+`41.5` and `"41.50"` are the same value, and so are `1200` and `"1,200"`; `"007"` and `7` are not, nor are
+`"$5"` or `"(5)"` and their numbers. A comma is never read as a decimal point. Capitals count. A row the right
+list does not have is made up; a field name the right answers do not use is counted and not judged. If your reader asks for a
+person when it is unsure, use the file of lines and write `"flagged": true`: a mistake it flagged is counted
+apart from one nobody was warned about. The verdict and exit code are those of `check`, on documents fully
+right or not; `--strict` also exits 1 when any value was right and no longer is.
+
+Items in a list are paired by position, so one row left out makes the rows after it wrong too. Anything in a
+folder that is not a .json file is named and not judged. Exit 2 when a document was not read, 3 for a file it could not use. Nothing leaves your machine.
 
 ## Can a new version change an answer you already had? `changes`
 

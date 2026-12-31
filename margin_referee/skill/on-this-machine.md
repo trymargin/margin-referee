@@ -22,6 +22,7 @@ Unless an entry says otherwise, a command is free, sends nothing, changes nothin
 | `job` | Which mistakes would go through our whole job with nobody told? |
 | `retiring` | Is a model we run being switched off, or already answered by a different one? |
 | `accepted` | What does one answer cost that a person really took, and how often do they change it? |
+| `fields` | Which of two document readers is better, and which bill did the new one break? |
 | `more` | We are trying a cheaper model on one job. Should we pay for the next batch of cases? |
 | `forecast` | Is this comparison worth paying for, or will it end too close to call? |
 | `strategy` | Which model or effort level should do this job, and should a cheaper one try first? |
@@ -252,7 +253,7 @@ margin-referee controls --must-pass right.jsonl --must-fail wrong.jsonl   # exit
 {"id": "refund-1", "pass": true}
 ```
 
-Also: `--cases`, `--scorer`, `--threshold`, `--run-suffix`, `--json`
+Also: `--another-way`, `--shortcut`, `--side-change`, `--no-evidence`, `--all-ways`, `--cases`, `--scorer`, `--threshold`, `--run-suffix`, `--json`
 
 ## margin-referee break
 
@@ -351,6 +352,38 @@ margin-referee accepted decisions.jsonl   # exits 0 on the files below
 ```
 
 Also: `--shop`, `--json`
+
+## margin-referee fields
+
+**Which of two document readers is better, and which bill did the new one break?** When a model, prompt or service that reads documents changes, and before you trust a new reader. It needs the right answers for some documents.
+
+Exit: 0 holds up, or one reader read everything · 1 got worse · 2 cannot say, or a document was not read · 3 a file it could not use
+
+Read the lost values first: each was right before. Wrong and nobody warned is the worst kind. CANNOT SAY is not a pass: too few documents. A list with one row left out makes the rows after it wrong too.
+
+```sh
+margin-referee fields truth.jsonl old.jsonl new.jsonl   # exits 2 on the files below
+```
+
+`truth.jsonl`
+```
+{"id": "bill-1", "fields": {"total": 41.5, "due": null}}
+{"id": "bill-2", "fields": {"total": 20, "due": "2027-01-09"}}
+```
+
+`old.jsonl`
+```
+{"id": "bill-1", "fields": {"total": 41.5}}
+{"id": "bill-2", "fields": {"total": 2, "due": "2027-01-09"}, "flagged": true}
+```
+
+`new.jsonl`
+```
+{"id": "bill-1", "fields": {"total": 45.1}}
+{"id": "bill-2", "fields": {"total": 20, "due": "2027-01-09"}}
+```
+
+Also: `--strict`, `--show`, `--json`
 
 ## margin-referee more
 

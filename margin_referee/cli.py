@@ -44,7 +44,7 @@ import pathlib
 import sys
 
 from margin_referee import __version__, cases as cases_mod
-from margin_referee import accepted, more as more_mod, changes, facts, feedback, files, forecast, leak, mistakes_cli, propose, retiring, rework, runs_cli, strategy, tasks
+from margin_referee import accepted, fields, more as more_mod, changes, controls, facts, feedback, files, forecast, leak, mistakes_cli, propose, retiring, rework, runs_cli, strategy, tasks
 from margin_referee.start import checklist, fit_plain as _fit_plain, row_fields as _row_fields
 from margin_referee import decide as decide_mod
 from margin_referee import endpoints, flags, labels, marks, replay, sheet, stats
@@ -856,28 +856,6 @@ def _nokey(a) -> int:
     return 1 if r["moves"] else 2 if r["verdict"] == "not enough evidence" else 0
 
 
-def _controls(a) -> int:
-    """Grade answers whose verdict is known. 0 every control held, 1 a case rejects a correct
-    answer or accepts a wrong one, 2 nothing could be read or graded."""
-    from margin_referee import checkup, controls
-    read = dict(scorer=a.scorer, threshold=a.threshold, run_suffix=a.run_suffix)
-    try:
-        good = [r for f in a.must_pass or []
-                for r in checkup.read_results(files.text(f), **read)]
-        bad = [r for f in a.must_fail or []
-               for r in checkup.read_results(files.text(f), **read)]
-        ids = ([c.id for c in cases_mod.parse(files.text(a.cases)).cases]
-               if a.cases else None)
-    except (OSError, UnicodeDecodeError) as e:
-        print(f"controls could not read a file: {e}", file=sys.stderr)
-        return 2
-    r = controls.report(good, bad, ids)
-    print(json.dumps(r, indent=1) if a.json else controls.plain(r))
-    if r["rejects_a_correct_answer"] or r["accepts_a_wrong_answer"]:
-        return 1
-    return 0 if r["holds"] else 2
-
-
 def _labels(csv_text):
     """``"a, b,"`` -> ``{"a", "b"}``; None when nothing is named (a trailing comma is not a label)."""
     return {v.strip() for v in (csv_text or "").split(",") if v.strip()} or None
@@ -1337,24 +1315,10 @@ def main(argv=None) -> int:
                         "how often it flips between runs of the same system")
     n.add_argument("--splits", type=int, default=20, help="how many halvings (default 20)")
     n.add_argument("--json", action="store_true", help="print the whole report as JSON")
-    cn = sub.add_parser("controls", help="can the cases tell right from wrong? grades answers "
-                        "whose verdict you already know: correct ones must pass, the unchanged "
-                        "output and plausible wrong ones must fail (free, runs nothing)",
-                        epilog="exit codes: 0 every control held, 1 a case fails a correct "
-                               "answer or passes a wrong one, 2 no known-correct or no known-wrong answer could be graded")
-    cn.add_argument("--must-pass", action="append", metavar="FILE",
-                    help="scored results of known-correct answers (repeatable)")
-    cn.add_argument("--must-fail", action="append", metavar="FILE",
-                    help="scored results of known-wrong answers, such as the unchanged output "
-                         "or a plausible wrong fix (repeatable)")
-    cn.add_argument("--cases", help="the case file: lists cases no wrong answer was tried on")
-    cn.add_argument("--scorer")
-    cn.add_argument("--threshold", type=float, default=1.0)
-    cn.add_argument("--run-suffix", metavar="SEP")
-    cn.add_argument("--json", action="store_true", help="print the whole report as JSON")
+    controls.add_command(sub)
     mistakes_cli.add_commands(sub)
     retiring.add_command(sub)
-    for more in (accepted, more_mod, forecast, strategy, propose, facts, feedback, tasks, rework, changes):
+    for more in (accepted, fields, more_mod, forecast, strategy, propose, facts, feedback, tasks, rework, changes):
         more.add_command(sub)
     nk = sub.add_parser("nokey", help="is your model judge guessing the answer key? grades the same "
                         "answers with and without a line saying there is none (three judge calls "
@@ -1441,7 +1405,8 @@ def main(argv=None) -> int:
                             "a DSSE envelope, assuranceLevel self-run)")
     sk = sub.add_parser("skill", help="instructions for an agent that runs a company (free, offline)",
                         epilog="exit codes: 0 printed or written, 2 the folder could not be written")
-    sk.add_argument("page", nargs="?", choices=["on-this-machine", "our-margin-page", "tester", "with-an-account"])
+    sk.add_argument("page", nargs="?", choices=sorted(  # every page there is: two were once unreachable by name
+        f.stem for f in pathlib.Path(__file__).with_name("skill").glob("*.md") if f.stem != "SKILL"))
     sk.add_argument("--write", metavar="FOLDER",
                     help="write SKILL.md and its reference files here instead of printing SKILL.md, "
                          "replacing older copies (Claude Code: .claude/skills/margin)")
@@ -1470,7 +1435,7 @@ def main(argv=None) -> int:
     try:
         return {"start": _start, "skill": _skill, "suggest": _suggest, "retiring": retiring.main, "forecast": forecast.main, "strategy": strategy.main, "propose": propose.main, "facts": facts.main, "feedback": feedback.main, "rework": rework.main, "changes": changes.main, "tasks": tasks.main, "fit": _fit, "audit": _audit, "replay": _replay,
                 "draft-tool-cases": _draft_tool_cases,
-                "check": _check, "judge": _judge, "noise": _noise, "trend": _trend, "leak": leak.main, "runs": runs_cli.runs, "corrections": runs_cli.corrections_, "accepted": accepted.main, "more": more_mod.main, "controls": _controls, "break": mistakes_cli.break_, "job": mistakes_cli.job_, "nokey": _nokey, "hurdle": _hurdle,
+                "check": _check, "judge": _judge, "noise": _noise, "trend": _trend, "leak": leak.main, "runs": runs_cli.runs, "corrections": runs_cli.corrections_, "accepted": accepted.main, "fields": fields.main, "more": more_mod.main, "controls": controls.main, "break": mistakes_cli.break_, "job": mistakes_cli.job_, "nokey": _nokey, "hurdle": _hurdle,
                 "ontology-sql": _ontology_sql, "verify": _verify}[a.cmd](a)
     except SystemExit as exc:
         # A verdict command that refuses its input (a missing metric, duplicate case ids, a bad

@@ -814,9 +814,34 @@
      "help": "scored results of known-correct answers (repeatable)"
     },
     {
+     "name": "--another-way",
+     "required": false,
+     "help": "correct answers said or done another way: must pass (repeatable)"
+    },
+    {
      "name": "--must-fail",
      "required": false,
      "help": "scored results of known-wrong answers, such as the unchanged output or a plausible wrong fix (repeatable)"
+    },
+    {
+     "name": "--shortcut",
+     "required": false,
+     "help": "answers that look for the mark and not the work (empty, the question copied back, 'done' with nothing done): must fail (repeatable)"
+    },
+    {
+     "name": "--side-change",
+     "required": false,
+     "help": "right answers that also changed something they must not: must fail (repeatable)"
+    },
+    {
+     "name": "--no-evidence",
+     "required": false,
+     "help": "runs where what the grader reads was missing or broken: must come back as an error, never as a pass or a fail (repeatable)"
+    },
+    {
+     "name": "--all-ways",
+     "required": false,
+     "help": "exit 2 until all six have been tried"
     },
     {
      "name": "--cases",
@@ -1048,6 +1073,60 @@
      "name": "--shop",
      "required": false,
      "help": "the one customer to count, when the file holds several"
+    },
+    {
+     "name": "--json",
+     "required": false,
+     "help": ""
+    }
+   ]
+  },
+  {
+   "id": "referee.fields",
+   "group": "referee",
+   "name": "fields",
+   "question": "Which of two document readers is better, and which bill did the new one break?",
+   "when": "When a model, prompt or service that reads documents changes, and before you trust a new reader. It needs the right answers for some documents.",
+   "needs": "a file on this machine; no account, no key",
+   "cost": "free",
+   "leaves_the_machine": "nothing",
+   "can_change": "nothing",
+   "who_approves": "you",
+   "reading_it": "Read the lost values first: each was right before. Wrong and nobody warned is the worst kind. CANNOT SAY is not a pass: too few documents. A list with one row left out makes the rows after it wrong too.",
+   "run": "margin-referee fields truth.jsonl old.jsonl new.jsonl",
+   "example_files": {
+    "truth.jsonl": "{\"id\": \"bill-1\", \"fields\": {\"total\": 41.5, \"due\": null}}\n{\"id\": \"bill-2\", \"fields\": {\"total\": 20, \"due\": \"2027-01-09\"}}\n",
+    "old.jsonl": "{\"id\": \"bill-1\", \"fields\": {\"total\": 41.5}}\n{\"id\": \"bill-2\", \"fields\": {\"total\": 2, \"due\": \"2027-01-09\"}, \"flagged\": true}\n",
+    "new.jsonl": "{\"id\": \"bill-1\", \"fields\": {\"total\": 45.1}}\n{\"id\": \"bill-2\", \"fields\": {\"total\": 20, \"due\": \"2027-01-09\"}}\n"
+   },
+   "example_exits": 2,
+   "exit_codes": "0 holds up, or one reader read everything · 1 got worse · 2 cannot say, or a document was not read · 3 a file it could not use",
+   "what": "two document readers against the right answers: every value right, wrong, missing or made up, and which documents got worse (free, no network)",
+   "options": [
+    {
+     "name": "truth",
+     "required": true,
+     "help": "the right answers"
+    },
+    {
+     "name": "reader",
+     "required": true,
+     "help": "what a reader returned; with two, the one you run now"
+    },
+    {
+     "name": "new",
+     "required": false,
+     "help": "what the other reader returned"
+    },
+    {
+     "name": "--strict",
+     "required": false,
+     "help": "exit 1 when any value was right and no longer is, or a silent mistake is new"
+    },
+    {
+     "name": "--show",
+     "required": false,
+     "help": "how many lost values to list (default 20)"
     },
     {
      "name": "--json",
@@ -1957,9 +2036,11 @@
      "required": false,
      "help": "",
      "choices": [
+      "grader",
       "on-this-machine",
       "our-margin-page",
       "tester",
+      "unseen",
       "with-an-account"
      ]
     },

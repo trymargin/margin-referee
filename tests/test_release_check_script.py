@@ -121,3 +121,20 @@ def test_a_job_taken_off_the_list_stops_it_and_says_what_to_do(tmp_path):
     assert code == 2 and "no longer in margin/jobs.jsonl" in err and "delete margin/last-report.json" in err
     (tmp_path / LAST).unlink()
     assert _release(tmp_path)[0] == 0
+
+
+def test_every_page_of_the_guide_opens_by_name(capsys):
+    from margin_referee import cli
+    pages = sorted(p for p in (PKG / "skill").glob("*.md") if p.stem != "SKILL")
+    assert {"grader", "unseen", "tester"} <= {p.stem for p in pages}
+    for p in pages:
+        assert cli.main(["skill", p.stem]) == 0 and capsys.readouterr().out.strip() == p.read_text().strip()
+
+
+def test_the_grader_page_names_the_six_flags_the_command_has():
+    from margin_referee import controls
+    page = (PKG / "skill" / "grader.md").read_text()
+    for flag in ("must-pass", "another-way", "must-fail", "shortcut", "side-change", "no-evidence"):
+        assert f"`--{flag}`" in page
+    assert all(f"| {kind} |" in page for kind in controls.KINDS)
+    assert "`grader.md`" in (PKG / "skill" / "SKILL.md").read_text()

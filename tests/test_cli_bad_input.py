@@ -38,6 +38,7 @@ WORKS = {
     "corrections": {"file": "GOOD", "out": "NEW"},
     "tasks": {"repo": "HERE", "test": "true", "out": "NEW"},
     "more": {"now": "GOOD", "trying": "GOOD", "scorer": "pass"}, "accepted": {"file": "GOOD"},
+    "fields": {"truth": "FIELDS", "reader": "FIELDS", "new": "FIELDS"},
 }
 # What one argument needs beside it, when that differs from the line above.
 WITH = {
@@ -153,10 +154,11 @@ def _crash(main, argv: list):
 def crashes(main, folder) -> tuple[list, set, set]:
     """``(what crashed, the arguments a bad file was opened through, every text argument)``."""
     good = {"GOOD": folder / "good.jsonl", "TOOLS": folder / "tools.json",
-            "FACTS": folder / "facts.jsonl", "MODELS": folder / "models.jsonl",
+            "FACTS": folder / "facts.jsonl", "FIELDS": folder / "fields.jsonl", "MODELS": folder / "models.jsonl",
             "LABELS": folder / "labels.jsonl", "HERE": folder, "NEW": folder / "new"}
     good["GOOD"].write_text(GOOD)
     good["TOOLS"].write_text(TOOLS)
+    good["FIELDS"].write_text(json.dumps({"id": "d1", "fields": {"total": 1}}))
     good["FACTS"].write_text(json.dumps({"id": "m1", "output": "6 pm", "source": "6 pm"}))
     good["MODELS"].write_text(json.dumps(
         {"job": "j", "model": "openai/gpt-4.1", "cases": "good.jsonl", "monthly_usd": 1}))
