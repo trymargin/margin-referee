@@ -112,7 +112,7 @@ https://trymargin.io/pricing#migration-check
 
 **We have test cases and need an outside, signed answer on one change. Can Margin do it?** A reviewer or customer wants evidence from someone who did not build the change.
 
-Needs: a usable set of test cases · Costs: paid offer: $1,000 fixed, within 5 business days · Leaves the machine: the cases, or only ids and scores: https://trymargin.io/security#scores-only · Can change: nothing · Who approves: your owner: it costs money
+Needs: a usable set of test cases · Costs: paid offer: $1,000 fixed, within 5 business days of the day Margin has all your results · Leaves the machine: the cases, or only ids and scores: https://trymargin.io/security#scores-only · Can change: nothing · Who approves: your owner: it costs money
 
 https://trymargin.io/pricing
 

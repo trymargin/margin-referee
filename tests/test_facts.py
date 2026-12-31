@@ -69,8 +69,8 @@ def test_no_copied_value_goes_unmentioned(said, source):
 
 def test_a_long_list_of_strangers_is_listed_quickly():
     mine, theirs = ("\n".join(f"{w}{i}@x{i}.example" for i in range(3000)) for w in ("ann", "robert"))
-    began = time.perf_counter()
-    assert len(facts.copied(mine, theirs)[1]) == 3000 and time.perf_counter() - began < 10
+    began = time.process_time()
+    assert len(facts.copied(mine, theirs)[1]) == 3000 and time.process_time() - began < 10
 
 
 def test_zeros_are_not_every_phone():
@@ -90,9 +90,9 @@ def test_a_source_kept_as_json_text_reads_like_the_object():
 
 @pytest.mark.parametrize("bad", ["a", "a.", "1-", "A-", "a@", "Z9", "-.a", "a@a.", "http://", "A1-", "A100 ", "1 ab ", "1234 ", "a.b/"])
 def test_a_pasted_log_does_not_hang_it(bad):
-    began = time.perf_counter()
+    began = time.process_time()
     facts.copied(bad * (50_000 // len(bad)), bad * (50_000 // len(bad)) + "x")
-    assert time.perf_counter() - began < 5
+    assert time.process_time() - began < 5
 
 
 def test_unread_figures_are_never_called_clean(tmp_path, capsys):

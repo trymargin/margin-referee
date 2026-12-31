@@ -135,8 +135,8 @@ def test_notebooks_docker_files_and_other_encodings_are_read(tmp_path):
 
 def test_a_built_file_on_one_line_takes_no_time(tmp_path):
     long = 'var a={b:"c",d:[1,2,"e"],f:"o1x"};' * 25_000 + 'm({model:"gpt-4o"});'
-    began = time.perf_counter()
-    assert names(tmp_path, long, "min.js") == ["gpt-4o"] and time.perf_counter() - began < 10
+    began = time.process_time()
+    assert names(tmp_path, long, "min.js") == ["gpt-4o"] and time.process_time() - began < 10
 
 
 def test_a_price_list_that_also_makes_a_call_reports_the_call(tmp_path):

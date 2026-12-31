@@ -200,11 +200,11 @@ def test_a_swap_that_says_the_same_thing_is_not_planted(text):
 
 def test_a_long_list_of_numbers_does_not_stall():
     import time
-    start = time.perf_counter()
+    start = time.process_time()
     for text in (", ".join(map(str, range(5000))), " x ".join(["7"] * 5000), "1 and " * 5000 + "2",
                  "7" * 50000, ",".join(["1"] * 25000), "1" + " " * 50000 + "2", "1, " * 20000):
         breaks.broken(text)
-    assert time.perf_counter() - start < 3
+    assert time.process_time() - start < 3
 
 
 @pytest.mark.parametrize("text, want", [

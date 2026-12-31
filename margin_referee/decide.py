@@ -472,8 +472,10 @@ def plan_terms(ev: Evidence, v: dict, k: int, units: int) -> dict:
                 f"at least {floor} groups ({floor - units} more)")
     elif r.holds:
         said = (f"at the observed rates the {n} cases are enough to show it holds at the bar"
-                + ("" if v["decision"] in ("ship", "ship_if_worth_the_cost") else
-                   "; the size is not what is missing (see why)"))
+                if v["decision"] in ("ship", "ship_if_worth_the_cost") else
+                f"at the observed rates the {n} cases taken together are enough to show it holds "
+                "at the bar; the answer depends on more than their number, see the "
+                "reason")
     elif r.worse:
         said = (f"at the observed rates the {n} cases already show it is worse than the bar "
                 "allows; more cases like these will not change that")

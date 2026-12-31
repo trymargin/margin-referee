@@ -69,16 +69,17 @@ def test_an_address_gives_the_host_whose_dates_it_follows(tmp_path):
 
 @pytest.mark.parametrize("name", ["a.yaml", "a.rb", "a.sh", "a.sql"])
 @pytest.mark.parametrize("many", ['gpt-4o "q w e r" ', '"%w[ gpt-4o ', '"gpt-4o" ', "%w[gpt-4o] "])
+# work done, not the clock: a busy machine failed these with nothing slow in the code (2026-12-31)
 def test_many_names_on_one_line_do_not_take_long(tmp_path, name, many):
     (tmp_path / name).write_text("a: " + many * 40_000)
-    start = time.monotonic()
+    start = time.process_time()
     model_names.find(str(tmp_path))
-    assert time.monotonic() - start < 8
+    assert time.process_time() - start < 8
 
 
 @pytest.mark.parametrize("name", ["a.yaml", "a.rb", "a.sh", "a.sql"])
 def test_a_very_long_line_does_not_take_long(tmp_path, name):
     (tmp_path / name).write_text('x: "gpt-4o ' + "a b ' \" %w[ models/ " * 60_000 + '"\n')
-    start = time.monotonic()
+    start = time.process_time()
     model_names.find(str(tmp_path))
-    assert time.monotonic() - start < 8
+    assert time.process_time() - start < 8

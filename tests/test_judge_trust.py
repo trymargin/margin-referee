@@ -97,3 +97,6 @@ def test_a_trusted_judge_and_an_agreeing_second_judge_ship(tmp_path, capsys):
               "--second-scorer", "j2", "--judge-tpr", "0.9", "--judge-tnr", "0.9"])
     v = json.loads(capsys.readouterr().out)
     assert v["decision"] == "ship" and v["second_judge"]["same_decision"] and "next" not in v
+    # the plan line is written before the judge is found trusted: it must not deny the yes
+    said = v["plan"]["summary"]
+    assert "enough to show it holds" in said and "not a yes" not in said and "missing" not in said

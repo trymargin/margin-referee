@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.1.91",
+  "date": "2026-12-31",
+  "adds": [],
+  "changes": "When the cases taken together are enough but something else held the answer back, the plan line says that the answer depends on more than their number and points at the reason. Before, it said \"the size is not what is missing\" even when a part of the cases was too small. Only the wording of that line changed; the numbers and the decisions are the same. The agent guide says when the five business days of the paid first check start.",
+  "old_verdict_can_change": false,
+  "why": null,
+  "breaks": null
+ },
+ {
   "version": "0.1.90",
   "date": "2026-12-31",
   "adds": [],

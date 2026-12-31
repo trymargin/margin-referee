@@ -1169,7 +1169,7 @@
    "estimate": true,
    "repeats": null,
    "repeats_note": "one run per case: run-to-run noise was not measured, so no repeat count is estimated",
-   "summary": "estimated under stated assumptions: at the observed rates the 1000 cases are enough to show it holds at the bar; the size is not what is missing (see why)"
+   "summary": "estimated under stated assumptions: at the observed rates the 1000 cases taken together are enough to show it holds at the bar; the answer depends on more than their number, see the reason"
   },
   "preflight": null,
   "promoted": false,
@@ -2294,7 +2294,7 @@
    "estimate": true,
    "repeats": null,
    "repeats_note": "one run per case: run-to-run noise was not measured, so no repeat count is estimated",
-   "summary": "estimated under stated assumptions: at the observed rates the 250 cases are enough to show it holds at the bar; the size is not what is missing (see why)"
+   "summary": "estimated under stated assumptions: at the observed rates the 250 cases taken together are enough to show it holds at the bar; the answer depends on more than their number, see the reason"
   },
   "preflight": null,
   "promoted": false,
@@ -2726,7 +2726,7 @@
    "estimate": true,
    "repeats": null,
    "repeats_note": "one run per case: run-to-run noise was not measured, so no repeat count is estimated",
-   "summary": "estimated under stated assumptions: at the observed rates the 400 cases are enough to show it holds at the bar; the size is not what is missing (see why)"
+   "summary": "estimated under stated assumptions: at the observed rates the 400 cases taken together are enough to show it holds at the bar; the answer depends on more than their number, see the reason"
   },
   "preflight": null,
   "promoted": false,
@@ -3315,7 +3315,7 @@
    "estimate": true,
    "repeats": null,
    "repeats_note": "one run per case: run-to-run noise was not measured, so no repeat count is estimated",
-   "summary": "estimated under stated assumptions: at the observed rates the 250 cases are enough to show it holds at the bar; the size is not what is missing (see why)"
+   "summary": "estimated under stated assumptions: at the observed rates the 250 cases taken together are enough to show it holds at the bar; the answer depends on more than their number, see the reason"
   },
   "preflight": null,
   "promoted": false,
@@ -3423,7 +3423,7 @@
    "estimate": true,
    "repeats": null,
    "repeats_note": "one run per case: run-to-run noise was not measured, so no repeat count is estimated",
-   "summary": "estimated under stated assumptions: at the observed rates the 120 cases are enough to show it holds at the bar; the size is not what is missing (see why)"
+   "summary": "estimated under stated assumptions: at the observed rates the 120 cases taken together are enough to show it holds at the bar; the answer depends on more than their number, see the reason"
   },
   "preflight": null,
   "promoted": false,
@@ -3529,7 +3529,7 @@
    "estimate": true,
    "repeats": null,
    "repeats_note": "one run per case: run-to-run noise was not measured, so no repeat count is estimated",
-   "summary": "estimated under stated assumptions: at the observed rates the 1000 cases are enough to show it holds at the bar; the size is not what is missing (see why)"
+   "summary": "estimated under stated assumptions: at the observed rates the 1000 cases taken together are enough to show it holds at the bar; the answer depends on more than their number, see the reason"
   },
   "preflight": null,
   "promoted": false,

@@ -2866,7 +2866,7 @@
    "question": "We have test cases and need an outside, signed answer on one change. Can Margin do it?",
    "when": "A reviewer or customer wants evidence from someone who did not build the change.",
    "needs": "a usable set of test cases",
-   "cost": "paid offer: $1,000 fixed, within 5 business days",
+   "cost": "paid offer: $1,000 fixed, within 5 business days of the day Margin has all your results",
    "leaves_the_machine": "the cases, or only ids and scores: https://trymargin.io/security#scores-only",
    "can_change": "nothing",
    "who_approves": "your owner: it costs money",
