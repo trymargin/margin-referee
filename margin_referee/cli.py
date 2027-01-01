@@ -320,8 +320,11 @@ def _next_block(v: dict) -> str:
     if not v.get("next"):
         return ""
     text = "Next: " + v["next"] + "\n"
-    for key, label in (("old_pass_new_fail", "passed before, fails now"),
-                       ("old_fail_new_pass", "failed before, passes now"),
+    many = v.get("every_try")  # with several tries, a lost case may still pass most of them
+    for key, label in (("old_pass_new_fail", "passed every try before, failed at least one now" if many
+                        else "passed before, fails now"),
+                       ("old_fail_new_pass", "failed at least one try before, passes every try now" if many
+                        else "failed before, passes now"),
                        ("no_answer", "no answer")):
         if named := (v.get("changed_cases") or {}).get(key):  # a flagged-runs hold names none
             more = f", and {len(named) - 20} more" if len(named) > 20 else ""

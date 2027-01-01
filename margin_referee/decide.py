@@ -509,7 +509,10 @@ def _why(ev: Evidence, pb, quality: str, cost_word: str, units: int, k: int,
                 f"the quality bound is {min(pb.upper, 1.0):.1%} behind, the bar allows {pb.margin:.1%}")
     if not complete:
         return (f"{len(ev.unanswered)} case(s) got no gradable answer{_top_reason(ev.unanswered)}"
-                if ev.unanswered else ev.stopped) + ", so the comparison is incomplete"
+                if ev.unanswered else ev.stopped) + ", so the comparison is incomplete" + (
+            # both reasons: filling the gaps is not the only thing in the way
+            f"; on the cases with an answer on both sides, the quality bound is {min(pb.upper, 1.0):.1%} behind "
+            f"and the bar allows {pb.margin:.1%}" if ev.unanswered and pb.upper > pb.margin else "")
     if quality != "holds":
         need = ev.floor(k)
         noun = "cases" if units == n else "groups of cases"

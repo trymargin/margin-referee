@@ -1465,7 +1465,7 @@
    }
   ],
   "weighted": null,
-  "why": "2 case(s) got no gradable answer (most: HTTP 500, 2 case(s)), so the comparison is incomplete",
+  "why": "2 case(s) got no gradable answer (most: HTTP 500, 2 case(s)), so the comparison is incomplete; on the cases with an answer on both sides, the quality bound is 5.4% behind and the bar allows 3.0%",
   "won": 1,
   "worse_cases": [
    "c0",
@@ -1662,7 +1662,7 @@
    }
   ],
   "weighted": null,
-  "why": "2 case(s) got no gradable answer (most: HTTP 500, 2 case(s)), so the comparison is incomplete",
+  "why": "2 case(s) got no gradable answer (most: HTTP 500, 2 case(s)), so the comparison is incomplete; on the cases with an answer on both sides, the quality bound is 11.6% behind and the bar allows 2.8%",
   "won": 5,
   "worse_cases": [
    "c0"
@@ -2547,7 +2547,7 @@
    }
   ],
   "weighted": null,
-  "why": "2 case(s) got no gradable answer (most: HTTP 500, 2 case(s)), so the comparison is incomplete",
+  "why": "2 case(s) got no gradable answer (most: HTTP 500, 2 case(s)), so the comparison is incomplete; on the cases with an answer on both sides, the quality bound is 21.8% behind and the bar allows 2.8%",
   "won": 2,
   "worse_cases": [
    "c0",
@@ -2658,7 +2658,7 @@
    }
   ],
   "weighted": null,
-  "why": "2 case(s) got no gradable answer (most: HTTP 500, 2 case(s)), so the comparison is incomplete",
+  "why": "2 case(s) got no gradable answer (most: HTTP 500, 2 case(s)), so the comparison is incomplete; on the cases with an answer on both sides, the quality bound is 10.8% behind and the bar allows 2.9%",
   "won": 4,
   "worse_cases": [
    "c0",

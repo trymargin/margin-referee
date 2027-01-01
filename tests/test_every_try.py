@@ -330,3 +330,28 @@ def test_a_receipt_carries_the_rates_only_when_a_case_was_tried_twice():
         "casesPassingMoreOften": 0, "triesWithoutAnswer": 0, "decided": True}
     assert predicate(decide(ev(240, half, half)))["everyTry"]["decided"] is False
     assert "everyTry" not in predicate(decide(Evidence(pairs=[("c", 1.0, 1.0)])))
+
+
+def test_a_case_that_lost_one_try_is_not_said_to_fail_now():
+    """From a real run (2026-12-31): three cases each failed one of three tries, and the short text
+    said they "fail now"."""
+    v = decide(ev(118, lambda i: i in (50, 60), lambda i: i in (10, 20, 30)))
+    told = short.plain({**v, "answer": "cannot say"})
+    assert v["decision"] == "not_enough_evidence" and not v["every_try"]["decided"]
+    assert "3 passed every try before and failed at least one now, 2 the other way" in told
+    assert "fail now" not in told
+    listed = cli._next_block({**v, "changed_cases": {"old_pass_new_fail": ["c010"],
+                                                     "old_fail_new_pass": ["c050"]}})
+    assert "passed every try before, failed at least one now: c010" in listed
+    assert "failed at least one try before, passes every try now: c050" in listed
+    assert "fails now" not in listed
+
+
+def test_missing_cases_do_not_hide_that_the_bound_misses_the_bar_too():
+    pairs = [(f"c{i:03}", float(i > 1), float(i not in (0, 5, 6, 7))) for i in range(118)]
+    gone = ["x1", "x2", "x3"]
+    both = decide(Evidence(pairs=pairs, unanswered=gone))["why"]
+    assert "3 case(s) got no gradable answer" in both and "the comparison is incomplete" in both
+    assert "the quality bound is" in both and "the bar allows" in both
+    clear = [(f"c{i:03}", 1.0, 1.0) for i in range(400)]
+    assert "quality bound" not in decide(Evidence(pairs=clear, unanswered=gone))["why"]

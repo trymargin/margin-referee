@@ -43,7 +43,10 @@ def plain(v: dict) -> str:
     cases = [worded(str(c)) for c in v.get("worse_cases") or []]
     each = v.get("every_try") or {}
     def now_(by_rate):
-        return "pass less often now" if by_rate else "passed before and fail now"
+        if by_rate:
+            return "pass less often now"
+        # with several tries, a lost case failed one of them; it may still pass the rest
+        return "passed every try before and failed at least one now" if each else "passed before and fail now"
     now = now_(each.get("decided"))
     lost, won, n = v.get("lost") or 0, v.get("won") or 0, v.get("cases") or 0
     out, broken = [], (v.get("rules") or {}).get("vetoed_by")

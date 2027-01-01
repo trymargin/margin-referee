@@ -1,5 +1,14 @@
 [
  {
+  "version": "0.1.93",
+  "date": "2026-12-31",
+  "adds": [],
+  "changes": "Two clearer sentences; no answer changes. When cases were run more than once, `check` no longer says that a case \"fails now\" when it failed only some of its tries: it says how many cases passed every try before and failed at least one now. When cases have no answer and the rest miss the bar too, the reason gives both, so filling the gaps is not taken for the only thing in the way.",
+  "old_verdict_can_change": false,
+  "why": null,
+  "breaks": null
+ },
+ {
   "version": "0.1.92",
   "date": "2026-12-31",
   "adds": [

@@ -1301,7 +1301,8 @@ HOLDS UP: the candidate held the pass rate at the bar and costs less per case. P
 ### Too close to call says what to do next
 
 A too close to call carries `next`, one plain step, and `changed_cases`, the cases that passed
-before and fail now and the reverse; both are printed above the answer line. The step is picked
+before and fail now and the reverse (with several tries: every try passed before, at least one
+fails now); both are printed above the answer line. The step is picked
 in this order: fix the cases that got no gradable answer (`raise --max-tokens` only when the
 output limit cut answers off), then fix the flaky cases when the gap is smaller than the run-to-run
 flips, then add about N more cases. It ends by saying that keeping what you use today is the safe
